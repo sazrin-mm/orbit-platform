@@ -1,121 +1,231 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'config/institution_config.dart';
+import 'design_system/orbit_theme.dart';
+import 'features/applications/view_models/applications_view_model.dart';
+import 'features/applications/views/applications_centre_view.dart';
+import 'features/dashboard/view_models/dashboard_view_model.dart';
+import 'features/dashboard/views/dashboard_view.dart';
+import 'features/workload/view_models/workload_view_model.dart';
+import 'features/workload/views/workload_centre_view.dart';
+import 'features/governance/view_models/governance_view_model.dart';
+import 'features/governance/views/governance_centre_view.dart';
+import 'features/governance/views/presentation/orbit_presentation_view.dart';
+import 'shared/services/window_launcher/window_launcher.dart';
+import 'shared/shell/orbit_shell.dart';
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const OrbitApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
-}
-
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+/// Root application widget for ORBIT platform.
+class OrbitApp extends StatefulWidget {
+  const OrbitApp({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<OrbitApp> createState() => _OrbitAppState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _OrbitAppState extends State<OrbitApp> {
+  late final DashboardViewModel _dashboardViewModel;
+  late final WorkloadViewModel _workloadViewModel;
+  late final ApplicationsViewModel _applicationsViewModel;
+  late final GovernanceViewModel _governanceViewModel;
+  String _currentRoute = 'home';
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  @override
+  void initState() {
+    super.initState();
+    _dashboardViewModel = DashboardViewModel();
+    _workloadViewModel = WorkloadViewModel();
+    _applicationsViewModel = ApplicationsViewModel();
+    _governanceViewModel = GovernanceViewModel();
+
+    if (kIsWeb) {
+      final hash = getWebWindowHash();
+      if (hash != null && hash.startsWith('presentation')) {
+        _currentRoute = hash;
+      }
+    }
   }
 
   @override
+  void dispose() {
+    _dashboardViewModel.dispose();
+    _workloadViewModel.dispose();
+    _applicationsViewModel.dispose();
+    _governanceViewModel.dispose();
+    super.dispose();
+  }
+
+  void _syncTabToRoute(String tab) {
+    String newRoute;
+    switch (tab) {
+      case 'pgr01_pgr02':
+        newRoute = 'app_supervisor';
+        break;
+      case 'pgr12_1':
+        newRoute = 'app_pd';
+        break;
+      case 'pgr12_2':
+        newRoute = 'app_viva';
+        break;
+      default:
+        newRoute = 'applications';
+        break;
+    }
+    if (_currentRoute != newRoute) {
+      setState(() => _currentRoute = newRoute);
+    }
+  }
+
+  String _getInitialTabForRoute(String route) {
+    switch (route) {
+      case 'applications_ready_pgc':
+        return 'ready_pgc';
+      case 'app_supervisor':
+        return 'pgr01_pgr02';
+      case 'app_pd':
+        return 'pgr12_1';
+      case 'app_viva':
+        return 'pgr12_2';
+      case 'applications':
+      default:
+        return 'all';
+    }
+  }
+
+  int _getInitialGovernanceTabForRoute(String route) {
+    switch (route) {
+      case 'governance_pgc':
+        return 1;
+      case 'governance_mjpau':
+        return 2;
+      case 'governance_agenda':
+        return 3;
+      case 'governance_decisions':
+      case 'mjpau_approved_queue':
+        return 4;
+      case 'governance_records':
+        return 5;
+      case 'governance_timeline':
+        return 6;
+      case 'm03_handoff':
+      case 'pgc':
+      case 'governance':
+      case 'governance_committee':
+      default:
+        return 0;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+    const config = InstitutionConfig.current;
+
+    // Handle Standalone Presentation Window Route
+    if (_currentRoute.startsWith('presentation')) {
+      final uri = Uri.parse(_currentRoute);
+      final docType = uri.queryParameters['type'] ?? 'paper';
+      final docId = uri.queryParameters['id'];
+      final version = uri.queryParameters['v'];
+      final cycleCode = uri.queryParameters['cycle'];
+
+      return MaterialApp(
+        title: '${config.institutionShortName} | Presentation Mode',
+        debugShowCheckedModeBanner: false,
+        theme: OrbitTheme.lightTheme,
+        home: OrbitPresentationView(
+          key: const ValueKey('orbit_presentation_view'),
+          viewModel: _governanceViewModel,
+          documentType: docType,
+          documentId: docId,
+          version: version,
+          cycleCode: cycleCode,
+          onClose: () => setState(() => _currentRoute = 'governance'),
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+      );
+    }
+
+    Widget body;
+    switch (_currentRoute) {
+      case 'my_tasks':
+        _workloadViewModel.reloadTasks();
+        body = WorkloadCentreView(
+          key: const ValueKey('workload_centre_view_my_tasks'),
+          viewModel: _workloadViewModel,
+          initialTab: 1, // Task Board
+          onNavigateBack: () => setState(() => _currentRoute = 'home'),
+        );
+        break;
+      case 'team_workload':
+        _workloadViewModel.reloadTasks();
+        body = WorkloadCentreView(
+          key: const ValueKey('workload_centre_view_team'),
+          viewModel: _workloadViewModel,
+          initialTab: 0, // Overview
+          onNavigateBack: () => setState(() => _currentRoute = 'home'),
+        );
+        break;
+      case 'pgc':
+      case 'governance':
+      case 'governance_committee':
+      case 'governance_pgc':
+      case 'governance_mjpau':
+      case 'governance_agenda':
+      case 'governance_decisions':
+      case 'governance_records':
+      case 'governance_timeline':
+      case 'm03_handoff':
+      case 'mjpau_approved_queue':
+        body = GovernanceCentreView(
+          key: ValueKey('governance_centre_${_getInitialGovernanceTabForRoute(_currentRoute)}'),
+          viewModel: _governanceViewModel,
+          initialTab: _getInitialGovernanceTabForRoute(_currentRoute),
+          onNavigateToDashboard: () => setState(() => _currentRoute = 'home'),
+          onNavigateToApplications: () => setState(() => _currentRoute = 'applications'),
+        );
+        break;
+      case 'applications':
+      case 'applications_ready_pgc':
+      case 'session_scheduling':
+      case 'app_supervisor':
+      case 'app_pd':
+      case 'app_viva':
+        body = ApplicationsCentreView(
+          key: ValueKey('applications_centre_${_getInitialTabForRoute(_currentRoute)}'),
+          viewModel: _applicationsViewModel,
+          initialTab: _getInitialTabForRoute(_currentRoute),
+          onTabChanged: _syncTabToRoute,
+          onNavigateBack: () => setState(() => _currentRoute = 'home'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'home':
+      default:
+        body = DashboardView(
+          key: const ValueKey('dashboard_view'),
+          viewModel: _dashboardViewModel,
+          workloadViewModel: _workloadViewModel,
+          onNavigateToWorkload: () =>
+              setState(() => _currentRoute = 'team_workload'),
+          onNavigateToApplications: () =>
+              setState(() => _currentRoute = 'applications'),
+          onNavigateToRoute: (route) =>
+              setState(() => _currentRoute = route),
+        );
+        break;
+    }
+
+    return MaterialApp(
+      title: '${config.institutionShortName} | ${config.platformName}',
+      debugShowCheckedModeBanner: false,
+      theme: OrbitTheme.lightTheme,
+      home: OrbitShell(
+        selectedRoute: _currentRoute,
+        onRouteSelected: (route) => setState(() => _currentRoute = route),
+        body: body,
       ),
     );
   }

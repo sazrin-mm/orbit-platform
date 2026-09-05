@@ -1,0 +1,448 @@
+import 'package:flutter/material.dart';
+import '../../design_system/orbit_colors.dart';
+import '../../design_system/orbit_spacing.dart';
+import '../../design_system/orbit_typography.dart';
+import 'orbit_badge.dart';
+
+/// Embedded MUNIRA launcher and slide-over panel preview.
+///
+/// MUNIRA = Multifunctional University Navigation, Intelligence & Research Assistant
+/// Role: Enterprise Digital Research Officer
+class MuniraPanel extends StatefulWidget {
+  const MuniraPanel({
+    super.key,
+    required this.onClose,
+  });
+
+  final VoidCallback onClose;
+
+  static void show(BuildContext context) {
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'MUNIRA Assistant',
+      barrierColor: Colors.black.withValues(alpha: 0.3),
+      transitionDuration: const Duration(milliseconds: 250),
+      pageBuilder: (context, anim1, anim2) {
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Colors.transparent,
+            child: SizedBox(
+              width: 440,
+              height: double.infinity,
+              child: MuniraPanel(
+                onClose: () => Navigator.of(context).pop(),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, anim1, anim2, child) {
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(
+            parent: anim1,
+            curve: Curves.easeOutCubic,
+          )),
+          child: child,
+        );
+      },
+    );
+  }
+
+  @override
+  State<MuniraPanel> createState() => _MuniraPanelState();
+}
+
+class _MuniraPanelState extends State<MuniraPanel> {
+  final TextEditingController _promptController = TextEditingController();
+  String? _activeAnswerTitle;
+  String? _activeAnswerContent;
+  bool _isGenerating = false;
+
+  final List<Map<String, String>> _suggestedPrompts = [
+    {
+      'prompt': 'What needs my attention today?',
+      'title': 'Daily Manager Triage Summary',
+      'response':
+          'Today you have 34 active items requiring attention:\n\n'
+              '• 4 Examiner Reports are overdue (>14 days past evaluation deadline).\n'
+              '• 3 Assessor Reports are overdue for Proposal Defence candidates.\n'
+              '• 11 Candidates have major/minor corrections due within 30 days.\n'
+              '• 8 Candidates are approaching maximum study period thresholds in Semester 10+.\n\n'
+              'Recommendation: Prioritise the 4 overdue Examiner Reports to unblock pending Viva scheduling.',
+    },
+    {
+      'prompt': 'Which Viva cases are delayed?',
+      'title': 'Viva Schedule Delay Analysis',
+      'response':
+          '3 Viva Voce cases are currently delayed waiting for external examiner feedback:\n\n'
+              '1. CGS-2022-4412 (Priya Subramaniam, PhD IT) — Overdue 12 days (Assoc. Prof. Dr. K. Lim).\n'
+              '2. CGS-2021-3904 (David Tan, DBA) — Overdue 8 days (Prof. Dr. M. Yusof).\n'
+              '3. CGS-2023-1102 (Siti Sarah, PhD Edu) — External report received, awaiting chairperson appointment.',
+    },
+    {
+      'prompt': 'Show Candidates at maximum study period risk.',
+      'title': 'Maximum Candidature Risk Cohort',
+      'response':
+          '8 candidates are flagged at critical candidature duration (>5 years PhD / >3 years Master):\n\n'
+              '• 5 PhD Candidates currently in Semester 12 (Formal extension appeal pending PGC endorsement).\n'
+              '• 3 Master Candidates nearing final submission deadline in 45 days.\n\n'
+              'Suggested Action: Trigger automated supervisor notice and schedule PGC case review.',
+    },
+    {
+      'prompt': "Explain this month's PD/Viva performance.",
+      'title': "Monthly PD & Viva Performance Brief",
+      'response':
+          'PD/Viva session completion is tracking at 64.7% of annual target (97 completed out of 150 target YTD).\n\n'
+              '• Average turnaround from thesis submission to Viva notice: 28.5 days (Target benchmark: ≤30 days).\n'
+              '• Panel report compliance rate: 84.5% on-time submission.\n'
+              '• Candidate progression on-track index: 89.2%.',
+    },
+  ];
+
+  void _selectPrompt(Map<String, String> item) {
+    setState(() {
+      _promptController.text = item['prompt']!;
+      _isGenerating = true;
+      _activeAnswerTitle = null;
+      _activeAnswerContent = null;
+    });
+
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      setState(() {
+        _isGenerating = false;
+        _activeAnswerTitle = item['title'];
+        _activeAnswerContent = item['response'];
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _promptController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: OrbitColors.surface,
+        border: Border(
+          left: BorderSide(color: OrbitColors.border, width: 1),
+        ),
+        boxShadow: OrbitSpacing.popoverShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // MUNIRA Header
+          Container(
+            padding: const EdgeInsets.all(OrbitSpacing.lg),
+            decoration: const BoxDecoration(
+              gradient: OrbitColors.muniraGradient,
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(OrbitSpacing.xs),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: OrbitSpacing.borderRadiusMd,
+                              ),
+                              child: const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 18,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: OrbitSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'MUNIRA',
+                                    style: OrbitTypography.sectionTitle(
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Enterprise Digital Research Officer',
+                                    style: OrbitTypography.bodySmall(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.85),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: widget.onClose,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        splashRadius: 20,
+                        tooltip: 'Close MUNIRA',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: OrbitSpacing.sm),
+                  Text(
+                    'Multifunctional University Navigation, Intelligence & Research Assistant',
+                    style: OrbitTypography.bodySmall(
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ).copyWith(fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Prototype Notice Banner
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: OrbitSpacing.md,
+              vertical: OrbitSpacing.xs + 2,
+            ),
+            color: OrbitColors.aiLight,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: OrbitColors.muniraViolet,
+                ),
+                const SizedBox(width: OrbitSpacing.xs),
+                Expanded(
+                  child: Text(
+                    'Preview mode: Sample prompts demonstrate intelligence queries.',
+                    style: OrbitTypography.bodySmall(
+                      color: OrbitColors.muniraViolet,
+                    ).copyWith(fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Main Interactive Body
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(OrbitSpacing.lg),
+              children: [
+                Text(
+                  'Suggested Manager Directives',
+                  style: OrbitTypography.subsectionTitle(
+                    color: OrbitColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: OrbitSpacing.sm),
+                ..._suggestedPrompts.map((item) {
+                  final isSelected = _promptController.text == item['prompt'];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: OrbitSpacing.xs + 2),
+                    child: InkWell(
+                      onTap: () => _selectPrompt(item),
+                      borderRadius: OrbitSpacing.borderRadiusMd,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OrbitSpacing.md,
+                          vertical: OrbitSpacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? OrbitColors.aiLight
+                              : OrbitColors.surfaceSubdued,
+                          borderRadius: OrbitSpacing.borderRadiusMd,
+                          border: Border.all(
+                            color: isSelected
+                                ? OrbitColors.muniraViolet
+                                : OrbitColors.border,
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              size: 14,
+                              color: OrbitColors.muniraViolet,
+                            ),
+                            const SizedBox(width: OrbitSpacing.xs + 2),
+                            Expanded(
+                              child: Text(
+                                item['prompt']!,
+                                style: OrbitTypography.body(
+                                  color: OrbitColors.textPrimary,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ).copyWith(fontSize: 12.5),
+                              ),
+                            ),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 11,
+                              color: OrbitColors.textDisabled,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+
+                const SizedBox(height: OrbitSpacing.lg),
+
+                // Response Area
+                if (_isGenerating)
+                  Container(
+                    padding: const EdgeInsets.all(OrbitSpacing.xl),
+                    alignment: Alignment.center,
+                    child: Column(
+                      children: [
+                        const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              OrbitColors.muniraViolet,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: OrbitSpacing.sm),
+                        Text(
+                          'MUNIRA is querying OUM research intelligence...',
+                          style: OrbitTypography.bodySmall(
+                            color: OrbitColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (_activeAnswerTitle != null &&
+                    _activeAnswerContent != null)
+                  Container(
+                    padding: const EdgeInsets.all(OrbitSpacing.md),
+                    decoration: BoxDecoration(
+                      color: OrbitColors.surface,
+                      borderRadius: OrbitSpacing.borderRadiusMd,
+                      border: Border.all(
+                        color: OrbitColors.muniraViolet.withValues(alpha: 0.3),
+                        width: 1,
+                      ),
+                      boxShadow: OrbitSpacing.cardShadow,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const OrbitBadge(
+                              label: 'AI Synthesis',
+                              variant: OrbitBadgeVariant.violet,
+                              icon: Icons.auto_awesome_rounded,
+                            ),
+                            const Spacer(),
+                            Text(
+                              'Just now',
+                              style: OrbitTypography.bodySmall(
+                                color: OrbitColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: OrbitSpacing.sm),
+                        Text(
+                          _activeAnswerTitle!,
+                          style: OrbitTypography.subsectionTitle(
+                            color: OrbitColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: OrbitSpacing.xs),
+                        Text(
+                          _activeAnswerContent!,
+                          style: OrbitTypography.body(
+                            color: OrbitColors.textSecondary,
+                          ).copyWith(fontSize: 13, height: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
+          // Bottom Input Field
+          Container(
+            padding: const EdgeInsets.all(OrbitSpacing.md),
+            decoration: const BoxDecoration(
+              color: OrbitColors.surface,
+              border: Border(
+                top: BorderSide(color: OrbitColors.border, width: 1),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _promptController,
+                    decoration: InputDecoration(
+                      hintText: 'Ask MUNIRA a research query...',
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: OrbitColors.muniraViolet,
+                      ),
+                      suffixIcon: IconButton(
+                        icon: const Icon(
+                          Icons.send_rounded,
+                          size: 18,
+                          color: OrbitColors.muniraViolet,
+                        ),
+                        onPressed: () {
+                          if (_promptController.text.isNotEmpty) {
+                            _selectPrompt({
+                              'prompt': _promptController.text,
+                              'title': 'Ad-hoc Management Query',
+                              'response':
+                                  'Query processed: "${_promptController.text}". In future milestones, live neural synthesis will connect to institutional records.',
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

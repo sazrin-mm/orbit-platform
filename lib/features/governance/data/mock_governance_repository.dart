@@ -1,0 +1,3882 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import '../../../../shared/services/shared_storage/shared_storage.dart';
+import '../../../../shared/widgets/orbit_badge.dart';
+import '../models/governance_models.dart';
+
+class MockGovernanceRepository {
+  static const int kGovStorageSchemaVersion = 9;
+  static const String kGovStorageSchemaVersionKey = 'orbit_gov_schema_version';
+  static const String kGovStorageCasesKey = 'orbit_gov_cases_state';
+  static const String kGovStorageCyclesKey = 'orbit_gov_cycles_state';
+
+  /// Authoritative registry of canonical historical legacy case IDs that originated in
+  /// pre-Governance 005A schemas and must be grandfathered with legacy provenance.
+  static const Set<String> kAuthoritativeHistoricalLegacyCaseIds = {
+    'GOV-PGC-001',
+  };
+
+  static List<CommitteeCycle>? _persistedCycles;
+  static List<GovernanceCase>? _persistedCases;
+  static List<SupportingEvidenceItem>? _persistedSupportingEvidence;
+  static final Set<VoidCallback> _stateChangeListeners = {};
+  static bool _storageListenerInitialized = false;
+  static bool _isPersisting = false;
+
+  static void _ensureStorageListener() {
+    if (_storageListenerInitialized) return;
+    _storageListenerInitialized = true;
+    SharedStorageService.addChangeListener(_onSharedStorageChanged);
+  }
+
+  static void _onSharedStorageChanged() {
+    if (_isPersisting) return;
+    _persistedCases = null;
+    _persistedCycles = null;
+    _notifyStateListeners();
+  }
+
+  static void addStateListener(VoidCallback listener) {
+    _ensureStorageListener();
+    _stateChangeListeners.add(listener);
+  }
+
+  static void removeStateListener(VoidCallback listener) {
+    _stateChangeListeners.remove(listener);
+  }
+
+  static void _notifyStateListeners() {
+    for (final l in List<VoidCallback>.from(_stateChangeListeners)) {
+      try {
+        l();
+      } catch (_) {}
+    }
+  }
+
+  static Map<String, dynamic>? _serializePdEndorsement(ProgramDirectorEndorsementRecord? pd) {
+    if (pd == null) return null;
+    return {
+      'endorserName': pd.endorserName,
+      'endorserRole': pd.endorserRole,
+      'programme': pd.programme,
+      'faculty': pd.faculty,
+      'endorsedAt': pd.endorsedAt,
+      'status': pd.status.name,
+      'comments': pd.comments,
+      'isAlternateEndorsement': pd.isAlternateEndorsement,
+      'originalProgramDirector': pd.originalProgramDirector,
+      'conflictReason': pd.conflictReason,
+      'alternateAuthority': pd.alternateAuthority,
+      'auditEntry': pd.auditEntry,
+    };
+  }
+
+  static ProgramDirectorEndorsementRecord? _deserializePdEndorsement(Map<String, dynamic>? pdMap) {
+    if (pdMap == null) return null;
+    final statusStr = pdMap['status'] as String?;
+    final status = statusStr != null
+        ? PdEndorsementStatus.values.where((s) => s.name == statusStr).firstOrNull ??
+            PdEndorsementStatus.awaitingPdEndorsement
+        : PdEndorsementStatus.awaitingPdEndorsement;
+    return ProgramDirectorEndorsementRecord(
+      endorserName: pdMap['endorserName'] ?? '',
+      endorserRole: pdMap['endorserRole'] ?? '',
+      programme: pdMap['programme'] ?? '',
+      faculty: pdMap['faculty'] ?? '',
+      endorsedAt: pdMap['endorsedAt'] ?? '',
+      status: status,
+      comments: pdMap['comments'],
+      isAlternateEndorsement: pdMap['isAlternateEndorsement'] as bool? ?? false,
+      originalProgramDirector: pdMap['originalProgramDirector'],
+      conflictReason: pdMap['conflictReason'],
+      alternateAuthority: pdMap['alternateAuthority'],
+      auditEntry: pdMap['auditEntry'],
+    );
+  }
+
+  static Map<String, dynamic>? _serializeOumgcVerification(OumgcVerificationRecord? v) {
+    if (v == null) return null;
+    return {
+      'verifierName': v.verifierName,
+      'verifiedAt': v.verifiedAt,
+      'status': v.status.name,
+      'notes': v.notes,
+      'checksCompleted': v.checksCompleted,
+      'isReadyForPgc': v.isReadyForPgc,
+    };
+  }
+
+  static OumgcVerificationRecord? _deserializeOumgcVerification(Map<String, dynamic>? vMap) {
+    if (vMap == null) return null;
+    final statusStr = vMap['status'] as String?;
+    final status = statusStr != null
+        ? OumgcVerificationStatus.values.where((s) => s.name == statusStr).firstOrNull ??
+            OumgcVerificationStatus.awaitingOumgcVerification
+        : OumgcVerificationStatus.awaitingOumgcVerification;
+
+    final checksRaw = vMap['checksCompleted'] as Map<String, dynamic>?;
+    final checks = checksRaw != null
+        ? checksRaw.map((k, val) => MapEntry(k, val as bool? ?? false))
+        : const <String, bool>{
+            'formType': true,
+            'supportingDocuments': true,
+            'supervisoryLoad': true,
+            'conflictChecks': true,
+            'continuityCheck': true,
+            'dataCompleteness': true,
+          };
+
+    return OumgcVerificationRecord(
+      verifierName: vMap['verifierName'] ?? '',
+      verifiedAt: vMap['verifiedAt'] ?? '',
+      status: status,
+      notes: vMap['notes'],
+      checksCompleted: checks,
+      isReadyForPgc: vMap['isReadyForPgc'] as bool? ?? false,
+    );
+  }
+
+  static void resetPersistedData() {
+    _persistedCycles = null;
+    _persistedCases = null;
+    _persistedSupportingEvidence = null;
+    try {
+      SharedStorageService.remove(kGovStorageCasesKey);
+      SharedStorageService.remove(kGovStorageCyclesKey);
+      SharedStorageService.remove(kGovStorageSchemaVersionKey);
+    } catch (_) {}
+    _notifyStateListeners();
+  }
+
+  static void clearMemoryCache() {
+    _persistedCycles = null;
+    _persistedCases = null;
+    _persistedSupportingEvidence = null;
+  }
+
+  static Map<String, dynamic> _serializeCircularResolution(CircularResolutionState cr) {
+    return {
+      'caseId': cr.caseId,
+      'cycleCode': cr.cycleCode,
+      'votingOpenedAt': cr.votingOpenedAt,
+      'votingDeadline': cr.votingDeadline,
+      'votingClosedAt': cr.votingClosedAt,
+      'isClosed': cr.isClosed,
+      'amendmentClassification': cr.amendmentClassification?.name,
+      'chairNotes': cr.chairNotes,
+      'chairConfirmedAt': cr.chairConfirmedAt,
+      'chairConfirmedBy': cr.chairConfirmedBy,
+      'resolutionStatus': cr.resolutionStatus?.name,
+      'votes': cr.votes.map((v) => {
+        'memberId': v.memberId,
+        'memberName': v.memberName,
+        'memberRole': v.memberRole,
+        'voteOption': v.voteOption?.name,
+        'comment': v.comment,
+        'timestamp': v.timestamp,
+        'isRecused': v.isRecused,
+        'recusalReason': v.recusalReason,
+      }).toList(),
+      'revisionHistory': cr.revisionHistory.map((r) => {
+        'memberId': r.memberId,
+        'memberName': r.memberName,
+        'previousVoteOption': r.previousVoteOption.name,
+        'previousComment': r.previousComment,
+        'newVoteOption': r.newVoteOption.name,
+        'newComment': r.newComment,
+        'timestamp': r.timestamp,
+      }).toList(),
+    };
+  }
+
+  static Map<String, dynamic> _serializeCase(GovernanceCase c) {
+    return {
+      'stage': c.stage.index,
+      'pgcDecisionStatus': c.pgcDecisionStatus,
+      'mjpauSubmissionStatus': c.mjpauSubmissionStatus,
+      'readiness': c.readiness,
+      'assignedCycleCode': c.assignedCycleCode,
+      'pgcDeliberationAmendments': c.pgcDeliberationAmendments,
+      'pgcDecisionMethod': c.pgcDecisionMethod,
+      'isAmendmentVerified': c.isAmendmentVerified,
+      'amendmentVerifiedBy': c.amendmentVerifiedBy,
+      'amendmentVerifiedTimestamp': c.amendmentVerifiedTimestamp,
+      'assignedProgramDirector': c.assignedProgramDirector,
+      'isPdConflicted': c.isPdConflicted,
+      'pdConflictReason': c.pdConflictReason,
+      'supervisorEndorsementStatus': c.supervisorEndorsementStatus,
+      'supervisorEndorsedAt': c.supervisorEndorsedAt,
+      'supervisorEndorsedBy': c.supervisorEndorsedBy,
+      'isNewTitle': c.isNewTitle,
+      'isTitleAmendment': c.isTitleAmendment,
+      if (c.pdEndorsement != null)
+        'pdEndorsement': _serializePdEndorsement(c.pdEndorsement),
+      if (c.oumgcVerification != null)
+        'oumgcVerification': _serializeOumgcVerification(c.oumgcVerification),
+      if (c.isLegacyMigrated) 'isLegacyMigrated': c.isLegacyMigrated,
+      if (c.legacyMigrationSource != null) 'legacyMigrationSource': c.legacyMigrationSource,
+      'paperVersion': c.paper.version,
+      'paperIsLocked': c.paper.isLocked,
+      'paperStatus': c.paper.status,
+      'paperPublicationState': c.paper.publicationState,
+      'paperFinalisedDate': c.paper.finalisedDate,
+      'paperFinalisedBy': c.paper.finalisedBy,
+      'paperVersionHistory': c.paper.versionHistory.map((v) => {
+        'version': v.version,
+        'generatedDate': v.generatedDate,
+        'finalisedDate': v.finalisedDate,
+        'finalisedBy': v.finalisedBy,
+        'summaryChanges': v.summaryChanges,
+        'contentSummary': v.contentSummary,
+        if (v.supersededBy != null) 'supersededBy': v.supersededBy,
+      }).toList(),
+      if (c.circularResolution != null)
+        'circularResolution': _serializeCircularResolution(c.circularResolution!),
+      if (c.pgcDecisionSnapshot != null)
+        'pgcDecisionSnapshot': {
+          'cycleCode': c.pgcDecisionSnapshot!.cycleCode,
+          'decision': c.pgcDecisionSnapshot!.decision,
+          'decisionNotes': c.pgcDecisionSnapshot!.decisionNotes,
+          'conditions': c.pgcDecisionSnapshot!.conditions,
+          'decisionDate': c.pgcDecisionSnapshot!.decisionDate,
+          'recordedBy': c.pgcDecisionSnapshot!.recordedBy,
+          'verifiedBy': c.pgcDecisionSnapshot!.verifiedBy,
+          'snapshotTimestamp': c.pgcDecisionSnapshot!.snapshotTimestamp,
+          'isLocked': c.pgcDecisionSnapshot!.isLocked,
+          'decisionMethod': c.pgcDecisionSnapshot!.decisionMethod,
+          'confirmedBy': c.pgcDecisionSnapshot!.confirmedBy,
+          'confirmedAt': c.pgcDecisionSnapshot!.confirmedAt,
+          'eligibleVoterCount': c.pgcDecisionSnapshot!.eligibleVoterCount,
+          'participationCount': c.pgcDecisionSnapshot!.participationCount,
+          'recusedCount': c.pgcDecisionSnapshot!.recusedCount,
+          'agreeCount': c.pgcDecisionSnapshot!.agreeCount,
+          'agreeWithAmendmentCount': c.pgcDecisionSnapshot!.agreeWithAmendmentCount,
+          'disagreeCount': c.pgcDecisionSnapshot!.disagreeCount,
+          'abstainCount': c.pgcDecisionSnapshot!.abstainCount,
+          'participationPercentage': c.pgcDecisionSnapshot!.participationPercentage,
+          'supportPercentage': c.pgcDecisionSnapshot!.supportPercentage,
+          'votingOpenedAt': c.pgcDecisionSnapshot!.votingOpenedAt,
+          'votingDeadline': c.pgcDecisionSnapshot!.votingDeadline,
+          'votingClosedAt': c.pgcDecisionSnapshot!.votingClosedAt,
+          'amendmentClassification': c.pgcDecisionSnapshot!.amendmentClassification,
+        },
+      if (c.mjpauMinutesRecord != null)
+        'mjpauMinutesRecord': {
+          'mjpauCycle': c.mjpauMinutesRecord!.mjpauCycle,
+          'mjpauMeetingDate': c.mjpauMinutesRecord!.mjpauMeetingDate,
+          'minutesReference': c.mjpauMinutesRecord!.minutesReference,
+          'dateReceived': c.mjpauMinutesRecord!.dateReceived,
+          'decisionOutcome': c.mjpauMinutesRecord!.decisionOutcome,
+          'minutesExcerpt': c.mjpauMinutesRecord!.minutesExcerpt,
+          'remarksConditions': c.mjpauMinutesRecord!.remarksConditions,
+          'sourceMinutesLink': c.mjpauMinutesRecord!.sourceMinutesLink,
+          'recordedBy': c.mjpauMinutesRecord!.recordedBy,
+          'recordedTimestamp': c.mjpauMinutesRecord!.recordedTimestamp,
+          'verifiedBy': c.mjpauMinutesRecord!.verifiedBy,
+        },
+      if (c.operationalHandoff != null)
+        'operationalHandoff': {
+          'id': c.operationalHandoff!.id,
+          'caseId': c.operationalHandoff!.caseId,
+          'candidateName': c.operationalHandoff!.candidateName,
+          'candidateId': c.operationalHandoff!.candidateId,
+          'applicationType': c.operationalHandoff!.applicationType,
+          'approvalDate': c.operationalHandoff!.approvalDate,
+          'pgcCycle': c.operationalHandoff!.pgcCycle,
+          if (c.operationalHandoff!.mjpauCycle != null) 'mjpauCycle': c.operationalHandoff!.mjpauCycle,
+          'finalGovernanceStatus': c.operationalHandoff!.finalGovernanceStatus,
+          'primaryOwner': c.operationalHandoff!.primaryOwner,
+          'backupOwner': c.operationalHandoff!.backupOwner,
+          'operationalTeam': c.operationalHandoff!.operationalTeam,
+          'nextRequiredAction': c.operationalHandoff!.nextRequiredAction,
+          'handoffDate': c.operationalHandoff!.handoffDate,
+          'executionStatus': c.operationalHandoff!.executionStatus,
+        },
+      'reopenAuditHistory': c.reopenAuditHistory.map((a) => {
+        'reopenedBy': a.reopenedBy,
+        'reopenedTimestamp': a.reopenedTimestamp,
+        'reopenReason': a.reopenReason,
+        'previousDecision': a.previousDecision,
+        if (a.previousDecisionNotes != null) 'previousDecisionNotes': a.previousDecisionNotes,
+        if (a.previousAmendments != null) 'previousAmendments': a.previousAmendments,
+        if (a.previousDecisionMethod != null) 'previousDecisionMethod': a.previousDecisionMethod,
+      }).toList(),
+      'supervisors': c.paper.supervisors.map((s) => {
+        'name': s.name,
+        'role': s.role,
+        'faculty': s.faculty,
+        'affiliation': s.affiliation,
+        'institutionName': s.institutionName,
+        'email': s.email,
+        'qualification': s.qualification,
+        'expertise': s.expertise,
+        'expertiseKeywords': s.expertiseKeywords,
+        'mainSupervisionCount': s.mainSupervisionCount,
+        'coSupervisionCount': s.coSupervisionCount,
+        'capacityStatus': s.capacityStatus,
+        'coiStatus': s.coiStatus,
+        'isExternal': s.isExternal,
+        'cvVersion': s.cvVersion,
+        'cvUrl': s.cvUrl,
+        'cvVerificationStatus': s.cvVerificationStatus,
+        'appointmentSource': s.appointmentSource,
+      }).toList(),
+      if (c.paper.originalSupervisors != null)
+        'originalSupervisors': c.paper.originalSupervisors!.map((s) => {
+          'name': s.name,
+          'role': s.role,
+          'faculty': s.faculty,
+          'affiliation': s.affiliation,
+          'institutionName': s.institutionName,
+          'email': s.email,
+          'qualification': s.qualification,
+          'expertise': s.expertise,
+          'expertiseKeywords': s.expertiseKeywords,
+          'mainSupervisionCount': s.mainSupervisionCount,
+          'coSupervisionCount': s.coSupervisionCount,
+          'capacityStatus': s.capacityStatus,
+          'coiStatus': s.coiStatus,
+          'isExternal': s.isExternal,
+          'cvVersion': s.cvVersion,
+          'cvUrl': s.cvUrl,
+          'cvVerificationStatus': s.cvVerificationStatus,
+          'appointmentSource': s.appointmentSource,
+        }).toList(),
+      'assessorProposalPool': c.paper.assessorProposalPool.map(_serializeExaminerNominee).toList(),
+      'examinerNominees': c.paper.examinerNominees.map(_serializeExaminerNominee).toList(),
+      if (c.paper.pgcAdditionJustification != null)
+        'pgcAdditionJustification': c.paper.pgcAdditionJustification,
+      if (c.previousSupervisorRole != null || c.paper.previousSupervisorRole != null)
+        'previousSupervisorRole': c.previousSupervisorRole ?? c.paper.previousSupervisorRole,
+    };
+  }
+
+  static void persistCases(List<GovernanceCase> cases) {
+    _ensureStorageListener();
+    _persistedCases = List.from(cases);
+    if (_isPersisting) return;
+    _isPersisting = true;
+    try {
+      final map = <String, dynamic>{};
+      for (final c in cases) {
+        map[c.id] = _serializeCase(c);
+      }
+      SharedStorageService.setString(kGovStorageCasesKey, jsonEncode(map));
+      SharedStorageService.setString(kGovStorageSchemaVersionKey, '$kGovStorageSchemaVersion');
+    } catch (_) {} finally {
+      _isPersisting = false;
+    }
+    _notifyStateListeners();
+  }
+
+  static void persistCycles(List<CommitteeCycle> cycles) {
+    _ensureStorageListener();
+    _persistedCycles = List.from(cycles);
+    if (_isPersisting) return;
+    _isPersisting = true;
+    try {
+      final map = <String, dynamic>{};
+      for (final c in cycles) {
+        map[c.cycleCode] = {
+          'status': c.status.index,
+          'decisionCompletionStatus': c.decisionCompletionStatus,
+          'paperBundleStatus': c.paperBundleStatus,
+          'caseCount': c.caseCount,
+        };
+      }
+      SharedStorageService.setString(kGovStorageCyclesKey, jsonEncode(map));
+    } catch (_) {} finally {
+      _isPersisting = false;
+    }
+    _notifyStateListeners();
+  }
+
+  static void persistCasesAndCycles(List<GovernanceCase> cases, List<CommitteeCycle> cycles) {
+    _ensureStorageListener();
+    _persistedCases = List.from(cases);
+    _persistedCycles = List.from(cycles);
+    if (_isPersisting) return;
+    _isPersisting = true;
+    try {
+      final mapCases = <String, dynamic>{};
+      for (final c in cases) {
+        mapCases[c.id] = _serializeCase(c);
+      }
+      SharedStorageService.setString(kGovStorageCasesKey, jsonEncode(mapCases));
+      SharedStorageService.setString(kGovStorageSchemaVersionKey, '$kGovStorageSchemaVersion');
+
+      final mapCycles = <String, dynamic>{};
+      for (final c in cycles) {
+        mapCycles[c.cycleCode] = {
+          'status': c.status.index,
+          'decisionCompletionStatus': c.decisionCompletionStatus,
+          'paperBundleStatus': c.paperBundleStatus,
+          'caseCount': c.caseCount,
+        };
+      }
+      SharedStorageService.setString(kGovStorageCyclesKey, jsonEncode(mapCycles));
+    } catch (_) {} finally {
+      _isPersisting = false;
+    }
+    _notifyStateListeners();
+  }
+
+  List<CommitteeCycle> getCycles() {
+    _ensureStorageListener();
+    if (_persistedCycles != null) {
+      return _persistedCycles!;
+    }
+    final initialCycles = _getInitialCycles();
+    final jsonStr = SharedStorageService.getString('orbit_gov_cycles_state');
+    if (jsonStr != null && jsonStr.isNotEmpty) {
+      try {
+        final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+        final restored = initialCycles.map((c) {
+          final saved = map[c.cycleCode];
+          if (saved != null && saved is Map<String, dynamic>) {
+            final statusIdx = saved['status'] as int?;
+            final status = statusIdx != null && statusIdx < CycleLifecycleStatus.values.length
+                ? CycleLifecycleStatus.values[statusIdx]
+                : c.status;
+            return c.copyWith(
+              status: status,
+              decisionCompletionStatus: saved['decisionCompletionStatus'] as String? ?? c.decisionCompletionStatus,
+              paperBundleStatus: saved['paperBundleStatus'] as String? ?? c.paperBundleStatus,
+              caseCount: saved['caseCount'] as int? ?? c.caseCount,
+            );
+          }
+          return c;
+        }).toList();
+        return _persistedCycles = restored;
+      } catch (e) {
+        debugPrint('Error restoring cycles from SharedStorage: $e');
+      }
+    }
+    return _persistedCycles = initialCycles;
+  }
+
+  List<CommitteeCycle> _getInitialCycles() {
+    return [
+      const CommitteeCycle(
+        id: 'pgc_09_2026',
+        committee: CommitteeType.pgc,
+        cycleCode: 'PGC Cycle 09/2026',
+        meetingDate: '28 Sep 2026',
+        meetingTime: '10:00 AM - 1:00 PM',
+        venue: 'OUM Senate Meeting Room & Google Meet',
+        googleMeetUrl: 'https://meet.google.com/oum-pgc-0926',
+        cycleOwner: 'Secretariat Officer (Encik Hafiz bin Yusof)',
+        status: CycleLifecycleStatus.meetingScheduled,
+        caseCount: 10,
+        agendaStatus: 'Agenda Finalised (V01)',
+        paperBundleStatus: 'Bundle Ready (V01)',
+        decisionCompletionStatus: '0 / 10 Decisions Recorded',
+        agendaVersion: 'V01',
+        paperBundleVersion: 'V01',
+        chairPerson: 'Prof. Dr. Ahmad Zakaria (Dean, Faculty of Education)',
+        secretariat: 'Encik Hafiz bin Yusof',
+      ),
+      const CommitteeCycle(
+        id: 'pgc_08_2026',
+        committee: CommitteeType.pgc,
+        cycleCode: 'PGC Cycle 08/2026',
+        meetingDate: '28 Aug 2026',
+        meetingTime: '10:00 AM - 1:00 PM',
+        venue: 'OUM Senate Meeting Room',
+        googleMeetUrl: 'https://meet.google.com/oum-pgc-0826',
+        cycleOwner: 'Secretariat Officer (Encik Hafiz bin Yusof)',
+        status: CycleLifecycleStatus.completed,
+        caseCount: 6,
+        agendaStatus: 'Agenda Finalised (V02)',
+        paperBundleStatus: 'Bundle Completed (V02)',
+        decisionCompletionStatus: '6 / 6 Decisions Recorded',
+        agendaVersion: 'V02',
+        paperBundleVersion: 'V02',
+        chairPerson: 'Prof. Dr. Ahmad Zakaria (Dean)',
+        secretariat: 'Encik Hafiz bin Yusof',
+      ),
+      const CommitteeCycle(
+        id: 'mjpau_04_2026',
+        committee: CommitteeType.mjpau,
+        cycleCode: 'MJPAU Cycle 04/2026',
+        meetingDate: '15 Oct 2026',
+        meetingTime: '2:30 PM - 5:30 PM',
+        venue: 'Chancellery Council Room & Google Meet',
+        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0426',
+        cycleOwner: 'Senior Governance Officer (Puan Roslina)',
+        status: CycleLifecycleStatus.draftCycle,
+        caseCount: 7,
+        agendaStatus: 'Authoritative Docket (7 Cases)',
+        paperBundleStatus: 'Draft Ready (V01)',
+        decisionCompletionStatus: '0 / 7 Decisions Recorded',
+        agendaVersion: 'V01 Draft',
+        paperBundleVersion: 'V01 Draft',
+        chairPerson: 'Prof. Dato’ Dr. Mansor Fadzil (Deputy Vice-Chancellor)',
+        secretariat: 'Puan Roslina binti Mansor',
+      ),
+      const CommitteeCycle(
+        id: 'mjpau_03_2026',
+        committee: CommitteeType.mjpau,
+        cycleCode: 'MJPAU Cycle 03/2026',
+        meetingDate: '12 Sep 2026',
+        meetingTime: '2:30 PM - 5:30 PM',
+        venue: 'Chancellery Council Room',
+        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0326',
+        cycleOwner: 'Senior Governance Officer (Puan Roslina)',
+        status: CycleLifecycleStatus.decisionRecording,
+        caseCount: 7,
+        agendaStatus: 'Agenda Finalised (V01)',
+        paperBundleStatus: 'Bundle Finalised (V01)',
+        decisionCompletionStatus: '5 / 7 Decisions Recorded',
+        agendaVersion: 'V01',
+        paperBundleVersion: 'V01',
+        chairPerson: 'Prof. Dato’ Dr. Mansor Fadzil',
+        secretariat: 'Puan Roslina binti Mansor',
+      ),
+    ];
+  }
+
+  List<DecisionCatalogueOption> getDecisionCatalogue() {
+    return const [
+      DecisionCatalogueOption(
+        id: 'approved',
+        label: 'Approved',
+        description: 'Case fully approved as presented by the faculty. Ready for onward progression.',
+        isApproval: true,
+        badgeVariant: OrbitBadgeVariant.success,
+      ),
+      DecisionCatalogueOption(
+        id: 'approved_with_conditions',
+        label: 'Approved with Minor Conditions',
+        description: 'Approved subject to formal fulfillment of specified academic or administrative conditions.',
+        isApproval: true,
+        requiresConditions: true,
+        badgeVariant: OrbitBadgeVariant.info,
+      ),
+      DecisionCatalogueOption(
+        id: 'deferred',
+        label: 'Deferred for Additional Clarification',
+        description: 'Deliberation deferred to the subsequent committee cycle pending supplementary documentation.',
+        isApproval: false,
+        requiresConditions: true,
+        badgeVariant: OrbitBadgeVariant.warning,
+      ),
+      DecisionCatalogueOption(
+        id: 'returned_faculty',
+        label: 'Returned to Faculty for Remediation',
+        description: 'Returned to originating Faculty / Programme Director for substantial revision or replacement.',
+        isApproval: false,
+        requiresConditions: true,
+        badgeVariant: OrbitBadgeVariant.secondary,
+      ),
+      DecisionCatalogueOption(
+        id: 'not_approved',
+        label: 'Not Approved (Rejected)',
+        description: 'Application rejected by committee with formal governance rationale recorded.',
+        isApproval: false,
+        badgeVariant: OrbitBadgeVariant.critical,
+      ),
+    ];
+  }
+
+  static Map<String, dynamic> _serializeExaminerNominee(ExaminerNominee e) {
+    return {
+      'name': e.name,
+      'role': e.role,
+      'institution': e.institution,
+      'designation': e.designation,
+      'qualification': e.qualification,
+      'expertise': e.expertise,
+      'coiStatus': e.coiStatus,
+      'isExternal': e.isExternal,
+      'cvVersion': e.cvVersion,
+      'cvUrl': e.cvUrl,
+      'cvVerificationStatus': e.cvVerificationStatus,
+      'appointmentSource': e.appointmentSource,
+      'isNotApplicable': e.isNotApplicable,
+      'isPdContinuity': e.isPdContinuity,
+      'nominationStatus': e.nominationStatus,
+      'activeEvaluationCount': e.activeEvaluationCount,
+      'activePdAssessmentCount': e.activePdAssessmentCount,
+      'activeVivaExaminationCount': e.activeVivaExaminationCount,
+      'nearestDueDate': e.nearestDueDate,
+      'isReplacedByPgc': e.isReplacedByPgc,
+      if (e.replacementReason != null) 'replacementReason': e.replacementReason,
+      if (e.replacementJustification != null) 'replacementJustification': e.replacementJustification,
+      if (e.replacementExaminer != null) 'replacementExaminer': _serializeExaminerNominee(e.replacementExaminer!),
+      if (e.replacedExaminer != null) 'replacedExaminer': _serializeExaminerNominee(e.replacedExaminer!),
+      if (e.replacedByMember != null) 'replacedByMember': e.replacedByMember,
+      if (e.replacedTimestamp != null) 'replacedTimestamp': e.replacedTimestamp,
+    };
+  }
+
+  static ExaminerNominee _deserializeExaminerNominee(Map<String, dynamic> em) {
+    final repMap = em['replacementExaminer'] as Map<String, dynamic>?;
+    final origMap = em['replacedExaminer'] as Map<String, dynamic>?;
+    return ExaminerNominee(
+      name: em['name'] ?? '',
+      role: em['role'] ?? '',
+      institution: em['institution'] ?? '',
+      designation: em['designation'] ?? 'Assessor',
+      qualification: em['qualification'] ?? 'PhD',
+      expertise: em['expertise'] ?? '',
+      coiStatus: em['coiStatus'] ?? 'COI Declaration Verified',
+      isExternal: em['isExternal'] as bool?,
+      cvVersion: em['cvVersion'] ?? 'CV V01',
+      cvUrl: em['cvUrl'] ?? '',
+      cvVerificationStatus: em['cvVerificationStatus'] ?? 'CV Verified',
+      appointmentSource: em['appointmentSource'] ?? 'CADANGAN PENYELIA',
+      isNotApplicable: em['isNotApplicable'] ?? false,
+      isPdContinuity: em['isPdContinuity'] ?? false,
+      nominationStatus: em['nominationStatus'] ?? 'DICADANGKAN OLEH PENYELIA',
+      activeEvaluationCount: em['activeEvaluationCount'] ?? 3,
+      activePdAssessmentCount: em['activePdAssessmentCount'] ?? 1,
+      activeVivaExaminationCount: em['activeVivaExaminationCount'] ?? 2,
+      nearestDueDate: em['nearestDueDate'] ?? '18 Sep 2026',
+      isReplacedByPgc: em['isReplacedByPgc'] ?? false,
+      replacementReason: em['replacementReason'],
+      replacementJustification: em['replacementJustification'],
+      replacementExaminer: repMap != null ? _deserializeExaminerNominee(repMap) : null,
+      replacedExaminer: origMap != null ? _deserializeExaminerNominee(origMap) : null,
+      replacedByMember: em['replacedByMember'],
+      replacedTimestamp: em['replacedTimestamp'],
+    );
+  }
+
+  static PgcDecisionSnapshot _deserializeDecisionSnapshot(Map<String, dynamic> snapMap) {
+    return PgcDecisionSnapshot(
+      cycleCode: snapMap['cycleCode'] ?? 'PGC Cycle 09/2026',
+      decision: snapMap['decision'] ?? '',
+      decisionNotes: snapMap['decisionNotes'] ?? '',
+      conditions: snapMap['conditions'],
+      decisionDate: snapMap['decisionDate'] ?? '',
+      recordedBy: snapMap['recordedBy'] ?? '',
+      verifiedBy: snapMap['verifiedBy'] ?? '',
+      snapshotTimestamp: snapMap['snapshotTimestamp'] ?? '',
+      isLocked: snapMap['isLocked'] ?? true,
+      decisionMethod: snapMap['decisionMethod'] ?? 'Meeting',
+      confirmedBy: snapMap['confirmedBy'],
+      confirmedAt: snapMap['confirmedAt'],
+      eligibleVoterCount: snapMap['eligibleVoterCount'] as int?,
+      participationCount: snapMap['participationCount'] as int?,
+      recusedCount: snapMap['recusedCount'] as int?,
+      agreeCount: snapMap['agreeCount'] as int?,
+      agreeWithAmendmentCount: snapMap['agreeWithAmendmentCount'] as int?,
+      disagreeCount: snapMap['disagreeCount'] as int?,
+      abstainCount: snapMap['abstainCount'] as int?,
+      participationPercentage: (snapMap['participationPercentage'] as num?)?.toDouble(),
+      supportPercentage: (snapMap['supportPercentage'] as num?)?.toDouble(),
+      votingOpenedAt: snapMap['votingOpenedAt'] as String?,
+      votingDeadline: snapMap['votingDeadline'] as String?,
+      votingClosedAt: snapMap['votingClosedAt'] as String?,
+      amendmentClassification: snapMap['amendmentClassification'] as String?,
+    );
+  }
+
+  static CircularResolutionState _deserializeCircularResolution(Map<String, dynamic> crMap) {
+    final votesRaw = crMap['votes'] as List<dynamic>?;
+    final votes = votesRaw != null
+        ? votesRaw.map((vMap) {
+            final vm = vMap as Map<String, dynamic>;
+            final optStr = vm['voteOption'] as String?;
+            CircularVoteOption? opt;
+            if (optStr != null) {
+              opt = CircularVoteOption.values.where((o) => o.name == optStr).firstOrNull ??
+                  CircularVoteOption.fromString(optStr);
+            }
+            return CircularVoteRecord(
+              memberId: vm['memberId'] ?? '',
+              memberName: vm['memberName'] ?? '',
+              memberRole: vm['memberRole'] ?? '',
+              voteOption: opt,
+              comment: vm['comment'],
+              timestamp: vm['timestamp'],
+              isRecused: vm['isRecused'] as bool? ?? false,
+              recusalReason: vm['recusalReason'],
+            );
+          }).toList()
+        : <CircularVoteRecord>[];
+
+    final revRaw = crMap['revisionHistory'] as List<dynamic>?;
+    final revisions = revRaw != null
+        ? revRaw.map((rMap) {
+            final rm = rMap as Map<String, dynamic>;
+            final prevStr = rm['previousVoteOption'] as String? ?? 'agree';
+            final newStr = rm['newVoteOption'] as String? ?? 'agree';
+            final prevOpt = CircularVoteOption.values.where((o) => o.name == prevStr).firstOrNull ??
+                CircularVoteOption.fromString(prevStr) ?? CircularVoteOption.agree;
+            final newOpt = CircularVoteOption.values.where((o) => o.name == newStr).firstOrNull ??
+                CircularVoteOption.fromString(newStr) ?? CircularVoteOption.agree;
+            return CircularVoteRevisionRecord(
+              memberId: rm['memberId'] ?? '',
+              memberName: rm['memberName'] ?? '',
+              previousVoteOption: prevOpt,
+              previousComment: rm['previousComment'],
+              newVoteOption: newOpt,
+              newComment: rm['newComment'],
+              timestamp: rm['timestamp'] ?? '',
+            );
+          }).toList()
+        : <CircularVoteRevisionRecord>[];
+
+    final amendClassStr = crMap['amendmentClassification'] as String?;
+    final amendClass = amendClassStr != null
+        ? AmendmentClassification.values.where((a) => a.name == amendClassStr).firstOrNull
+        : null;
+
+    final statusStr = crMap['resolutionStatus'] as String?;
+    final resStatus = statusStr != null
+        ? CircularResolutionStatus.values.where((s) => s.name == statusStr).firstOrNull
+        : null;
+
+    return CircularResolutionState(
+      caseId: crMap['caseId'] ?? '',
+      cycleCode: crMap['cycleCode'] ?? '',
+      votingOpenedAt: crMap['votingOpenedAt'] ?? '',
+      votingDeadline: crMap['votingDeadline'] ?? '',
+      votingClosedAt: crMap['votingClosedAt'],
+      isClosed: crMap['isClosed'] as bool? ?? false,
+      votes: votes,
+      revisionHistory: revisions,
+      amendmentClassification: amendClass,
+      chairNotes: crMap['chairNotes'],
+      chairConfirmedAt: crMap['chairConfirmedAt'],
+      chairConfirmedBy: crMap['chairConfirmedBy'],
+      resolutionStatus: resStatus,
+    );
+  }
+
+  static MjpauMinutesRecord _deserializeMjpauMinutes(Map<String, dynamic> mjpauMap) {
+    return MjpauMinutesRecord(
+      mjpauCycle: mjpauMap['mjpauCycle'] ?? 'MJPAU 04/2026',
+      mjpauMeetingDate: mjpauMap['mjpauMeetingDate'] ?? '15 Oct 2026',
+      minutesReference: mjpauMap['minutesReference'] ?? '',
+      dateReceived: mjpauMap['dateReceived'] ?? '18 Oct 2026',
+      decisionOutcome: mjpauMap['decisionOutcome'] ?? 'Diluluskan',
+      minutesExcerpt: mjpauMap['minutesExcerpt'] ?? '',
+      remarksConditions: mjpauMap['remarksConditions'],
+      sourceMinutesLink: mjpauMap['sourceMinutesLink'] ?? 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+      recordedBy: mjpauMap['recordedBy'] ?? '',
+      recordedTimestamp: mjpauMap['recordedTimestamp'] ?? '',
+      verifiedBy: mjpauMap['verifiedBy'],
+    );
+  }
+
+  static OperationalHandoff _deserializeOperationalHandoff(Map<String, dynamic> handoffMap, GovernanceCase c) {
+    return OperationalHandoff(
+      id: handoffMap['id'] ?? '',
+      caseId: handoffMap['caseId'] ?? c.id,
+      candidateName: handoffMap['candidateName'] ?? c.candidateName,
+      candidateId: handoffMap['candidateId'] ?? c.candidateId,
+      applicationType: handoffMap['applicationType'] ?? c.applicationType,
+      approvalDate: handoffMap['approvalDate'] ?? '',
+      pgcCycle: handoffMap['pgcCycle'] ?? 'PGC Cycle 09/2026',
+      mjpauCycle: handoffMap['mjpauCycle'],
+      finalGovernanceStatus: handoffMap['finalGovernanceStatus'] ?? '',
+      primaryOwner: handoffMap['primaryOwner'] ?? '',
+      backupOwner: handoffMap['backupOwner'] ?? '',
+      operationalTeam: handoffMap['operationalTeam'] ?? '',
+      nextRequiredAction: handoffMap['nextRequiredAction'] ?? '',
+      handoffDate: handoffMap['handoffDate'] ?? '',
+      executionStatus: handoffMap['executionStatus'] ?? 'Awaiting Execution',
+    );
+  }
+
+  static List<PgcReopenAuditRecord> _deserializeReopenAudit(List<dynamic> auditRaw) {
+    return auditRaw.map((aMap) {
+      final am = aMap as Map<String, dynamic>;
+      return PgcReopenAuditRecord(
+        reopenedBy: am['reopenedBy'] ?? '',
+        reopenedTimestamp: am['reopenedTimestamp'] ?? '',
+        reopenReason: am['reopenReason'] ?? '',
+        previousDecision: am['previousDecision'] ?? '',
+        previousDecisionNotes: am['previousDecisionNotes'],
+        previousAmendments: am['previousAmendments'],
+        previousDecisionMethod: am['previousDecisionMethod'],
+      );
+    }).toList();
+  }
+
+  static GovernanceCase _deserializeCase(GovernanceCase c, Map<String, dynamic> saved) {
+    final stageIndex = saved['stage'] as int?;
+    final stage = stageIndex != null && stageIndex < GovernanceStage.values.length
+        ? GovernanceStage.values[stageIndex]
+        : c.stage;
+
+    final snapMap = saved['pgcDecisionSnapshot'] as Map<String, dynamic>?;
+    final pgcSnap = snapMap != null ? _deserializeDecisionSnapshot(snapMap) : c.pgcDecisionSnapshot;
+
+    final mjpauMap = saved['mjpauMinutesRecord'] as Map<String, dynamic>?;
+    final mjpauRecord = mjpauMap != null ? _deserializeMjpauMinutes(mjpauMap) : c.mjpauMinutesRecord;
+
+    final historyRaw = saved['paperVersionHistory'] as List<dynamic>?;
+    final versionHistory = historyRaw != null
+        ? historyRaw.map((vMap) {
+            final vm = vMap as Map<String, dynamic>;
+            return PaperVersionSnapshot(
+              version: vm['version'] ?? 'V01',
+              generatedDate: vm['generatedDate'] ?? '',
+              finalisedDate: vm['finalisedDate'] ?? '',
+              finalisedBy: vm['finalisedBy'] ?? '',
+              summaryChanges: vm['summaryChanges'] ?? '',
+              contentSummary: vm['contentSummary'] ?? '',
+              supersededBy: vm['supersededBy'],
+            );
+          }).toList()
+        : c.paper.versionHistory;
+
+    final handoffMap = saved['operationalHandoff'] as Map<String, dynamic>?;
+    final handoff = handoffMap != null ? _deserializeOperationalHandoff(handoffMap, c) : c.operationalHandoff;
+
+    final auditRaw = saved['reopenAuditHistory'] as List<dynamic>?;
+    final reopenAudit = auditRaw != null ? _deserializeReopenAudit(auditRaw) : c.reopenAuditHistory;
+
+    final paperVer = saved['paperVersion'] as String? ?? c.paper.version;
+    final paperLocked = saved['paperIsLocked'] as bool? ?? c.paper.isLocked;
+    final paperStatus = saved['paperStatus'] as String? ?? c.paper.status;
+    final paperFinalisedDate = saved['paperFinalisedDate'] as String? ?? c.paper.finalisedDate;
+    final paperFinalisedBy = saved['paperFinalisedBy'] as String? ?? c.paper.finalisedBy;
+
+    final supervisorsRaw = saved['supervisors'] as List<dynamic>?;
+    final supervisors = supervisorsRaw != null
+        ? supervisorsRaw.map((sMap) {
+            final sm = sMap as Map<String, dynamic>;
+            return AcademicSupervisor(
+              name: sm['name'] ?? '',
+              role: sm['role'] ?? '',
+              faculty: sm['faculty'] ?? '',
+              affiliation: sm['affiliation'] ?? 'Internal OUM',
+              institutionName: sm['institutionName'] ?? 'Open University Malaysia',
+              email: sm['email'] ?? '',
+              qualification: sm['qualification'] ?? '',
+              expertise: sm['expertise'] ?? '',
+              expertiseKeywords: (sm['expertiseKeywords'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+              mainSupervisionCount: sm['mainSupervisionCount'] ?? 0,
+              coSupervisionCount: sm['coSupervisionCount'] ?? 0,
+              capacityStatus: sm['capacityStatus'] ?? '',
+              coiStatus: sm['coiStatus'] ?? '',
+              isExternal: sm['isExternal'] as bool?,
+              cvVersion: sm['cvVersion'] ?? 'CV V01',
+              cvUrl: sm['cvUrl'] ?? '',
+              cvVerificationStatus: sm['cvVerificationStatus'] ?? 'CV Verified',
+              appointmentSource: sm['appointmentSource'] ?? 'CADANGAN ASAL CALON',
+            );
+          }).toList()
+        : c.paper.supervisors;
+
+    final origSupervisorsRaw = saved['originalSupervisors'] as List<dynamic>?;
+    final origSupervisors = origSupervisorsRaw != null
+        ? origSupervisorsRaw.map((sMap) {
+            final sm = sMap as Map<String, dynamic>;
+            return AcademicSupervisor(
+              name: sm['name'] ?? '',
+              role: sm['role'] ?? '',
+              faculty: sm['faculty'] ?? '',
+              affiliation: sm['affiliation'] ?? 'Internal OUM',
+              institutionName: sm['institutionName'] ?? 'Open University Malaysia',
+              email: sm['email'] ?? '',
+              qualification: sm['qualification'] ?? '',
+              expertise: sm['expertise'] ?? '',
+              expertiseKeywords: (sm['expertiseKeywords'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+              mainSupervisionCount: sm['mainSupervisionCount'] ?? 0,
+              coSupervisionCount: sm['coSupervisionCount'] ?? 0,
+              capacityStatus: sm['capacityStatus'] ?? '',
+              coiStatus: sm['coiStatus'] ?? '',
+              isExternal: sm['isExternal'] as bool?,
+              cvVersion: sm['cvVersion'] ?? 'CV V01',
+              cvUrl: sm['cvUrl'] ?? '',
+              cvVerificationStatus: sm['cvVerificationStatus'] ?? 'CV Verified',
+              appointmentSource: sm['appointmentSource'] ?? 'CADANGAN ASAL CALON',
+            );
+          }).toList()
+        : c.paper.originalSupervisors;
+
+    final poolRaw = saved['assessorProposalPool'] as List<dynamic>?;
+    final assessorProposalPool = poolRaw != null
+        ? poolRaw.map((eMap) => _deserializeExaminerNominee(eMap as Map<String, dynamic>)).toList()
+        : c.paper.assessorProposalPool;
+
+    final examinersRaw = saved['examinerNominees'] as List<dynamic>?;
+    final examinerNominees = examinersRaw != null
+        ? examinersRaw.map((eMap) => _deserializeExaminerNominee(eMap as Map<String, dynamic>)).toList()
+        : c.paper.examinerNominees;
+
+    final pgcAdditionJustification = saved['pgcAdditionJustification'] as String? ?? c.paper.pgcAdditionJustification;
+    final prevSupRole = saved['previousSupervisorRole'] as String? ?? c.previousSupervisorRole ?? c.paper.previousSupervisorRole;
+    final crMap = saved['circularResolution'] as Map<String, dynamic>?;
+    final circularResolution = crMap != null
+        ? _deserializeCircularResolution(crMap)
+        : c.circularResolution;
+    final paperPublicationState = saved['paperPublicationState'] as String? ?? c.paper.publicationState;
+
+    final isLegacy = _isHistoricalLegacyCase(c, saved);
+
+    final pdMap = saved['pdEndorsement'] as Map<String, dynamic>?;
+    final pdEndorsement = isLegacy
+        ? null
+        : (pdMap != null ? _deserializePdEndorsement(pdMap) : c.pdEndorsement);
+
+    final oumgcMap = saved['oumgcVerification'] as Map<String, dynamic>?;
+    final oumgcVerification = isLegacy
+        ? null
+        : (oumgcMap != null ? _deserializeOumgcVerification(oumgcMap) : c.oumgcVerification);
+
+    final assignedPd = saved['assignedProgramDirector'] as String? ?? c.assignedProgramDirector;
+    final isPdConflicted = saved['isPdConflicted'] as bool? ?? c.isPdConflicted;
+    final pdConflictReason = saved['pdConflictReason'] as String? ?? c.pdConflictReason;
+    final supervisorEndorsementStatus = saved['supervisorEndorsementStatus'] as String? ?? c.supervisorEndorsementStatus;
+    final supervisorEndorsedAt = saved['supervisorEndorsedAt'] as String? ?? c.supervisorEndorsedAt;
+    final supervisorEndorsedBy = saved['supervisorEndorsedBy'] as String? ?? c.supervisorEndorsedBy;
+    final isMigrated = isLegacy || (saved['isLegacyMigrated'] as bool? ?? c.isLegacyMigrated);
+    final migrationSource = isLegacy
+        ? (saved['legacyMigrationSource'] as String? ?? c.legacyMigrationSource ?? 'Legacy PGC Historical Migration')
+        : (saved['legacyMigrationSource'] as String? ?? c.legacyMigrationSource);
+
+    final isEndorsed = pdEndorsement != null && pdEndorsement.isEndorsed;
+    final isVerified = oumgcVerification != null && oumgcVerification.isReadyForPgc;
+    final isReadyForStaging = (isEndorsed && isVerified) || isLegacy;
+
+    final sanitizedCircular = isReadyForStaging ? circularResolution : null;
+    final sanitizedPubState = !isReadyForStaging &&
+            (paperPublicationState == 'Circular Resolution Open' ||
+                paperPublicationState == 'Published for PGC Pre-Read' ||
+                paperPublicationState == 'Circulated')
+        ? 'Draft'
+        : paperPublicationState;
+
+    return c.copyWith(
+      stage: stage,
+      pgcDecisionStatus: saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus,
+      mjpauSubmissionStatus: saved['mjpauSubmissionStatus'] as String? ?? c.mjpauSubmissionStatus,
+      readiness: saved['readiness'] as String? ?? c.readiness,
+      assignedCycleCode: saved['assignedCycleCode'] as String? ?? c.assignedCycleCode,
+      pgcDeliberationAmendments: saved['pgcDeliberationAmendments'] as String? ?? c.pgcDeliberationAmendments,
+      pgcDecisionMethod: saved['pgcDecisionMethod'] as String? ?? c.pgcDecisionMethod,
+      isAmendmentVerified: saved['isAmendmentVerified'] as bool? ?? c.isAmendmentVerified,
+      amendmentVerifiedBy: saved['amendmentVerifiedBy'] as String? ?? c.amendmentVerifiedBy,
+      amendmentVerifiedTimestamp: saved['amendmentVerifiedTimestamp'] as String? ?? c.amendmentVerifiedTimestamp,
+      pgcDecisionSnapshot: pgcSnap,
+      mjpauMinutesRecord: mjpauRecord,
+      operationalHandoff: handoff,
+      reopenAuditHistory: reopenAudit,
+      candidateProposedSupervisors: origSupervisors,
+      previousSupervisorRole: prevSupRole,
+      circularResolution: sanitizedCircular,
+      pdEndorsement: pdEndorsement,
+      oumgcVerification: oumgcVerification,
+      assignedProgramDirector: assignedPd,
+      isPdConflicted: isPdConflicted,
+      pdConflictReason: pdConflictReason,
+      supervisorEndorsementStatus: supervisorEndorsementStatus,
+      supervisorEndorsedAt: supervisorEndorsedAt,
+      supervisorEndorsedBy: supervisorEndorsedBy,
+      isLegacyMigrated: isMigrated,
+      legacyMigrationSource: migrationSource,
+      paper: c.paper.copyWith(
+        version: paperVer,
+        isLocked: paperLocked,
+        status: paperStatus,
+        publicationState: sanitizedPubState,
+        finalisedDate: paperFinalisedDate,
+        finalisedBy: paperFinalisedBy,
+        versionHistory: versionHistory,
+        supervisors: supervisors,
+        originalSupervisors: origSupervisors,
+        assessorProposalPool: assessorProposalPool,
+        examinerNominees: examinerNominees,
+        pgcAdditionJustification: pgcAdditionJustification,
+        previousSupervisorRole: prevSupRole,
+      ),
+    );
+  }
+
+  /// Authoritative legacy detection helper to distinguish historical PGC cases
+  /// independent of stale synthetic pdEndorsement / oumgcVerification fields in old schema data.
+  /// NOTE: ID prefix alone is NEVER sufficient to classify a case as legacy.
+  static bool _isHistoricalLegacyCase(GovernanceCase initialCase, Map<String, dynamic> saved) {
+    final caseId = (saved['id'] as String?) ?? initialCase.id;
+
+    // 1. Authoritative explicit registry of canonical historical legacy case IDs
+    if (kAuthoritativeHistoricalLegacyCaseIds.contains(caseId) ||
+        kAuthoritativeHistoricalLegacyCaseIds.contains(initialCase.id)) {
+      return true;
+    }
+
+    // 2. Authoritative explicit migration metadata in initial case or saved state
+    if (initialCase.isLegacyMigrated || initialCase.legacyMigrationSource != null) return true;
+    if (saved['isLegacyMigrated'] == true || saved['legacyMigrationSource'] != null) return true;
+
+    // 3. Modern circular resolution cases are NEVER historical legacy cases
+    if (initialCase.circularResolution != null || saved['circularResolution'] != null) return false;
+
+    // 4. Modern staging or pre-pgc cases are NEVER historical legacy cases
+    if (caseId.startsWith('GOV-STAGE-') || caseId.startsWith('GOV-PRE-')) return false;
+
+    // 5. Corroborating historical evidence check (e.g. historical M02 verification + historical cycle)
+    // ONLY if matching the authoritative legacy case identity or initial legacy designation
+    final verificationStatus = (saved['verificationStatus'] as String?) ?? initialCase.verificationStatus;
+    final assignedCycle = (saved['assignedCycleCode'] as String?) ?? initialCase.assignedCycleCode;
+    final hasHistoricalEvidence = (verificationStatus.contains('Verified in M02') || verificationStatus.contains('100% Verified')) &&
+        (assignedCycle?.contains('PGC Cycle 09/2026') == true || assignedCycle?.contains('PGC Cycle 08/2026') == true);
+
+    if (hasHistoricalEvidence && kAuthoritativeHistoricalLegacyCaseIds.contains(initialCase.id)) {
+      return true;
+    }
+
+    // Prefix alone is NEVER sufficient to classify a record as legacy.
+    return false;
+  }
+
+  /// Deterministic migration of legacy / unversioned stored governance state
+  /// Refreshes obsolete structural models against canonical code while preserving user-recorded decisions.
+  static GovernanceCase _migrateLegacyCase(GovernanceCase c, Map<String, dynamic> saved) {
+    // 1. Stage and Decision Statuses
+    final stageIdx = saved['stage'] as int?;
+    final stage = stageIdx != null && stageIdx < GovernanceStage.values.length
+        ? GovernanceStage.values[stageIdx]
+        : c.stage;
+
+    // 2. Decision Snapshot
+    final snapRaw = saved['pgcDecisionSnapshot'] as Map<String, dynamic>?;
+    final pgcSnap = snapRaw != null ? _deserializeDecisionSnapshot(snapRaw) : c.pgcDecisionSnapshot;
+
+    // 3. Minutes & Handoffs
+    final mjpauRaw = saved['mjpauMinutesRecord'] as Map<String, dynamic>?;
+    final mjpauRecord = mjpauRaw != null ? _deserializeMjpauMinutes(mjpauRaw) : c.mjpauMinutesRecord;
+
+    final handoffRaw = saved['operationalHandoff'] as Map<String, dynamic>?;
+    final handoff = handoffRaw != null ? _deserializeOperationalHandoff(handoffRaw, c) : c.operationalHandoff;
+
+    final reopenRaw = saved['reopenAuditHistory'] as List<dynamic>?;
+    final reopenAudit = reopenRaw != null ? _deserializeReopenAudit(reopenRaw) : c.reopenAuditHistory;
+
+    final isLegacy = _isHistoricalLegacyCase(c, saved);
+
+    // Stale synthetic modern approval objects from older schemas are strictly discarded for historical cases
+    final pdMap = saved['pdEndorsement'] as Map<String, dynamic>?;
+    final pdEndorsement = isLegacy
+        ? null
+        : (pdMap != null ? _deserializePdEndorsement(pdMap) : c.pdEndorsement);
+
+    final oumgcMap = saved['oumgcVerification'] as Map<String, dynamic>?;
+    final oumgcVerification = isLegacy
+        ? null
+        : (oumgcMap != null ? _deserializeOumgcVerification(oumgcMap) : c.oumgcVerification);
+
+    final assignedPd = saved['assignedProgramDirector'] as String? ?? c.assignedProgramDirector;
+    final isPdConflicted = saved['isPdConflicted'] as bool? ?? c.isPdConflicted;
+    final pdConflictReason = saved['pdConflictReason'] as String? ?? c.pdConflictReason;
+    final supervisorEndorsementStatus = saved['supervisorEndorsementStatus'] as String? ?? c.supervisorEndorsementStatus;
+    final supervisorEndorsedAt = saved['supervisorEndorsedAt'] as String? ?? c.supervisorEndorsedAt;
+    final supervisorEndorsedBy = saved['supervisorEndorsedBy'] as String? ?? c.supervisorEndorsedBy;
+    final isMigrated = isLegacy || (saved['isLegacyMigrated'] as bool? ?? c.isLegacyMigrated);
+    final migrationSource = isLegacy
+        ? (saved['legacyMigrationSource'] as String? ?? c.legacyMigrationSource ?? 'Legacy PGC Historical Migration')
+        : (saved['legacyMigrationSource'] as String? ?? c.legacyMigrationSource);
+
+    // 4. Preserve user-added Co-Supervisor if PGC deliberation added one
+    final savedSupRaw = saved['supervisors'] as List<dynamic>?;
+    final pgcAddedFromSaved = savedSupRaw
+        ?.map((sMap) {
+          final s = sMap as Map<String, dynamic>;
+          return AcademicSupervisor(
+            name: s['name'] ?? '',
+            role: s['role'] ?? 'PENYELIA BERSAMA',
+            faculty: s['faculty'] ?? '',
+            affiliation: s['affiliation'] ?? 'Internal OUM',
+            institutionName: s['institutionName'] ?? 'Open University Malaysia',
+            email: s['email'] ?? '',
+            qualification: s['qualification'] ?? '',
+            expertise: s['expertise'] ?? '',
+            mainSupervisionCount: s['mainSupervisionCount'] ?? 0,
+            coSupervisionCount: s['coSupervisionCount'] ?? 0,
+            appointmentSource: s['appointmentSource'] ?? 'PENAMBAHAN PGC',
+          );
+        })
+        .where((s) => s.appointmentSource == 'PENAMBAHAN PGC')
+        .firstOrNull;
+
+    final pgcAdditionJustification = saved['pgcAdditionJustification'] as String? ?? c.paper.pgcAdditionJustification;
+
+    List<AcademicSupervisor> supervisors = List.from(c.paper.supervisors);
+    List<AcademicSupervisor>? origSupervisors = c.paper.originalSupervisors == null ? null : List.from(c.paper.originalSupervisors!);
+
+    if (pgcAddedFromSaved != null && !supervisors.any((s) => s.name == pgcAddedFromSaved.name)) {
+      origSupervisors ??= List.from(supervisors);
+      supervisors.add(pgcAddedFromSaved);
+    }
+
+    // 5. Preserve PGC selected recommendation for Proposal Defence external assessor if user picked one
+    List<ExaminerNominee> assessorPool = List.from(c.paper.assessorProposalPool);
+    final savedPoolRaw = saved['assessorProposalPool'] as List<dynamic>?;
+    if (savedPoolRaw != null && savedPoolRaw.isNotEmpty) {
+      final dynamic recommendedName = savedPoolRaw.firstWhere(
+        (e) => e is Map<String, dynamic> && (e['appointmentSource'] == 'CADANGAN PGC' || e['nominationStatus'] == 'DICADANGKAN OLEH PGC'),
+        orElse: () => null,
+      );
+      if (recommendedName != null) {
+        final recMap = recommendedName as Map<String, dynamic>;
+        assessorPool = assessorPool.map((nominee) {
+          if (nominee.name == recMap['name']) {
+            return nominee.copyWith(
+              appointmentSource: 'CADANGAN PGC',
+              nominationStatus: 'DICADANGKAN OLEH PGC',
+              isReplacedByPgc: true,
+            );
+          }
+          return nominee;
+        }).toList();
+      }
+    }
+
+    // 5b. Preserve PGC examiner replacements if user replaced examiners
+    List<ExaminerNominee> examinerNominees = List.from(c.paper.examinerNominees);
+    final savedExaminersRaw = saved['examinerNominees'] as List<dynamic>?;
+    if (savedExaminersRaw != null && savedExaminersRaw.isNotEmpty) {
+      examinerNominees = examinerNominees.map((canon) {
+        final savedMatch = savedExaminersRaw.firstWhere(
+          (e) => (e as Map<String, dynamic>)['name'] == canon.name,
+          orElse: () => null,
+        );
+        if (savedMatch != null) {
+          final sMap = savedMatch as Map<String, dynamic>;
+          if (sMap['isReplacedByPgc'] == true) {
+            return _deserializeExaminerNominee(sMap);
+          }
+        }
+        return canon;
+      }).toList();
+    }
+
+    // 6. Paper locking and version metadata
+    final paperVer = saved['paperVersion'] as String? ?? c.paper.version;
+    final paperLocked = saved['paperIsLocked'] as bool? ?? c.paper.isLocked;
+    final paperStatus = saved['paperStatus'] as String? ?? c.paper.status;
+    final paperFinalisedDate = saved['paperFinalisedDate'] as String? ?? c.paper.finalisedDate;
+    final paperFinalisedBy = saved['paperFinalisedBy'] as String? ?? c.paper.finalisedBy;
+
+    final versionHistoryRaw = saved['paperVersionHistory'] as List<dynamic>?;
+    final versionHistory = versionHistoryRaw != null
+        ? versionHistoryRaw.map((vMap) {
+            final v = vMap as Map<String, dynamic>;
+            return PaperVersionSnapshot(
+              version: v['version'] ?? 'V01',
+              generatedDate: v['generatedDate'] ?? '',
+              finalisedDate: v['finalisedDate'] ?? '',
+              finalisedBy: v['finalisedBy'] ?? '',
+              summaryChanges: v['summaryChanges'] ?? '',
+              contentSummary: v['contentSummary'] ?? '',
+              supersededBy: v['supersededBy'],
+            );
+          }).toList()
+        : c.paper.versionHistory;
+
+    final crMap = saved['circularResolution'] as Map<String, dynamic>?;
+    final circularResolution = crMap != null
+        ? _deserializeCircularResolution(crMap)
+        : c.circularResolution;
+    final paperPublicationState = saved['paperPublicationState'] as String? ?? c.paper.publicationState;
+
+    final isEndorsed = pdEndorsement != null && pdEndorsement.isEndorsed;
+    final isVerified = oumgcVerification != null && oumgcVerification.isReadyForPgc;
+    final isReadyForStaging = (isEndorsed && isVerified) || isLegacy;
+
+    final sanitizedCircular = isReadyForStaging ? circularResolution : null;
+    final sanitizedPubState = !isReadyForStaging &&
+            (paperPublicationState == 'Circular Resolution Open' ||
+                paperPublicationState == 'Published for PGC Pre-Read' ||
+                paperPublicationState == 'Circulated')
+        ? 'Draft'
+        : paperPublicationState;
+
+    return c.copyWith(
+      stage: stage,
+      pgcDecisionStatus: saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus,
+      mjpauSubmissionStatus: saved['mjpauSubmissionStatus'] as String? ?? c.mjpauSubmissionStatus,
+      readiness: saved['readiness'] as String? ?? c.readiness,
+      assignedCycleCode: saved['assignedCycleCode'] as String? ?? c.assignedCycleCode,
+      pgcDeliberationAmendments: saved['pgcDeliberationAmendments'] as String? ?? c.pgcDeliberationAmendments,
+      pgcDecisionMethod: saved['pgcDecisionMethod'] as String? ?? c.pgcDecisionMethod,
+      isAmendmentVerified: saved['isAmendmentVerified'] as bool? ?? c.isAmendmentVerified,
+      amendmentVerifiedBy: saved['amendmentVerifiedBy'] as String? ?? c.amendmentVerifiedBy,
+      amendmentVerifiedTimestamp: saved['amendmentVerifiedTimestamp'] as String? ?? c.amendmentVerifiedTimestamp,
+      pgcDecisionSnapshot: pgcSnap,
+      mjpauMinutesRecord: mjpauRecord,
+      operationalHandoff: handoff,
+      reopenAuditHistory: reopenAudit,
+      candidateProposedSupervisors: origSupervisors,
+      previousSupervisorRole: c.previousSupervisorRole ?? c.paper.previousSupervisorRole,
+      circularResolution: sanitizedCircular,
+      pdEndorsement: pdEndorsement,
+      oumgcVerification: oumgcVerification,
+      assignedProgramDirector: assignedPd,
+      isPdConflicted: isPdConflicted,
+      pdConflictReason: pdConflictReason,
+      supervisorEndorsementStatus: supervisorEndorsementStatus,
+      supervisorEndorsedAt: supervisorEndorsedAt,
+      supervisorEndorsedBy: supervisorEndorsedBy,
+      isNewTitle: saved['isNewTitle'] as bool? ?? c.isNewTitle,
+      isTitleAmendment: saved['isTitleAmendment'] as bool? ?? c.isTitleAmendment,
+      isLegacyMigrated: isMigrated,
+      legacyMigrationSource: migrationSource,
+      paper: c.paper.copyWith(
+        version: paperVer,
+        isLocked: paperLocked,
+        status: paperStatus,
+        publicationState: sanitizedPubState,
+        finalisedDate: paperFinalisedDate,
+        finalisedBy: paperFinalisedBy,
+        versionHistory: versionHistory,
+        supervisors: supervisors,
+        originalSupervisors: origSupervisors,
+        assessorProposalPool: assessorPool,
+        examinerNominees: examinerNominees,
+        pgcAdditionJustification: pgcAdditionJustification,
+        previousSupervisorRole: c.paper.previousSupervisorRole,
+      ),
+    );
+  }
+
+  List<GovernanceCase> getCases() {
+    _ensureStorageListener();
+    if (_persistedCases != null) {
+      return _persistedCases!;
+    }
+    final initialCases = _getInitialCases();
+    final storedVersion = int.tryParse(SharedStorageService.getString(kGovStorageSchemaVersionKey) ?? '') ?? 0;
+    final jsonStr = SharedStorageService.getString(kGovStorageCasesKey);
+
+    if (jsonStr != null && jsonStr.isNotEmpty) {
+      try {
+        final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+        bool needsRepersist = storedVersion < kGovStorageSchemaVersion;
+
+        final cases = initialCases.map((c) {
+          final saved = map[c.id];
+          if (saved != null && saved is Map<String, dynamic>) {
+            if (storedVersion < kGovStorageSchemaVersion) {
+              return _migrateLegacyCase(c, saved);
+            } else {
+              return _deserializeCase(c, saved);
+            }
+          }
+          return c;
+        }).toList();
+
+        // Idempotently ensure clean state across legacy and modern cases
+        for (int i = 0; i < cases.length; i++) {
+          final c = cases[i];
+          if (c.isGrandfatheredLegacyCase || kAuthoritativeHistoricalLegacyCaseIds.contains(c.id)) {
+            if (c.pdEndorsement != null || c.oumgcVerification != null || !c.isLegacyMigrated) {
+              cases[i] = c.copyWith(
+                pdEndorsement: null,
+                oumgcVerification: null,
+                isLegacyMigrated: true,
+                legacyMigrationSource: c.legacyMigrationSource ?? 'Legacy PGC Historical Migration',
+              );
+              needsRepersist = true;
+            }
+          } else if (!c.isReadyForPgcStaging) {
+            // Unverified or unendorsed modern cases cannot have active circular resolution or published pre-read state
+            if (c.circularResolution != null ||
+                c.paper.publicationState == 'Circular Resolution Open' ||
+                c.paper.publicationState == 'Published for PGC Pre-Read' ||
+                c.paper.publicationState == 'Circulated' ||
+                c.stage == GovernanceStage.pgcScheduled) {
+              cases[i] = c.copyWith(
+                circularResolution: null,
+                stage: GovernanceStage.readyForPgc,
+                paper: c.paper.copyWith(
+                  publicationState: 'Draft',
+                  status: c.paper.status == 'Circulated' || c.paper.status == 'Published' ? 'Draft' : c.paper.status,
+                  isLocked: false,
+                ),
+              );
+              needsRepersist = true;
+            }
+          }
+        }
+
+        _persistedCases = cases;
+        if (needsRepersist) {
+          persistCases(cases);
+        }
+        return _persistedCases!;
+      } catch (e) {
+        debugPrint('Error restoring cases from SharedStorage: $e');
+      }
+    }
+    final cases = initialCases;
+    assertDataIntegrity(cases);
+    _persistedCases = cases;
+    return _persistedCases!;
+  }
+
+  /// Automated data integrity validation for governance cases
+  static void assertDataIntegrity(List<GovernanceCase> cases) {
+    final seenCaseIds = <String>{};
+    final seenOrbitRefs = <String>{};
+    final candidateIdToName = <String, String>{};
+
+    for (final c in cases) {
+      if (!seenCaseIds.add(c.id)) {
+        throw StateError('Duplicate Case ID detected: ${c.id}');
+      }
+      if (!seenOrbitRefs.add(c.orbitCaseRef)) {
+        throw StateError('Duplicate ORBIT Case Ref detected: ${c.orbitCaseRef}');
+      }
+      final existingName = candidateIdToName[c.candidateId];
+      if (existingName != null && existingName != c.candidateName) {
+        throw StateError(
+          'Candidate ID Collision: ${c.candidateId} is used for both "$existingName" and "${c.candidateName}".',
+        );
+      }
+      candidateIdToName[c.candidateId] = c.candidateName;
+    }
+  }
+
+  List<GovernanceCase> _getInitialCases() {
+    return [
+      // 1. Ready for PGC (Staging Area - 3 cases)
+      GovernanceCase(
+        id: 'GOV-STAGE-001',
+        candidateId: 'CAND-8821',
+        candidateName: 'Chong Mei Ling',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0145',
+        submissionDate: '20 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 2,
+        proposedCycleCode: 'PGC Cycle 09/2026',
+        readiness: 'Ready for Staging',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '20 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Academic requirements and supervisor suitability verified.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '21 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Administrative checks satisfied. Ready for PGC staging.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-STAGE-001',
+          candidateName: 'Chong Mei Ling',
+          candidateId: 'CAND-8821',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Cadangan Pelantikan Penyelia Utama dan Bersama',
+          approvedResearchTitle: 'Hybrid Learning Pedagogical Models in Malaysian Higher Education',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ahmad Zakaria',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ahmad_zakaria@oum.edu.my',
+              qualification: 'PhD in Education (UM)',
+              expertiseKeywords: ['Higher Education Pedagogy', 'Curriculum Design'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 1,
+            ),
+          ],
+          academicJustification: 'Research scope aligns with faculty focus on hybrid distance learning.',
+          facultyRecommendation: 'Recommended for PGC staging by Dean.',
+          administrativeVerification: 'Supervisory load verified compliant.',
+          governanceRemarks: 'All M02 checkpoints cleared.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '21 Sep 2026, 10:00 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-STAGE-002',
+        candidateId: 'CAND-8822',
+        candidateName: 'Harun bin Mat',
+        programme: 'Master of Science (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FTAS-0231',
+        submissionDate: '18 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: '100% Verified in M02 (7/7 Checks)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 4,
+        proposedCycleCode: 'PGC Cycle 09/2026',
+        readiness: 'Ready for Staging',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Master of Science (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          endorsedAt: '18 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Candidate meets all proposal defence readiness criteria.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '19 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Administrative checks verified. Candidate eligible for PGC staging.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-STAGE-002',
+          candidateName: 'Harun bin Mat',
+          candidateId: 'CAND-8822',
+          programme: 'Master of Science (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'Zero-Trust Architecture for Cloud Healthcare Infrastructure Security',
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Dr. Salimah binti Omar',
+              role: 'Internal Assessor',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Cybersecurity (UTM)',
+              expertise: 'Cloud Security, Zero Trust',
+            ),
+          ],
+          academicJustification: 'Proposal completed with distinction in literature synthesis.',
+          facultyRecommendation: 'FTAS Postgraduate Board endorsed.',
+          administrativeVerification: 'Assessor COI cleared.',
+          governanceRemarks: 'Turnitin similarity 11% compliant.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '19 Sep 2026, 02:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-STAGE-003',
+        candidateId: 'CAND-8823',
+        candidateName: 'Siti Sarah binti Wan',
+        programme: 'Doctor of Philosophy (Business Administration)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FBM-0377',
+        submissionDate: '16 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 6,
+        proposedCycleCode: 'PGC Cycle 09/2026',
+        readiness: 'Ready for Staging',
+        previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+        previousSupervisorRole: 'PENYELIA UTAMA',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Halim bin Othman (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          endorsedAt: '16 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Supervisor change justified. Expertise aligns with topic.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '17 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Handover report verified. Ready for PGC staging.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-STAGE-003',
+          candidateName: 'Siti Sarah binti Wan',
+          candidateId: 'CAND-8823',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Cadangan Pertukaran Penyelia Utama',
+          approvedResearchTitle: 'Fintech Adoption in Micro-Enterprises Across ASEAN Markets',
+          previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+          previousSupervisorRole: 'PENYELIA UTAMA',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Lee Kuan Yew',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'kylee@oum.edu.my',
+              qualification: 'PhD in Finance (NUS)',
+              expertiseKeywords: ['Fintech', 'Microfinance'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 2,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          academicJustification: 'Incoming supervisor has domain expertise in financial technology.',
+          facultyRecommendation: 'FBM Dean recommended.',
+          administrativeVerification: 'Supervisory load verified within institutional caps.',
+          governanceRemarks: 'Handover report verified in M02.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '17 Sep 2026, 11:30 AM',
+        ),
+      ),
+
+      // 1b. Upstream Pre-PGC Stage Mock Cases (Awaiting Endorsement, Conflict, Verification)
+      GovernanceCase(
+        id: 'GOV-PRE-001',
+        candidateId: 'CAND-8835',
+        candidateName: 'Farah binti Jamil',
+        programme: 'Master of Business Administration',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FBM-0412',
+        submissionDate: '22 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Awaiting Program Director Endorsement',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 1,
+        readiness: 'Awaiting Program Director Endorsement',
+        assignedProgramDirector: 'Dr. Halim bin Othman (Program Director)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Halim bin Othman (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Master of Business Administration',
+          faculty: 'Faculty of Business and Management (FBM)',
+          endorsedAt: '',
+          status: PdEndorsementStatus.awaitingPdEndorsement,
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PRE-001',
+          candidateName: 'Farah binti Jamil',
+          candidateId: 'CAND-8835',
+          programme: 'Master of Business Administration',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Cadangan Pelantikan Penyelia Utama',
+          approvedResearchTitle: 'Digital Transformation in Malaysian Logistics SMEs',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Dr. Halim bin Othman',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'halim_othman@oum.edu.my',
+              qualification: 'PhD in Management (UKM)',
+              expertiseKeywords: ['SME Operations', 'Digital Logistics'],
+              mainSupervisionCount: 1,
+              coSupervisionCount: 2,
+            ),
+          ],
+          academicJustification: 'Research aligns with national SME digitalization roadmap.',
+          facultyRecommendation: 'Dean and Program Director recommend approval.',
+          administrativeVerification: 'Awaiting OUMGC compliance verification.',
+          governanceRemarks: 'Nominated Main Supervisor is active faculty member.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '22 Sep 2026, 09:00 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PRE-002',
+        candidateId: 'CAND-8836',
+        candidateName: 'Mohd Faiz bin Ramli',
+        programme: 'Doctor of Philosophy (Social Sciences)',
+        faculty: 'Faculty of Social Sciences and Humanities (FSSH)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FSSH-0199',
+        submissionDate: '21 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Awaiting Alternate Endorsement (Program Director COI)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer A',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 2,
+        readiness: 'Program Director COI',
+        assignedProgramDirector: 'Assoc. Prof. Dr. Zainal Abidin (Program Director)',
+        isPdConflicted: true,
+        pdConflictReason: 'Program Director is candidate Main Supervisor',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Prof. Dr. Fatimah (Dean / Authorised Delegate)',
+          endorserRole: 'Dean / Delegate',
+          programme: 'Doctor of Philosophy (Social Sciences)',
+          faculty: 'Faculty of Social Sciences and Humanities (FSSH)',
+          endorsedAt: '',
+          status: PdEndorsementStatus.awaitingPdEndorsement,
+          isAlternateEndorsement: true,
+          conflictReason: 'Program Director Conflict Detected — Alternate Endorsement Required',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PRE-002',
+          candidateName: 'Mohd Faiz bin Ramli',
+          candidateId: 'CAND-8836',
+          programme: 'Doctor of Philosophy (Social Sciences)',
+          faculty: 'Faculty of Social Sciences and Humanities (FSSH)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Cadangan Pertukaran Penyelia Bersama',
+          approvedResearchTitle: 'Socio-Economic Impacts of Gig Economy on Urban Youths in Klang Valley',
+          academicJustification: 'Change of co-supervisor due to specialization in quantitative sociology.',
+          facultyRecommendation: 'Faculty recommends approval of proposed co-supervisor.',
+          administrativeVerification: 'Pending Dean alternate endorsement clearance.',
+          governanceRemarks: 'Integrity rule: PD conflicted, routed to Dean.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '21 Sep 2026, 02:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PRE-003',
+        candidateId: 'CAND-8837',
+        candidateName: 'Nurul Ain binti Hassan',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FTAS-0255',
+        submissionDate: '19 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Program Director Endorsed — Awaiting OUMGC Verification',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 3,
+        readiness: 'Awaiting OUMGC Verification',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          endorsedAt: '19 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Assessor suitability and proposal rigor confirmed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '',
+          status: OumgcVerificationStatus.awaitingOumgcVerification,
+          isReadyForPgc: false,
+          notes: 'Pending administrative verification checks.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PRE-003',
+          candidateName: 'Nurul Ain binti Hassan',
+          candidateId: 'CAND-8837',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'Federated Edge Learning for Privacy-Preserving Smart City Sensor Networks',
+          academicJustification: 'Proposal defense assessors meet subject area and methodology standards.',
+          facultyRecommendation: 'Faculty recommends appointment of nominated assessors.',
+          administrativeVerification: 'Awaiting final administrative verification by OUMGC.',
+          governanceRemarks: 'PD endorsement verified complete.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '20 Sep 2026, 11:00 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PRE-004',
+        candidateId: 'CAND-8838',
+        candidateName: 'Tan Kah Seng',
+        programme: 'Doctor of Philosophy (Data Analytics)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FCA-0108',
+        submissionDate: '17 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Returned for Clarification',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer D',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 5,
+        readiness: 'Returned for Clarification',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Data Analytics)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
+          endorsedAt: '18 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsedWithComments,
+          comments: 'Topic requires external co-supervisor with GPU clustering expertise.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '18 Sep 2026',
+          status: OumgcVerificationStatus.returnedForClarification,
+          isReadyForPgc: false,
+          notes: 'Please attach verified CV and appointment letter for nominated external co-supervisor.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PRE-004',
+          candidateName: 'Tan Kah Seng',
+          candidateId: 'CAND-8838',
+          programme: 'Doctor of Philosophy (Data Analytics)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Cadangan Pelantikan Penyelia Utama dan Bersama',
+          approvedResearchTitle: 'Distributed Graph Neural Networks for Financial Fraud Topology Detection',
+          academicJustification: 'Specialized graph learning methodology requiring external industry co-supervisor.',
+          facultyRecommendation: 'Faculty recommends conditional appointment pending CV verification.',
+          administrativeVerification: 'Returned for clarification pending external co-supervisor CV.',
+          governanceRemarks: 'Clarification notice sent.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '18 Sep 2026, 04:00 PM',
+        ),
+      ),
+
+      // 2. Current PGC Cycle Agenda (PGC Cycle 09/2026 - 10 Cases)
+      // Category 1: Supervisor Appointment (PGR01) - 2 cases
+      GovernanceCase(
+        id: 'GOV-PGC-001',
+        candidateId: 'CAND-8801',
+        candidateName: 'Aminah binti Razak',
+        programme: 'Doctor of Philosophy (Education)',
+        programmeShortForm: 'PHD (EDU)',
+        intake: '202409',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0112',
+        submissionDate: '12 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 8,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 1,
+        readiness: 'Agenda Ready (V01)',
+        isLegacyMigrated: true,
+        legacyMigrationSource: 'Legacy PGC Historical Seed',
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-001',
+          candidateName: 'Aminah binti Razak',
+          candidateId: 'CAND-8801',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Bil. 01/09/2026: Pelantikan Penyelia Utama dan Penyelia Bersama',
+          approvedResearchTitle: 'Transformative Leadership Practices in Malaysian Digital Classrooms',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Siti Mariam binti Abdullah',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'mariam@oum.edu.my',
+              qualification: 'PhD in Educational Leadership (UM)',
+              expertiseKeywords: ['Digital Pedagogies', 'Transformational Leadership', 'Higher Education'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 2,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+            AcademicSupervisor(
+              name: 'Dr. Johnathan Lee',
+              role: 'PENYELIA BERSAMA',
+              affiliation: 'External',
+              institutionName: 'Universiti Malaya',
+              email: 'jlee@um.edu.my',
+              qualification: 'PhD in Education Technology (UTM)',
+              expertiseKeywords: ['Smart Classrooms', 'Instructional Design'],
+              mainSupervisionCount: 0,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          academicJustification: 'Candidate exhibits high research readiness. Proposed supervisory team demonstrates direct alignment with research questions.',
+          facultyRecommendation: 'Recommended with full endorsement by Faculty of Education Dean & Postgraduate Committee.',
+          administrativeVerification: 'Supervisory load verified compliant with institutional maximum policy. COI declarations cleared.',
+          governanceRemarks: 'All 6 checkpoints verified without exception in M02.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '14 Sep 2026, 09:30 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-002',
+        candidateId: 'CAND-8807',
+        candidateName: 'Mohd Rizal bin Hashim',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202501',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0389',
+        submissionDate: '11 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 9,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 2,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '10 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Supervisory suitability and academic prerequisites verified.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '11 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Administrative checks satisfied. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-002',
+          candidateName: 'Mohd Rizal bin Hashim',
+          candidateId: 'CAND-8807',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Bil. 02/09/2026: Pelantikan Penyelia Utama',
+          approvedResearchTitle: 'Agile Governance Framework in Malaysian Educational Transformation',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ismail bin Zakaria',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ismail_z@oum.edu.my',
+              qualification: 'PhD in Educational Leadership (UKM)',
+              expertise: 'Educational Management, Policy Analysis',
+              expertiseKeywords: ['Educational Leadership', 'Agile Governance'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          originalSupervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ismail bin Zakaria',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ismail_z@oum.edu.my',
+              qualification: 'PhD in Educational Leadership (UKM)',
+              expertise: 'Educational Management, Policy Analysis',
+              expertiseKeywords: ['Educational Leadership', 'Agile Governance'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          academicJustification: 'Candidate proposed comprehensive research methodology for educational policy enhancement.',
+          facultyRecommendation: 'Recommended with full endorsement by FoE Board.',
+          administrativeVerification: 'Supervisory load verified compliant.',
+          governanceRemarks: 'Title is 8 words, satisfying 16-word policy.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '13 Sep 2026, 11:00 AM',
+        ),
+      ),
+
+      // Category 2: Supervisor Change (PGR02) - 1 case
+      GovernanceCase(
+        id: 'GOV-PGC-003',
+        candidateId: 'CAND-8806',
+        candidateName: 'Nursyahirah binti Radzi',
+        programme: 'Doctor of Philosophy (Education)',
+        programmeShortForm: 'PHD (EDU)',
+        intake: '202401',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FED-0299',
+        submissionDate: '10 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 10,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 3,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '09 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Supervisor change justification and handover report verified.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '10 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Supervision cap and clearance verified. Staged for PGC Cycle 09/2026.',
+        ),
+        previousResearchTitle: 'Consumer Neuro-Marketing Adoption in Digital Retail Ecosystems',
+        previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+        previousSupervisorRole: 'PENYELIA UTAMA',
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-003',
+          candidateName: 'Nursyahirah binti Radzi',
+          candidateId: 'CAND-8806',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Bil. 03/09/2026: Permohonan Pertukaran Penyelia Utama',
+          previousResearchTitle: 'Consumer Neuro-Marketing Adoption in Digital Retail Ecosystems',
+          approvedResearchTitle: 'Educational Technology Adoption in Digital Learning Environments',
+          previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+          previousSupervisorRole: 'PENYELIA UTAMA',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Lee Kuan Yew',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'kylee@oum.edu.my',
+              qualification: 'PhD in Educational Technology (NUS)',
+              expertise: 'Educational Technology, Digital Pedagogies',
+              expertiseKeywords: ['Digital Pedagogies', 'EdTech Analytics'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          academicJustification: 'Previous supervisor relocated abroad. Handover report verified by Dean of FoE.',
+          facultyRecommendation: 'PGC and Dean recommend approval of replacement supervisor.',
+          administrativeVerification: 'Incoming supervisor load verified compliant.',
+          governanceRemarks: 'Formal PGR02 handover report signed and authenticated.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '12 Sep 2026, 03:00 PM',
+        ),
+      ),
+
+      // Category 3: Proposal Defence Assessor Appointment (PGR12-1) - 2 cases
+      GovernanceCase(
+        id: 'GOV-PGC-004',
+        candidateId: 'CAND-8804',
+        candidateName: 'Farid bin Zainal',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202309',
+        repeatExamIndicator: 'RE-PD',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FED-0188',
+        submissionDate: '01 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (7/7 Checks)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 14,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 4,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '31 Aug 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Proposal defence assessor pool vetted and endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '01 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Assessor criteria and non-conflict authenticated. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-004',
+          candidateName: 'Farid bin Zainal',
+          candidateId: 'CAND-8804',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Bil. 04/09/2026: Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'Federated Learning Pedagogies for Privacy-Preserving Higher Education',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Hamdan bin Ali',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'hamdan@oum.edu.my',
+              qualification: 'PhD in Educational Informatics (UTM)',
+              expertise: 'Educational Informatics, Learning Technologies',
+              expertiseKeywords: ['Healthcare Informatics'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 0,
+            ),
+          ],
+          assessorProposalPool: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Azman bin Kassim',
+              role: 'Penilai Luar',
+              institution: 'Universiti Teknologi Malaysia',
+              designation: 'Professor of Educational AI',
+              qualification: 'PhD in AI & Education (Imperial)',
+              expertise: 'Artificial Intelligence in Education, Learning Analytics',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Norazah Mohd Nordin',
+              role: 'Penilai Luar',
+              institution: 'Universiti Kebangsaan Malaysia',
+              designation: 'Professor of Educational Technology',
+              qualification: 'PhD in Educational Technology (UKM)',
+              expertise: 'Digital Pedagogies, Learning Analytics & Intelligent Classrooms',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/norazah_v01.pdf',
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Azman bin Kassim',
+              role: 'Penilai Luar',
+              institution: 'Universiti Teknologi Malaysia',
+              designation: 'Professor of Educational AI',
+              qualification: 'PhD in AI & Education (Imperial)',
+              expertise: 'Artificial Intelligence in Education, Learning Analytics',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Salimah binti Omar',
+              role: 'Penilai Dalam',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Educational Technology (UKM)',
+              expertise: 'Digital Curriculum, Machine Learning in Classrooms',
+              isExternal: false,
+              appointmentSource: 'LANTIKAN BAHARU',
+              nominationStatus: 'DIPERAKUKAN PGC',
+            ),
+          ],
+          academicJustification: 'Proposal completed with distinction in literature synthesis and method validation.',
+          facultyRecommendation: 'Faculty Dean endorsed panel for PGC Cycle 09/2026 consideration.',
+          administrativeVerification: 'Nominees confirmed available and non-conflicting.',
+          governanceRemarks: 'Turnitin similarity 9% satisfies institutional requirement.',
+          version: 'V01',
+          status: 'Finalised',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '05 Sep 2026, 10:00 AM',
+          finalisedDate: '15 Sep 2026, 04:00 PM',
+          finalisedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+          isLocked: true,
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-005',
+        candidateId: 'CAND-8802',
+        candidateName: 'Tan Wei Ming',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202409',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FED-0341',
+        submissionDate: '05 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (7/7 Checks)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 12,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 5,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '04 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Proposal defence assessor panel endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '05 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Assessor eligibility verified. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-005',
+          candidateName: 'Tan Wei Ming',
+          candidateId: 'CAND-8802',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Bil. 05/09/2026: Pelantikan Panel Penilai Seminar Proposal Defence',
+          approvedResearchTitle: 'Educational Leadership Resilience in ASEAN Post-Disruption Schools',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ramli bin Ahmad',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ramli@oum.edu.my',
+              qualification: 'PhD in Educational Management (Manchester)',
+              expertise: 'School Management, Strategic Planning',
+              expertiseKeywords: ['School Leadership', 'Strategic Planning'],
+              mainSupervisionCount: 4,
+              coSupervisionCount: 1,
+            ),
+          ],
+          assessorProposalPool: [
+            ExaminerNominee(
+              name: 'Prof. Dr. David Wong',
+              role: 'Penilai Luar',
+              institution: 'Universiti Putra Malaysia',
+              designation: 'Professor of Educational Leadership',
+              qualification: 'PhD in Educational Leadership (NUS)',
+              expertise: 'Educational Leadership, School Management',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/dwong_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Madya Dr. Roslan bin Samsudin',
+              role: 'Penilai Luar',
+              institution: 'Universiti Sains Malaysia',
+              designation: 'Associate Professor of School Leadership',
+              qualification: 'PhD in Educational Leadership (USM)',
+              expertise: 'School Strategic Management, Transformational Education',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/roslan_v01.pdf',
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. David Wong',
+              role: 'Penilai Luar',
+              institution: 'Universiti Putra Malaysia',
+              designation: 'Professor of Educational Leadership',
+              qualification: 'PhD in Educational Leadership (NUS)',
+              expertise: 'Educational Leadership, School Management',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/dwong_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Rahimah binti Othman',
+              role: 'Penilai Dalam',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Educational Measurement (UKM)',
+              expertise: 'Quantitative Educational Research, Assessment',
+              isExternal: false,
+              appointmentSource: 'LANTIKAN BAHARU',
+              nominationStatus: 'DIPERAKUKAN PGC',
+            ),
+          ],
+          academicJustification: 'Proposal draft verified by Main Supervisor. Turnitin score 12% compliant.',
+          facultyRecommendation: 'Dean of FBM endorses proposed assessor panel.',
+          administrativeVerification: 'Assessor eligibility criteria and COI declarations fully authenticated.',
+          governanceRemarks: 'Title is 9 words, satisfying 16-word limit.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '08 Sep 2026, 11:00 AM',
+        ),
+      ),
+
+      // Category 4: Viva Voce Examiner Appointment (PGR12-2) - 2 cases
+      GovernanceCase(
+        id: 'GOV-PGC-006',
+        candidateId: 'CAND-8803',
+        candidateName: 'Kavitha a/p Subramaniam',
+        programme: 'Doctor of Philosophy (Education)',
+        programmeShortForm: 'PHD (EDU)',
+        intake: '202301',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FED-0209',
+        submissionDate: '03 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (8/8 Checks)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 13,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 6,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '02 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Viva examination panel vetted and endorsed for PGC Cycle 09/2026.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '03 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Pre-viva requirements cleared. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-006',
+          candidateName: 'Kavitha a/p Subramaniam',
+          candidateId: 'CAND-8803',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Bil. 06/09/2026: Pelantikan Panel Pemeriksa Viva Voce',
+          approvedResearchTitle: 'Deep Learning for Automated Anomaly Detection in STEM Classrooms',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Hamdan bin Ali',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'hamdan@oum.edu.my',
+              qualification: 'PhD in Educational Informatics (UTM)',
+              expertise: 'Educational Informatics, STEM Pedagogies',
+              expertiseKeywords: ['STEM Education', 'Deep Learning'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 0,
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Assoc. Prof. Dr. Zulkifli bin Ismail',
+              role: 'Internal Examiner',
+              institution: 'Open University Malaysia',
+              designation: 'Associate Professor',
+              qualification: 'PhD in Science Education (UTM)',
+              expertise: 'Science Education, Educational Assessment',
+              appointmentSource: 'LANTIKAN PD',
+              isExternal: false,
+              isPdContinuity: true,
+              nominationStatus: 'DIPERAKUKAN PGC',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Ir. Dr. Charles Tan',
+              role: 'External Examiner 1',
+              institution: 'Universiti Sains Malaysia',
+              designation: 'Professor of STEM Pedagogies',
+              qualification: 'PhD in Education Technology (NTU)',
+              expertise: 'STEM Pedagogies, Digital Learning Architecture',
+              isExternal: true,
+              appointmentSource: 'LANTIKAN PD',
+              isPdContinuity: true,
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/ctan_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Halimah binti Hassan',
+              role: 'External Examiner 2',
+              institution: 'Universiti Kebangsaan Malaysia',
+              designation: 'Professor of Educational Systems',
+              qualification: 'PhD in Education (UM)',
+              expertise: 'Educational Systems Reliability & Evaluation',
+              isExternal: true,
+              appointmentSource: 'LANTIKAN PD',
+              isNotApplicable: false,
+              isPdContinuity: true,
+              nominationStatus: 'DIPERAKUKAN PGC',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/hhassan_v01.pdf',
+            ),
+          ],
+          academicJustification: 'Full thesis submitted and reviewed by supervisory committee. Turnitin 9%.',
+          facultyRecommendation: 'FoE Postgraduate Board recommends appointed examiners.',
+          administrativeVerification: 'Publication criteria satisfied with 1 Scopus-indexed paper.',
+          governanceRemarks: 'Passed Proposal Defence in Semester Jan 2026.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '06 Sep 2026, 02:15 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-007',
+        candidateId: 'CAND-8808',
+        candidateName: 'Ahmad Danial bin Yusof',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202209',
+        repeatExamIndicator: 'RE-VIVA',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FED-0199',
+        submissionDate: '02 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (8/8 Checks)',
+        currentOwner: 'Prototype Officer D',
+        backupOwner: 'Prototype Officer A',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 15,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 7,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '01 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Viva voce examiner appointments endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '02 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Pre-viva criteria authenticated. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-007',
+          candidateName: 'Ahmad Danial bin Yusof',
+          candidateId: 'CAND-8808',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Bil. 07/09/2026: Pelantikan Panel Pemeriksa Viva Voce',
+          approvedResearchTitle: 'Biodegradable Environmental Curricula in Malaysian Tropical Secondary Schools',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Noraini binti Idris',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'noraini_idris@oum.edu.my',
+              qualification: 'PhD in Science Education (Bristol)',
+              expertise: 'Curriculum Development, Science Education',
+              expertiseKeywords: ['Science Education', 'Curriculum Design'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 1,
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Richard Evans',
+              role: 'External Examiner',
+              institution: 'Monash University Malaysia',
+              designation: 'Professor of Environmental Education',
+              qualification: 'PhD in Comparative Education (Cambridge)',
+              expertise: 'Environmental Education, Tropical Curricula',
+              isExternal: true,
+              appointmentSource: 'LANTIKAN PD',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Shamsul Bahri',
+              role: 'Internal Examiner',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Science Pedagogy (UM)',
+              expertise: 'Educational Testing, Science Pedagogy',
+              appointmentSource: 'LANTIKAN PD',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Lee Chee Keong',
+              role: 'External Examiner (Alternate)',
+              institution: 'Universiti Malaya',
+              designation: 'Professor of Education Technology',
+              qualification: 'PhD in Higher Education (Imperial)',
+              expertise: 'Green Educational Technologies',
+              isNotApplicable: true,
+            ),
+          ],
+          academicJustification: 'Full thesis submitted and verified with 2 Q1 journal publications.',
+          facultyRecommendation: 'FoE Postgraduate Board strongly recommends nominated examiners.',
+          administrativeVerification: 'Turnitin similarity index 8% authenticated.',
+          governanceRemarks: 'All pre-viva requirements fulfilled.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '05 Sep 2026, 03:30 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-008',
+        candidateId: 'CAND-8809',
+        candidateName: 'Nurul Huda binti Mansor',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202501',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0158',
+        submissionDate: '09 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 11,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 8,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '08 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Supervisory suitability verified.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '09 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'All checks cleared. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-008',
+          candidateName: 'Nurul Huda binti Mansor',
+          candidateId: 'CAND-8809',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Bil. 08/09/2026: Pelantikan Penyelia Utama',
+          approvedResearchTitle: 'Developing Blended Learning Competency Models for In-Service Teachers',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Siti Mariam binti Abdullah',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'mariam@oum.edu.my',
+              qualification: 'PhD in Educational Leadership (UM)',
+              expertise: 'Teacher Training, Blended Learning Competencies',
+              expertiseKeywords: ['Teacher Training', 'Blended Learning'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 2,
+            ),
+          ],
+          academicJustification: 'Candidate demonstrates strong pedagogical background in in-service training.',
+          facultyRecommendation: 'FoE Dean & Postgraduate Committee endorse proposal.',
+          administrativeVerification: 'Supervisory load verified compliant.',
+          governanceRemarks: 'Title is 9 words, satisfying 16-word limit.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '10 Sep 2026, 11:15 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-009',
+        candidateId: 'CAND-8810',
+        candidateName: 'Kamarul Ariffin bin Daud',
+        programme: 'Doctor of Philosophy (Education)',
+        programmeShortForm: 'PHD (EDU)',
+        intake: '202401',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FED-0312',
+        submissionDate: '08 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 12,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 9,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '07 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Replacement supervisor endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '08 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Supervision load verified. Staged for PGC Cycle 09/2026.',
+        ),
+        previousResearchTitle: 'Sustainable Educational Practices in Distance Learning Models',
+        previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+        previousSupervisorRole: 'PENYELIA UTAMA',
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-009',
+          candidateName: 'Kamarul Ariffin bin Daud',
+          candidateId: 'CAND-8810',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Bil. 09/09/2026: Permohonan Pertukaran Penyelia Utama',
+          previousResearchTitle: 'Sustainable Educational Practices in Distance Learning Models',
+          approvedResearchTitle: 'Inclusive Pedagogy Frameworks for Online Vocational Education',
+          previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
+          previousSupervisorRole: 'PENYELIA UTAMA',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Lee Kuan Yew',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'kylee@oum.edu.my',
+              qualification: 'PhD in Educational Technology (NUS)',
+              expertise: 'Online Vocational Pedagogy, Inclusive Education',
+              expertiseKeywords: ['Inclusive Education', 'Vocational Pedagogy'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 2,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          academicJustification: 'Previous supervisor on medical sabbatical. Handover report verified by Dean.',
+          facultyRecommendation: 'PGC and Dean recommend approval of replacement supervisor.',
+          administrativeVerification: 'Incoming supervisor load verified compliant.',
+          governanceRemarks: 'Formal PGR02 handover report signed and authenticated.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '10 Sep 2026, 02:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-010',
+        candidateId: 'CAND-8811',
+        candidateName: 'Dr. Melissa Lee Siew Ling',
+        programme: 'Doctor of Education',
+        programmeShortForm: 'EDD',
+        intake: '202309',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FED-0177',
+        submissionDate: '01 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (8/8 Checks)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 16,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 10,
+        readiness: 'Agenda Ready (V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          endorsedAt: '31 Aug 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Viva panel nominations vetted and endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '01 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Pre-viva checklist verified. Staged for PGC Cycle 09/2026.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-010',
+          candidateName: 'Dr. Melissa Lee Siew Ling',
+          candidateId: 'CAND-8811',
+          programme: 'Doctor of Education',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Bil. 10/09/2026: Pelantikan Panel Pemeriksa Viva Voce',
+          approvedResearchTitle: 'Transformational Leadership Styles in International School Curricula',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ahmad Zakaria',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ahmad_zakaria@oum.edu.my',
+              qualification: 'PhD in Education (UM)',
+              expertise: 'International Education, Curriculum Leadership',
+              expertiseKeywords: ['International Education', 'Curriculum Leadership'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 1,
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Richard Evans',
+              role: 'External Examiner',
+              institution: 'Monash University Malaysia',
+              designation: 'Professor of Education Leadership',
+              qualification: 'PhD in Comparative Education (Oxford)',
+              expertise: 'Leadership Models, International Schools',
+              isExternal: true,
+              appointmentSource: 'LANTIKAN PD',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Salimah binti Omar',
+              role: 'Internal Examiner',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Education Pedagogy (UKM)',
+              expertise: 'Curriculum Implementation, Educational Pedagogy',
+              appointmentSource: 'LANTIKAN PD',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Kenneth Tan',
+              role: 'Internal Examiner (Alternate)',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Educational Assessment (USM)',
+              expertise: 'Assessment in Higher Education',
+              isNotApplicable: true,
+            ),
+          ],
+          academicJustification: 'Full doctoral thesis submitted with 2 Scopus Q1 journal articles.',
+          facultyRecommendation: 'FED Postgraduate Board strongly recommends nominated examiners.',
+          administrativeVerification: 'Turnitin similarity 7% verified.',
+          governanceRemarks: 'All pre-viva progression criteria cleared in M02.',
+          version: 'V01',
+          status: 'Draft',
+          publicationState: 'Published for PGC Pre-Read',
+          generatedDate: '04 Sep 2026, 04:00 PM',
+        ),
+      ),
+
+      // 2b. Scheduled PGC Agenda Cases — PGC Circular Resolution (FTAS & FCA)
+      GovernanceCase(
+        id: 'GOV-PGC-011',
+        candidateId: 'CAND-8812',
+        candidateName: 'Syed Farhan bin Syed Ali',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        programmeShortForm: 'PHD (IT)',
+        intake: '202409',
+        faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FTAS-0199',
+        submissionDate: '03 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 14,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 11,
+        readiness: 'Agenda Ready (Circular V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Noor Aini (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
+          endorsedAt: '02 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Supervisors vetted and endorsed for FTAS circular resolution.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '03 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Administrative and COI checks cleared. Staged for Circular Resolution.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-011',
+          candidateName: 'Syed Farhan bin Syed Ali',
+          candidateId: 'CAND-8812',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Bil. 11/09/2026: Pelantikan Penyelia Utama dan Penyelia Bersama',
+          approvedResearchTitle: 'Federated Edge Learning Architectures for Privacy-Preserving Health IoT',
+          publicationState: 'Published for Circular Resolution',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Harun bin Ahmad',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'harun_ahmad@oum.edu.my',
+              qualification: 'PhD in Computer Science (UTM)',
+              expertise: 'Edge Computing, Distributed Systems',
+              expertiseKeywords: ['Edge Computing', 'IoT Architectures'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+            AcademicSupervisor(
+              name: 'Dr. Wendy Lim',
+              role: 'PENYELIA BERSAMA',
+              affiliation: 'External',
+              institutionName: 'Universiti Sains Malaysia',
+              email: 'wendylim@usm.my',
+              qualification: 'PhD in Information Security (USM)',
+              expertise: 'Health IoT Security, Privacy-Preserving AI',
+              expertiseKeywords: ['Health IoT Security', 'Privacy-Preserving AI'],
+              mainSupervisionCount: 0,
+              coSupervisionCount: 2,
+              appointmentSource: 'CADANGAN ASAL CALON',
+              isExternal: true,
+            ),
+          ],
+          academicJustification: 'Proposed supervisory pair offers specialized expertise in health IoT architecture and distributed AI privacy.',
+          facultyRecommendation: 'FTAS Postgraduate Committee circular paper recommended for approval.',
+          administrativeVerification: 'Supervisory load verified within institutional caps.',
+          governanceRemarks: 'All 6 checkpoints authenticated.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '03 Sep 2026, 09:30 AM',
+        ),
+        circularResolution: const CircularResolutionState(
+          caseId: 'GOV-PGC-011',
+          cycleCode: 'PGC Cycle 09/2026',
+          votingOpenedAt: '03 Sep 2026, 10:00 AM',
+          votingDeadline: '10 Sep 2026, 05:00 PM',
+          votes: [
+            CircularVoteRecord(
+              memberId: 'MEM-001',
+              memberName: 'Prof. Dr. Mansor Fadzil',
+              memberRole: 'PGC Chair / Dean',
+              voteOption: CircularVoteOption.agree,
+              comment: 'Strong proposal and credible external co-supervisor.',
+              timestamp: '04 Sep 2026, 11:20 AM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-002',
+              memberName: 'Assoc. Prof. Dr. Siti Mariam',
+              memberRole: 'Internal Member',
+              voteOption: CircularVoteOption.agreeWithAmendment,
+              comment: 'Please ensure USM institutional MoU/consent letter for Dr. Wendy Lim is filed before student registration.',
+              timestamp: '04 Sep 2026, 02:45 PM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-003',
+              memberName: 'Assoc. Prof. Dr. Harun bin Ahmad',
+              memberRole: 'Proposed Main Supervisor',
+              isRecused: true,
+              recusalReason: 'Conflict of Interest (Nominated as Main Supervisor)',
+              timestamp: '03 Sep 2026, 10:15 AM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-004',
+              memberName: 'Dr. Salimah binti Omar',
+              memberRole: 'Internal Member',
+              voteOption: CircularVoteOption.agree,
+              comment: 'Approved.',
+              timestamp: '05 Sep 2026, 09:10 AM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-005',
+              memberName: 'Dr. Kenneth Tan',
+              memberRole: 'Internal Member',
+            ),
+          ],
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PGC-012',
+        candidateId: 'CAND-8813',
+        candidateName: 'Tan Siew Ling',
+        programme: 'Doctor of Philosophy (Applied Analytics)',
+        programmeShortForm: 'PHD (AA)',
+        intake: '202401',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FCA-0087',
+        submissionDate: '04 Sep 2026',
+        stage: GovernanceStage.pgcScheduled,
+        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 13,
+        assignedCycleCode: 'PGC Cycle 09/2026',
+        agendaSequence: 12,
+        readiness: 'Agenda Ready (Circular V01)',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Applied Analytics)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
+          endorsedAt: '03 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Assessor nominations vetted and endorsed for circular resolution.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '04 Sep 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'COI clearances verified. Published for FCA Circular Resolution.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PGC-012',
+          candidateName: 'Tan Siew Ling',
+          candidateId: 'CAND-8813',
+          programme: 'Doctor of Philosophy (Applied Analytics)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Bil. 12/09/2026: Pelantikan Penilai Proposal Defense',
+          approvedResearchTitle: 'Predictive Churn Modelling in Subscription Streaming Services using Hybrid Graph Networks',
+          publicationState: 'Published for Circular Resolution',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. David Wong',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'dwong@oum.edu.my',
+              qualification: 'PhD in Data Science (NUS)',
+              expertise: 'Graph Machine Learning, Predictive Analytics',
+              expertiseKeywords: ['Graph Networks', 'Predictive Analytics'],
+              mainSupervisionCount: 3,
+              coSupervisionCount: 1,
+            ),
+          ],
+          assessorProposalPool: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Lee Chee Keong',
+              role: 'Penilai Luar',
+              institution: 'Universiti Malaya',
+              designation: 'Professor of Computer Science',
+              qualification: 'PhD in AI (Imperial)',
+              expertise: 'Graph Representation Learning, Big Data Analytics',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/cklee_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Madya Dr. Azman bin Kassim',
+              role: 'Penilai Luar',
+              institution: 'Universiti Teknologi Malaysia',
+              designation: 'Associate Professor of Data Engineering',
+              qualification: 'PhD in Data Mining (UTM)',
+              expertise: 'Streaming Analytics, Graph Data Mining',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Lee Chee Keong',
+              role: 'Penilai Luar',
+              institution: 'Universiti Malaya',
+              designation: 'Professor of Computer Science',
+              qualification: 'PhD in AI (Imperial)',
+              expertise: 'Graph Representation Learning, Big Data Analytics',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/cklee_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Dr. Rahimah binti Othman',
+              role: 'Penilai Dalam',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Information Systems (UKM)',
+              expertise: 'Applied Predictive Analytics',
+              isExternal: false,
+              appointmentSource: 'LANTIKAN BAHARU',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+            ),
+          ],
+          academicJustification: 'Proposal completed. Nominated assessors are leading scholars in graph analytics.',
+          facultyRecommendation: 'FCA Dean circular endorsement requested.',
+          administrativeVerification: 'COI cleared for all nominated assessors.',
+          governanceRemarks: 'All M02 checks verified.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '04 Sep 2026, 11:00 AM',
+        ),
+        circularResolution: const CircularResolutionState(
+          caseId: 'GOV-PGC-012',
+          cycleCode: 'PGC Cycle 09/2026',
+          votingOpenedAt: '04 Sep 2026, 12:00 PM',
+          votingDeadline: '11 Sep 2026, 05:00 PM',
+          votes: [
+            CircularVoteRecord(
+              memberId: 'MEM-001',
+              memberName: 'Prof. Dr. Ahmad Zakaria',
+              memberRole: 'PGC Chair / Dean',
+              voteOption: CircularVoteOption.agree,
+              comment: 'Assessor profile matches research topic.',
+              timestamp: '05 Sep 2026, 10:30 AM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-002',
+              memberName: 'Assoc. Prof. Dr. Siti Mariam',
+              memberRole: 'Internal Member',
+              voteOption: CircularVoteOption.abstain,
+              comment: 'Abstaining due to lack of deep domain expertise in graph networks.',
+              timestamp: '05 Sep 2026, 03:15 PM',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-003',
+              memberName: 'Dr. Salimah binti Omar',
+              memberRole: 'Internal Member',
+            ),
+            CircularVoteRecord(
+              memberId: 'MEM-004',
+              memberName: 'Dr. Kenneth Tan',
+              memberRole: 'Internal Member',
+            ),
+          ],
+        ),
+      ),
+
+      // 3. Ready for MJPAU (4 cases)
+      GovernanceCase(
+        id: 'GOV-MJPAU-001',
+        candidateId: 'CAND-8805',
+        candidateName: 'Zulfaqar bin Osman',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0095',
+        submissionDate: '15 Aug 2026',
+        stage: GovernanceStage.readyForMjpau,
+        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 20,
+        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        readiness: 'Ready for Staging',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 08/2026',
+          decision: 'Approved',
+          decisionNotes: 'PGC recommends supervisory appointment for MJPAU endorsement.',
+          decisionDate: '28 Aug 2026',
+          recordedBy: 'Encik Hafiz bin Yusof',
+          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          snapshotTimestamp: '2026-08-28T11:45:00Z',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-001',
+          candidateName: 'Zulfaqar bin Osman',
+          candidateId: 'CAND-8805',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Cadangan MJPAU: Pengesahan Pelantikan Penyelia Utama',
+          approvedResearchTitle: 'Pedagogical Shift in Micro-Credentials at Open Universities',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ramli bin Ahmad',
+              role: 'Main Supervisor',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'ramli@oum.edu.my',
+              qualification: 'PhD in Open Learning (Manchester)',
+              expertiseKeywords: ['Micro-Credentials', 'Flexible Learning'],
+              mainSupervisionCount: 4,
+              coSupervisionCount: 1,
+            ),
+          ],
+          academicJustification: 'Candidate research proposal validated. Main supervisor capacity approved by PGC.',
+          facultyRecommendation: 'PGC Cycle 08/2026 formal recommendation submitted.',
+          administrativeVerification: 'Supervisory load verified within institutional caps.',
+          governanceRemarks: 'PGC snapshot attached without retyping.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '01 Sep 2026, 09:00 AM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-MJPAU-002',
+        candidateId: 'CAND-8806',
+        candidateName: 'Nursyahirah binti Radzi',
+        programme: 'Doctor of Philosophy (Business Administration)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FBM-0299',
+        submissionDate: '18 Aug 2026',
+        stage: GovernanceStage.readyForMjpau,
+        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
+        ageDays: 18,
+        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        readiness: 'Ready for Staging',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 08/2026',
+          decision: 'Approved',
+          decisionNotes: 'Change of main supervisor approved following departure of previous faculty member.',
+          decisionDate: '28 Aug 2026',
+          recordedBy: 'Encik Hafiz bin Yusof',
+          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          snapshotTimestamp: '2026-08-28T11:50:00Z',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-002',
+          candidateName: 'Nursyahirah binti Radzi',
+          candidateId: 'CAND-8806',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Cadangan MJPAU: Pertukaran Penyelia Utama',
+          approvedResearchTitle: 'Consumer Neuro-Marketing Adoption in Digital Retail Ecosystems',
+          academicJustification: 'Handover report signed by outgoing supervisor. Incoming supervisor agrees to supervise.',
+          facultyRecommendation: 'FBM Dean and PGC recommend approval.',
+          administrativeVerification: 'Historical supervision records preserved.',
+          governanceRemarks: 'PGC snapshot attached.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '02 Sep 2026, 02:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-MJPAU-003',
+        candidateId: 'CAND-8825',
+        candidateName: 'Chong Chee Keong',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FTAS-0144',
+        submissionDate: '12 Aug 2026',
+        stage: GovernanceStage.readyForMjpau,
+        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 24,
+        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        readiness: 'Ready for Staging',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 08/2026',
+          decision: 'Approved',
+          decisionNotes: 'Proposal Defence assessor panel approved.',
+          decisionDate: '28 Aug 2026',
+          recordedBy: 'Encik Hafiz bin Yusof',
+          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          snapshotTimestamp: '2026-08-28T12:00:00Z',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-003',
+          candidateName: 'Chong Chee Keong',
+          candidateId: 'CAND-8825',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Penilai Proposal Defence',
+          approvedResearchTitle: 'Quantum-Resilient Key Exchange in Edge Cloud Computing',
+          academicJustification: 'Assessor panel verified by FTAS.',
+          facultyRecommendation: 'PGC Cycle 08/2026 endorsed.',
+          administrativeVerification: 'COI declarations verified clear.',
+          governanceRemarks: 'PGC snapshot attached.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '02 Sep 2026, 03:30 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-MJPAU-004',
+        candidateId: 'CAND-8826',
+        candidateName: 'Pravin a/l Mohan',
+        programme: 'Master of Science (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FTAS-0155',
+        submissionDate: '10 Aug 2026',
+        stage: GovernanceStage.readyForMjpau,
+        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        currentOwner: 'Prototype Officer D',
+        backupOwner: 'Prototype Officer A',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 26,
+        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        readiness: 'Ready for Staging',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 08/2026',
+          decision: 'Approved',
+          decisionNotes: 'Viva Voce examiners approved.',
+          decisionDate: '28 Aug 2026',
+          recordedBy: 'Encik Hafiz bin Yusof',
+          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          snapshotTimestamp: '2026-08-28T12:10:00Z',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-004',
+          candidateName: 'Pravin a/l Mohan',
+          candidateId: 'CAND-8826',
+          programme: 'Master of Science (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Panel Pemeriksa Viva Voce',
+          approvedResearchTitle: 'Automated Code Vulnerability Discovery Using Large Language Models',
+          academicJustification: 'Thesis ready for oral examination.',
+          facultyRecommendation: 'PGC Cycle 08/2026 endorsed.',
+          administrativeVerification: 'Turnitin similarity verified compliant (11%).',
+          governanceRemarks: 'PGC snapshot attached.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '03 Sep 2026, 10:15 AM',
+        ),
+      ),
+
+      // 4. Historical MJPAU Deliberation (1 case from previous completed cycle)
+      GovernanceCase(
+        id: 'GOV-MJPAU-005',
+        candidateId: 'CAND-8827',
+        candidateName: 'Nurul Huda binti Salleh',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FED-0081',
+        submissionDate: '05 Aug 2026',
+        stage: GovernanceStage.mjpauDecisionPending,
+        verificationStatus: 'Deliberated in historical MJPAU Cycle 03/2026',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
+        ageDays: 30,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        agendaSequence: 1,
+        readiness: 'Awaiting Official Minutes Recording',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 07/2026',
+          decision: 'Approved',
+          decisionNotes: 'Proposal Defence assessor panel approved.',
+          decisionDate: '25 Jul 2026',
+          recordedBy: 'Encik Hafiz bin Yusof',
+          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          snapshotTimestamp: '2026-07-25T11:00:00Z',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-005',
+          candidateName: 'Nurul Huda binti Salleh',
+          candidateId: 'CAND-8827',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Bil. 01/03/2026: Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'Special Needs Pedagogical Strategies in Blended Learning Settings',
+          academicJustification: 'Endorsed by FED and PGC.',
+          facultyRecommendation: 'Final approval sought from MJPAU.',
+          administrativeVerification: 'Full documentation attached.',
+          governanceRemarks: 'Deliberated in historical MJPAU Cycle 03/2026 (from completed PGC Cycle 07/2026).',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '10 Aug 2026, 09:00 AM',
+          finalisedDate: '12 Sep 2026, 03:00 PM',
+          finalisedBy: 'Puan Roslina binti Mansor',
+          isLocked: true,
+        ),
+      ),
+
+      // 5. MJPAU Decision Pending (2 cases)
+      GovernanceCase(
+        id: 'GOV-MJPAU-006',
+        candidateId: 'CAND-8828',
+        candidateName: 'Muhammad Afiq bin Yusof',
+        programme: 'Doctor of Philosophy (Business Administration)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FBM-0210',
+        submissionDate: '20 Jul 2026',
+        stage: GovernanceStage.mjpauDecisionPending,
+        verificationStatus: 'Deliberated in MJPAU Cycle 03/2026',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 45,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        agendaSequence: 1,
+        readiness: 'Awaiting Decision Recording',
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-006',
+          candidateName: 'Muhammad Afiq bin Yusof',
+          candidateId: 'CAND-8828',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Bil. 01/03/2026: Pelantikan Penyelia Utama',
+          approvedResearchTitle: 'Fintech Adoption Models for Unbanked Micro-Enterprises in Rural Malaysia',
+          academicJustification: 'Supervisory load verified.',
+          facultyRecommendation: 'FBM PGC endorsed.',
+          administrativeVerification: 'Deliberated at meeting on 12 Sep 2026.',
+          governanceRemarks: 'Secretariat recording pending formal confirmation.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '01 Aug 2026, 11:00 AM',
+          isLocked: true,
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-MJPAU-007',
+        candidateId: 'CAND-8829',
+        candidateName: 'Siti Sarah binti Ahmad',
+        programme: 'Master of Science (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FTAS-0099',
+        submissionDate: '15 Jul 2026',
+        stage: GovernanceStage.mjpauDecisionPending,
+        verificationStatus: 'Deliberated in MJPAU Cycle 03/2026',
+        currentOwner: 'Prototype Officer D',
+        backupOwner: 'Prototype Officer A',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
+        ageDays: 50,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        agendaSequence: 2,
+        readiness: 'Awaiting Decision Recording',
+        paper: const CommitteePaper(
+          caseId: 'GOV-MJPAU-007',
+          candidateName: 'Siti Sarah binti Ahmad',
+          candidateId: 'CAND-8829',
+          programme: 'Master of Science (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Bil. 02/03/2026: Pelantikan Panel Pemeriksa Viva Voce',
+          approvedResearchTitle: 'AI-Driven Phishing Detection Systems in Mobile Banking Applications',
+          academicJustification: 'External examiner from UTM nominated.',
+          facultyRecommendation: 'FTAS PGC endorsed.',
+          administrativeVerification: 'Deliberated at meeting on 12 Sep 2026.',
+          governanceRemarks: 'Secretariat recording pending formal confirmation.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '01 Aug 2026, 02:00 PM',
+          isLocked: true,
+        ),
+      ),
+
+      // 6. MJPAU Approved — Awaiting Execution (5 cases)
+      GovernanceCase(
+        id: 'GOV-APP-001',
+        candidateId: 'CAND-8830',
+        candidateName: 'Zulfaqar bin Osman',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR01',
+        orbitCaseRef: 'ORB-2026-FED-0096',
+        submissionDate: '15 Aug 2026',
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
+        verificationStatus: 'MJPAU Approved in Cycle 03/2026',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer B',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 20,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        readiness: 'Execution Ready',
+        paper: const CommitteePaper(
+          caseId: 'GOV-APP-001',
+          candidateName: 'Zulfaqar bin Osman',
+          candidateId: 'CAND-8830',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR01 Supervisor Nomination',
+          paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
+          approvedResearchTitle: 'Pedagogical Shift in Micro-Credentials at Open Universities',
+          academicJustification: 'Full MJPAU endorsement confirmed.',
+          facultyRecommendation: 'Approved without conditions.',
+          administrativeVerification: 'Handoff package prepared for OUMGC operations.',
+          governanceRemarks: 'Routed to M01 Operational Handoff.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '01 Aug 2026, 09:00 AM',
+          isLocked: true,
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HANDOFF-001',
+          caseId: 'GOV-APP-001',
+          candidateName: 'Zulfaqar bin Osman',
+          candidateId: 'CAND-8830',
+          applicationType: 'Supervisor Appointment (PGR01)',
+          approvalDate: '12 Sep 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 03/2026',
+          finalGovernanceStatus: 'Approved by MJPAU',
+          primaryOwner: 'Prototype Officer A',
+          backupOwner: 'Prototype Officer B',
+          operationalTeam: 'Postgraduate Admissions & Supervision',
+          nextRequiredAction: 'Generate and issue formal supervisor appointment letter',
+          handoffDate: '13 Sep 2026',
+          executionStatus: 'Awaiting Execution',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-APP-002',
+        candidateId: 'CAND-8831',
+        candidateName: 'Fatimah binti Hassan',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education (FoE)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FED-0072',
+        submissionDate: '02 Jul 2026',
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
+        verificationStatus: 'MJPAU Approved in Cycle 03/2026',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
+        ageDays: 60,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        readiness: 'Execution Ready',
+        paper: const CommitteePaper(
+          caseId: 'GOV-APP-002',
+          candidateName: 'Fatimah binti Hassan',
+          candidateId: 'CAND-8831',
+          programme: 'Doctor of Philosophy (Education)',
+          faculty: 'Faculty of Education (FoE)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
+          approvedResearchTitle: 'Gamified Assessment Models for Adult Distance Learners',
+          academicJustification: 'Assessor panel endorsed.',
+          facultyRecommendation: 'Approved without conditions.',
+          administrativeVerification: 'Ready for assessor package release.',
+          governanceRemarks: 'Routed to M01 Operational Handoff.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '15 Jul 2026, 10:00 AM',
+          isLocked: true,
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HANDOFF-002',
+          caseId: 'GOV-APP-002',
+          candidateName: 'Fatimah binti Hassan',
+          candidateId: 'CAND-8831',
+          applicationType: 'PD Assessor Appointment (PGR12-1)',
+          approvalDate: '12 Sep 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 03/2026',
+          finalGovernanceStatus: 'Approved by MJPAU',
+          primaryOwner: 'Prototype Officer B',
+          backupOwner: 'Prototype Officer C',
+          operationalTeam: 'Progressions & Candidature Support',
+          nextRequiredAction: 'Release formal appointment package to External Assessor',
+          handoffDate: '13 Sep 2026',
+          executionStatus: 'Awaiting Execution',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-APP-003',
+        candidateId: 'CAND-8832',
+        candidateName: 'Lim Chee Seng',
+        programme: 'Doctor of Philosophy (Business Administration)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR12-2',
+        orbitCaseRef: 'ORB-2026-FBM-0182',
+        submissionDate: '10 Jul 2026',
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
+        verificationStatus: 'MJPAU Approved in Cycle 03/2026',
+        currentOwner: 'Prototype Officer C',
+        backupOwner: 'Prototype Officer D',
+        team: 'Examinations & Governance Secretariat',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 55,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        readiness: 'Execution Ready',
+        paper: const CommitteePaper(
+          caseId: 'GOV-APP-003',
+          candidateName: 'Lim Chee Seng',
+          candidateId: 'CAND-8832',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR12-2 Viva Voce Application',
+          paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
+          approvedResearchTitle: 'Digital Transformation in ASEAN Islamic Banking Institutions',
+          academicJustification: 'External and Internal examiners approved.',
+          facultyRecommendation: 'Approved without conditions.',
+          administrativeVerification: 'Thesis ready for dispatch to examiners.',
+          governanceRemarks: 'Routed to M01 Operational Handoff.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '20 Jul 2026, 03:00 PM',
+          isLocked: true,
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HANDOFF-003',
+          caseId: 'GOV-APP-003',
+          candidateName: 'Lim Chee Seng',
+          candidateId: 'CAND-8832',
+          applicationType: 'Viva Examiner Appointment (PGR12-2)',
+          approvalDate: '12 Sep 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 03/2026',
+          finalGovernanceStatus: 'Approved by MJPAU',
+          primaryOwner: 'Prototype Officer C',
+          backupOwner: 'Prototype Officer D',
+          operationalTeam: 'Examinations & Governance Secretariat',
+          nextRequiredAction: 'Dispatch thesis and formal evaluation rubric to External Examiner',
+          handoffDate: '13 Sep 2026',
+          executionStatus: 'Awaiting Execution',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-APP-004',
+        candidateId: 'CAND-8833',
+        candidateName: 'Devi a/p Murugan',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FTAS-0077',
+        submissionDate: '28 Jun 2026',
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
+        verificationStatus: 'MJPAU Approved in Cycle 03/2026',
+        currentOwner: 'Prototype Officer D',
+        backupOwner: 'Prototype Officer A',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
+        ageDays: 70,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        readiness: 'Execution Ready',
+        paper: const CommitteePaper(
+          caseId: 'GOV-APP-004',
+          candidateName: 'Devi a/p Murugan',
+          candidateId: 'CAND-8833',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
+          approvedResearchTitle: 'Secure Enclave Architectures for Decentralised Cloud Storage',
+          academicJustification: 'Panel endorsed by MJPAU.',
+          facultyRecommendation: 'Approved without conditions.',
+          administrativeVerification: 'Ready for session scheduling workspace coordination.',
+          governanceRemarks: 'Routed to M01 Operational Handoff.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '10 Jul 2026, 04:30 PM',
+          isLocked: true,
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HANDOFF-004',
+          caseId: 'GOV-APP-004',
+          candidateName: 'Devi a/p Murugan',
+          candidateId: 'CAND-8833',
+          applicationType: 'PD Scheduling Coordination (PGR12-1)',
+          approvalDate: '12 Sep 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 03/2026',
+          finalGovernanceStatus: 'Approved by MJPAU',
+          primaryOwner: 'Prototype Officer D',
+          backupOwner: 'Prototype Officer A',
+          operationalTeam: 'Progressions & Candidature Support',
+          nextRequiredAction: 'Initiate panel availability polling in Session Scheduling workspace',
+          handoffDate: '13 Sep 2026',
+          executionStatus: 'Awaiting Execution',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-APP-005',
+        candidateId: 'CAND-8834',
+        candidateName: 'Ahmad Faizal bin Rashid',
+        programme: 'Doctor of Philosophy (Business Administration)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR02',
+        orbitCaseRef: 'ORB-2026-FBM-0119',
+        submissionDate: '15 Jun 2026',
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
+        verificationStatus: 'MJPAU Approved in Cycle 03/2026',
+        currentOwner: 'Prototype Officer A',
+        backupOwner: 'Prototype Officer C',
+        team: 'Postgraduate Admissions & Supervision',
+        managerOversight: 'Prototype Manager (OUMGC Oversight)',
+        ageDays: 80,
+        assignedCycleCode: 'MJPAU Cycle 03/2026',
+        readiness: 'Execution Ready',
+        paper: const CommitteePaper(
+          caseId: 'GOV-APP-005',
+          candidateName: 'Ahmad Faizal bin Rashid',
+          candidateId: 'CAND-8834',
+          programme: 'Doctor of Philosophy (Business Administration)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR02 Change of Supervisor',
+          paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
+          approvedResearchTitle: 'ESG Compliance and Capital Allocation Strategies in ASEAN Listed Firms',
+          academicJustification: 'Change of supervisor approved.',
+          facultyRecommendation: 'Approved without conditions.',
+          administrativeVerification: 'Student records ready for database update.',
+          governanceRemarks: 'Routed to M01 Operational Handoff.',
+          version: 'V01',
+          status: 'Finalised',
+          generatedDate: '25 Jun 2026, 11:30 AM',
+          isLocked: true,
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HANDOFF-005',
+          caseId: 'GOV-APP-005',
+          candidateName: 'Ahmad Faizal bin Rashid',
+          candidateId: 'CAND-8815',
+          applicationType: 'Supervision Handover & Records Update (PGR02)',
+          approvalDate: '12 Sep 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 03/2026',
+          finalGovernanceStatus: 'Approved by MJPAU',
+          primaryOwner: 'Prototype Officer A',
+          backupOwner: 'Prototype Officer C',
+          operationalTeam: 'Postgraduate Admissions & Supervision',
+          nextRequiredAction: 'Update academic registry and issue formal endorsement notification',
+          handoffDate: '13 Sep 2026',
+          executionStatus: 'Awaiting Execution',
+        ),
+      ),
+    ];
+  }
+
+  List<MeetingRecord> getMeetingRecords() {
+    return const [
+      MeetingRecord(
+        cycleId: 'pgc_08_2026',
+        committee: CommitteeType.pgc,
+        cycleCode: 'PGC Cycle 08/2026',
+        meetingDate: '28 Aug 2026',
+        meetingTime: '10:00 AM - 1:00 PM',
+        agendaVersion: 'V02',
+        paperBundleVersion: 'V02',
+        totalCases: 6,
+        decisionsCompleted: 6,
+        meetingStatus: 'Completed',
+        minutesStatus: 'Minutes Confirmed',
+        authorisedRecorder: 'Encik Hafiz bin Yusof (Secretariat Officer)',
+      ),
+      MeetingRecord(
+        cycleId: 'mjpau_03_2026',
+        committee: CommitteeType.mjpau,
+        cycleCode: 'MJPAU Cycle 03/2026',
+        meetingDate: '12 Sep 2026',
+        meetingTime: '2:30 PM - 5:30 PM',
+        agendaVersion: 'V01',
+        paperBundleVersion: 'V01',
+        totalCases: 7,
+        decisionsCompleted: 5,
+        meetingStatus: 'Completed',
+        minutesStatus: 'Draft Minutes Ready',
+        authorisedRecorder: 'Puan Roslina binti Mansor (Senior Governance Officer)',
+      ),
+      MeetingRecord(
+        cycleId: 'pgc_09_2026',
+        committee: CommitteeType.pgc,
+        cycleCode: 'PGC Cycle 09/2026',
+        meetingDate: '28 Sep 2026',
+        meetingTime: '10:00 AM - 1:00 PM',
+        agendaVersion: 'V01',
+        paperBundleVersion: 'V01',
+        totalCases: 4,
+        decisionsCompleted: 0,
+        meetingStatus: 'Scheduled',
+        minutesStatus: 'Pending Meeting',
+        authorisedRecorder: 'Encik Hafiz bin Yusof',
+      ),
+      MeetingRecord(
+        cycleId: 'mjpau_04_2026',
+        committee: CommitteeType.mjpau,
+        cycleCode: 'MJPAU Cycle 04/2026',
+        meetingDate: '15 Oct 2026',
+        meetingTime: '2:30 PM - 5:30 PM',
+        agendaVersion: 'V01',
+        paperBundleVersion: 'V01',
+        totalCases: 5,
+        decisionsCompleted: 0,
+        meetingStatus: 'Scheduled',
+        minutesStatus: 'Pending Meeting',
+        authorisedRecorder: 'Puan Roslina binti Mansor',
+      ),
+    ];
+  }
+
+  List<GovernanceTimelineEvent> getTimelineEvents() {
+    return const [
+      GovernanceTimelineEvent(
+        id: 'EVT-001',
+        caseId: 'GOV-APP-001',
+        timestamp: '13 Sep 2026, 09:00 AM',
+        title: 'Operational Handoff Created',
+        description: 'Case approved by MJPAU Cycle 03/2026. Routed to M01 MJPAU Approved — Operational Handoff queue.',
+        actor: 'Puan Roslina (Secretariat)',
+        eventType: 'handoff',
+        badgeVariant: OrbitBadgeVariant.success,
+      ),
+      GovernanceTimelineEvent(
+        id: 'EVT-002',
+        caseId: 'GOV-APP-001',
+        timestamp: '12 Sep 2026, 04:30 PM',
+        title: 'MJPAU Decision Recorded: Approved',
+        description: 'Committee formally approved supervisor nomination without amendment.',
+        actor: 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
+        eventType: 'decision',
+        badgeVariant: OrbitBadgeVariant.success,
+      ),
+      GovernanceTimelineEvent(
+        id: 'EVT-003',
+        caseId: 'GOV-APP-001',
+        timestamp: '01 Sep 2026, 09:00 AM',
+        title: 'MJPAU Paper V01 Compiled',
+        description: 'Source application data and PGC decision snapshot compiled into MJPAU Paper V01 without retyping.',
+        actor: 'Automatic Paper Engine (ORBIT)',
+        eventType: 'paper',
+        badgeVariant: OrbitBadgeVariant.primary,
+      ),
+      GovernanceTimelineEvent(
+        id: 'EVT-004',
+        caseId: 'GOV-APP-001',
+        timestamp: '28 Aug 2026, 11:45 AM',
+        title: 'PGC Decision Snapshot Locked',
+        description: 'PGC Cycle 08/2026 recorded endorsement. Decision snapshot locked for MJPAU submission.',
+        actor: 'Encik Hafiz bin Yusof',
+        eventType: 'snapshot',
+        badgeVariant: OrbitBadgeVariant.info,
+      ),
+      GovernanceTimelineEvent(
+        id: 'EVT-005',
+        caseId: 'GOV-APP-001',
+        timestamp: '15 Aug 2026, 02:00 PM',
+        title: 'Handed over from M02 to Ready for PGC',
+        description: 'All 6 verification checkpoints verified 100% in Applications Management Centre.',
+        actor: 'Prototype Officer A',
+        eventType: 'stage',
+        badgeVariant: OrbitBadgeVariant.warning,
+      ),
+    ];
+  }
+
+  List<CommitteeMember> getFacultyPgcMembers() {
+    return const [
+      CommitteeMember(
+        name: 'Prof. Dr. Ahmad Zakaria',
+        role: 'Pengerusi',
+        isChairperson: true,
+        designation: 'Professor & Dean',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Assoc. Prof. Dr. Siti Mariam binti Abdullah',
+        role: 'Penyelaras Program Pascasiswazah',
+        designation: 'Associate Professor',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Dr. Salimah binti Omar',
+        role: 'Ahli Jawatankuasa',
+        designation: 'Senior Lecturer',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Dr. Wong Mei Yee',
+        role: 'Ahli Jawatankuasa',
+        designation: 'Senior Lecturer',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Dr. Shamsul Bahri',
+        role: 'Ahli Jawatankuasa',
+        designation: 'Senior Lecturer',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Prof. Madya Dr. Zulkifli bin Ismail',
+        role: 'Cuti Sabatikal Perubatan',
+        isPresent: false,
+        designation: 'Associate Professor',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Encik Hafiz bin Yusof',
+        role: 'OUM Graduate Centre',
+        isSecretariat: true,
+        designation: 'Executive Officer',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+      CommitteeMember(
+        name: 'Puan Noraini binti Ramli',
+        role: 'OUM Graduate Centre',
+        isSecretariat: true,
+        designation: 'Assistant Administrative Officer',
+        faculty: 'Faculty of Education (FoE)',
+      ),
+    ];
+  }
+
+  List<SupportingEvidenceItem> getSupportingEvidenceItems() {
+    return _persistedSupportingEvidence ??= _getInitialSupportingEvidenceItems();
+  }
+
+  List<SupportingEvidenceItem> _getInitialSupportingEvidenceItems() {
+    return const [
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-001',
+        candidateName: 'Aminah binti Razak',
+        agendaCategory: 'Pelantikan Penyelia',
+        academicName: 'Dr. Johnathan Lee',
+        role: 'Penyelia Bersama (Luar)',
+        institution: 'Universiti Malaya (UM)',
+        expertise: 'Smart Classrooms, Instructional Design',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/jlee_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-004',
+        candidateName: 'Farid bin Zainal',
+        agendaCategory: 'Pelantikan Penilai',
+        academicName: 'Prof. Dr. Azman bin Kassim',
+        role: 'Penilai Luar Proposal Defence',
+        institution: 'Universiti Teknologi Malaysia (UTM)',
+        expertise: 'Federated Learning, Differential Privacy',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-005',
+        candidateName: 'Tan Wei Ming',
+        agendaCategory: 'Pelantikan Penilai',
+        academicName: 'Prof. Dr. David Wong',
+        role: 'Penilai Luar Proposal Defence',
+        institution: 'Universiti Putra Malaysia (UPM)',
+        expertise: 'Supply Chain Agility, Logistics Strategy',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/dwong_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-006',
+        candidateName: 'Kavitha a/p Subramaniam',
+        agendaCategory: 'Pelantikan Pemeriksa',
+        academicName: 'Prof. Ir. Dr. Charles Tan',
+        role: 'Pemeriksa Luar 1 (Viva Voce)',
+        institution: 'Universiti Sains Malaysia (USM)',
+        expertise: 'Distributed Systems, Cloud Architecture',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/ctan_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-006',
+        candidateName: 'Kavitha a/p Subramaniam',
+        agendaCategory: 'Pelantikan Pemeriksa',
+        academicName: 'Prof. Dr. Halimah binti Hassan',
+        role: 'Pemeriksa Luar 2 (Viva Voce)',
+        institution: 'Universiti Kebangsaan Malaysia (UKM)',
+        expertise: 'Educational Systems Reliability & Evaluation',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/hhassan_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-007',
+        candidateName: 'Ahmad Danial bin Yusof',
+        agendaCategory: 'Pelantikan Pemeriksa',
+        academicName: 'Prof. Dr. Richard Evans',
+        role: 'Pemeriksa Luar Viva Voce',
+        institution: 'Monash University Malaysia',
+        expertise: 'Polymer Degradation, Tropical Polymers',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/revans_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-007',
+        candidateName: 'Ahmad Danial bin Yusof',
+        agendaCategory: 'Pelantikan Pemeriksa',
+        academicName: 'Prof. Dr. Lee Chee Keong',
+        role: 'Pemeriksa Luar (Pemeriksa 3)',
+        institution: 'Universiti Malaya (UM)',
+        expertise: 'Chemical Technology, Green Composites',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/cklee_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+      SupportingEvidenceItem(
+        caseId: 'GOV-PGC-010',
+        candidateName: 'Dr. Melissa Lee Siew Ling',
+        agendaCategory: 'Pelantikan Pemeriksa',
+        academicName: 'Prof. Dr. Richard Evans',
+        role: 'Pemeriksa Luar Viva Voce',
+        institution: 'Monash University Malaysia',
+        expertise: 'Comparative Education, Leadership Models',
+        cvVersion: 'CV V01',
+        cvUrl: 'https://orbit.oum.edu.my/evidence/cv/revans_v01.pdf',
+        accessStatus: 'CV Verified',
+        verifiedDate: '15 Sep 2026',
+        verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
+      ),
+    ];
+  }
+}
+
