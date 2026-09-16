@@ -5,7 +5,7 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../models/governance_models.dart';
 
 class MockGovernanceRepository {
-  static const int kGovStorageSchemaVersion = 9;
+  static const int kGovStorageSchemaVersion = 21;
   static const String kGovStorageSchemaVersionKey = 'orbit_gov_schema_version';
   static const String kGovStorageCasesKey = 'orbit_gov_cases_state';
   static const String kGovStorageCyclesKey = 'orbit_gov_cycles_state';
@@ -14,7 +14,130 @@ class MockGovernanceRepository {
   /// pre-Governance 005A schemas and must be grandfathered with legacy provenance.
   static const Set<String> kAuthoritativeHistoricalLegacyCaseIds = {
     'GOV-PGC-001',
+    'GOV-MJPAU-001',
   };
+
+  /// Derives the originating PGC cycle code from authoritative evidence in priority order:
+  /// 1. Persisted PGC decision snapshot cycle code (or meeting reference)
+  /// 2. Legitimate persisted PGC assigned cycle
+  /// 3. Canonical fixture / source record provenance
+  /// 4. Other authoritative case lifecycle metadata (e.g. proposed cycle if PGC)
+  /// Returns null if no authoritative PGC cycle can be derived (prevents universal literal fallback).
+  static String? deriveOriginatingPgcCycle({
+    GovernanceCase? initialCase,
+    Map<String, dynamic>? saved,
+    PgcDecisionSnapshot? pgcSnap,
+    String? assignedCycle,
+  }) {
+    // 1. Persisted PGC decision snapshot cycle code
+    if (pgcSnap != null && pgcSnap.cycleCode.trim().isNotEmpty && pgcSnap.cycleCode.toUpperCase().contains('PGC')) {
+      return pgcSnap.cycleCode;
+    }
+    final snapMap = saved != null ? saved['pgcDecisionSnapshot'] as Map<String, dynamic>? : null;
+    if (snapMap != null) {
+      final code = snapMap['cycleCode'] as String?;
+      if (code != null && code.trim().isNotEmpty && code.toUpperCase().contains('PGC')) {
+        return code;
+      }
+    }
+    // 2. Legitimate persisted PGC assigned cycle
+    if (assignedCycle != null && assignedCycle.trim().isNotEmpty && assignedCycle.toUpperCase().contains('PGC')) {
+      return assignedCycle;
+    }
+    if (saved != null && saved.containsKey('assignedCycleCode')) {
+      final code = saved['assignedCycleCode'] as String?;
+      if (code != null && code.trim().isNotEmpty && code.toUpperCase().contains('PGC')) {
+        return code;
+      }
+    }
+    // 3. Canonical fixture / source record provenance
+    if (initialCase != null) {
+      if (initialCase.pgcDecisionSnapshot != null &&
+          initialCase.pgcDecisionSnapshot!.cycleCode.trim().isNotEmpty &&
+          initialCase.pgcDecisionSnapshot!.cycleCode.toUpperCase().contains('PGC')) {
+        return initialCase.pgcDecisionSnapshot!.cycleCode;
+      }
+      if (initialCase.assignedCycleCode != null &&
+          initialCase.assignedCycleCode!.trim().isNotEmpty &&
+          initialCase.assignedCycleCode!.toUpperCase().contains('PGC')) {
+        return initialCase.assignedCycleCode;
+      }
+      if (initialCase.proposedCycleCode != null &&
+          initialCase.proposedCycleCode!.trim().isNotEmpty &&
+          initialCase.proposedCycleCode!.toUpperCase().contains('PGC')) {
+        return initialCase.proposedCycleCode;
+      }
+    }
+    // 4. Other authoritative case lifecycle metadata
+    if (saved != null && saved.containsKey('proposedCycleCode')) {
+      final code = saved['proposedCycleCode'] as String?;
+      if (code != null && code.trim().isNotEmpty && code.toUpperCase().contains('PGC')) {
+        return code;
+      }
+    }
+    return null;
+  }
+
+  /// Derives the target MJPAU cycle code from authoritative evidence in priority order:
+  /// 1. Legitimate persisted proposedCycleCode for MJPAU
+  /// 2. Legitimate downstream MJPAU assignment or snapshot where lifecycle permits
+  /// 3. Canonical fixture / source record provenance
+  /// 4. Other authoritative cycle metadata
+  /// Returns null if no authoritative MJPAU cycle can be derived (prevents universal literal fallback).
+  static String? deriveTargetMjpauCycle({
+    GovernanceCase? initialCase,
+    Map<String, dynamic>? saved,
+    MjpauDecisionSnapshot? mjpauSnap,
+    MjpauMinutesRecord? mjpauRecord,
+    String? assignedCycle,
+    String? proposedCycle,
+    GovernanceStage? stage,
+  }) {
+    // 1. Legitimate persisted proposedCycleCode for MJPAU
+    if (proposedCycle != null && proposedCycle.trim().isNotEmpty && proposedCycle.toUpperCase().contains('MJPAU')) {
+      return proposedCycle;
+    }
+    if (saved != null && saved.containsKey('proposedCycleCode')) {
+      final code = saved['proposedCycleCode'] as String?;
+      if (code != null && code.trim().isNotEmpty && code.toUpperCase().contains('MJPAU')) {
+        return code;
+      }
+    }
+    // 2. Legitimate downstream MJPAU assignment or snapshot where lifecycle permits
+    if (mjpauSnap != null && mjpauSnap.mjpauCycle.trim().isNotEmpty && mjpauSnap.mjpauCycle.toUpperCase().contains('MJPAU')) {
+      return mjpauSnap.mjpauCycle;
+    }
+    if (mjpauRecord != null && mjpauRecord.mjpauCycle.trim().isNotEmpty && mjpauRecord.mjpauCycle.toUpperCase().contains('MJPAU')) {
+      return mjpauRecord.mjpauCycle;
+    }
+    if (stage != null &&
+        (stage == GovernanceStage.mjpauScheduled ||
+         stage == GovernanceStage.mjpauDecisionPending ||
+         stage == GovernanceStage.mjpauApprovedAwaitingExecution)) {
+      if (assignedCycle != null && assignedCycle.trim().isNotEmpty && assignedCycle.toUpperCase().contains('MJPAU')) {
+        return assignedCycle;
+      }
+    }
+    // 3. Canonical fixture / source record provenance
+    if (initialCase != null) {
+      if (initialCase.proposedCycleCode != null &&
+          initialCase.proposedCycleCode!.trim().isNotEmpty &&
+          initialCase.proposedCycleCode!.toUpperCase().contains('MJPAU')) {
+        return initialCase.proposedCycleCode;
+      }
+      if (initialCase.mjpauDecisionSnapshot != null &&
+          initialCase.mjpauDecisionSnapshot!.mjpauCycle.trim().isNotEmpty &&
+          initialCase.mjpauDecisionSnapshot!.mjpauCycle.toUpperCase().contains('MJPAU')) {
+        return initialCase.mjpauDecisionSnapshot!.mjpauCycle;
+      }
+      if (initialCase.assignedCycleCode != null &&
+          initialCase.assignedCycleCode!.trim().isNotEmpty &&
+          initialCase.assignedCycleCode!.toUpperCase().contains('MJPAU')) {
+        return initialCase.assignedCycleCode;
+      }
+    }
+    return null;
+  }
 
   static List<CommitteeCycle>? _persistedCycles;
   static List<GovernanceCase>? _persistedCases;
@@ -196,6 +319,9 @@ class MockGovernanceRepository {
       'mjpauSubmissionStatus': c.mjpauSubmissionStatus,
       'readiness': c.readiness,
       'assignedCycleCode': c.assignedCycleCode,
+      if (c.proposedCycleCode != null) 'proposedCycleCode': c.proposedCycleCode,
+      if (c.pgcMeetingRef != null) 'pgcMeetingRef': c.pgcMeetingRef,
+      if (c.mjpauMeetingRef != null) 'mjpauMeetingRef': c.mjpauMeetingRef,
       'pgcDeliberationAmendments': c.pgcDeliberationAmendments,
       'pgcDecisionMethod': c.pgcDecisionMethod,
       'isAmendmentVerified': c.isAmendmentVerified,
@@ -215,6 +341,9 @@ class MockGovernanceRepository {
         'oumgcVerification': _serializeOumgcVerification(c.oumgcVerification),
       if (c.isLegacyMigrated) 'isLegacyMigrated': c.isLegacyMigrated,
       if (c.legacyMigrationSource != null) 'legacyMigrationSource': c.legacyMigrationSource,
+      if (c.sessionScheduling != null) 'sessionScheduling': c.sessionScheduling!.toJson(),
+      if (c.isStaffCandidate) 'isStaffCandidate': c.isStaffCandidate,
+      if (c.panelTracking != null) 'panelTracking': c.panelTracking!.toJson(),
       'paperVersion': c.paper.version,
       'paperIsLocked': c.paper.isLocked,
       'paperStatus': c.paper.status,
@@ -260,6 +389,23 @@ class MockGovernanceRepository {
           'votingClosedAt': c.pgcDecisionSnapshot!.votingClosedAt,
           'amendmentClassification': c.pgcDecisionSnapshot!.amendmentClassification,
         },
+      if (c.mjpauDecisionSnapshot != null)
+        'mjpauDecisionSnapshot': {
+          'caseId': c.mjpauDecisionSnapshot!.caseId,
+          'mjpauCycle': c.mjpauDecisionSnapshot!.mjpauCycle,
+          'decision': c.mjpauDecisionSnapshot!.decision,
+          'decisionDate': c.mjpauDecisionSnapshot!.decisionDate,
+          'recordedBy': c.mjpauDecisionSnapshot!.recordedBy,
+          if (c.mjpauDecisionSnapshot!.verifiedBy != null) 'verifiedBy': c.mjpauDecisionSnapshot!.verifiedBy,
+          if (c.mjpauDecisionSnapshot!.remarks != null) 'remarks': c.mjpauDecisionSnapshot!.remarks,
+          if (c.mjpauDecisionSnapshot!.conditions != null) 'conditions': c.mjpauDecisionSnapshot!.conditions,
+          'sourcePaperVersion': c.mjpauDecisionSnapshot!.sourcePaperVersion,
+          'snapshotTimestamp': c.mjpauDecisionSnapshot!.snapshotTimestamp,
+          'isLocked': c.mjpauDecisionSnapshot!.isLocked,
+          if (c.mjpauDecisionSnapshot!.sourcePgcCycle != null) 'sourcePgcCycle': c.mjpauDecisionSnapshot!.sourcePgcCycle,
+          if (c.mjpauDecisionSnapshot!.sourcePgcDecision != null) 'sourcePgcDecision': c.mjpauDecisionSnapshot!.sourcePgcDecision,
+          if (c.mjpauDecisionSnapshot!.decisionNotes != null) 'decisionNotes': c.mjpauDecisionSnapshot!.decisionNotes,
+        },
       if (c.mjpauMinutesRecord != null)
         'mjpauMinutesRecord': {
           'mjpauCycle': c.mjpauMinutesRecord!.mjpauCycle,
@@ -291,6 +437,30 @@ class MockGovernanceRepository {
           'nextRequiredAction': c.operationalHandoff!.nextRequiredAction,
           'handoffDate': c.operationalHandoff!.handoffDate,
           'executionStatus': c.operationalHandoff!.executionStatus,
+          if (c.operationalHandoff!.minutesReference != null) 'minutesReference': c.operationalHandoff!.minutesReference,
+          'decisionMethod': c.operationalHandoff!.decisionMethod,
+          if (c.operationalHandoff!.conditionFulfilledDate != null) 'conditionFulfilledDate': c.operationalHandoff!.conditionFulfilledDate,
+          if (c.operationalHandoff!.conditionFulfilledBy != null) 'conditionFulfilledBy': c.operationalHandoff!.conditionFulfilledBy,
+          if (c.operationalHandoff!.releasedBy != null) 'releasedBy': c.operationalHandoff!.releasedBy,
+          if (c.operationalHandoff!.releasedAt != null) 'releasedAt': c.operationalHandoff!.releasedAt,
+          if (c.operationalHandoff!.sessionScheduling != null) 'sessionScheduling': c.operationalHandoff!.sessionScheduling!.toJson(),
+          if (c.operationalHandoff!.isStaffCandidate) 'isStaffCandidate': c.operationalHandoff!.isStaffCandidate,
+          if (c.operationalHandoff!.panelTracking != null) 'panelTracking': c.operationalHandoff!.panelTracking!.toJson(),
+          if (c.operationalHandoff!.sessionLogistics != null) 'sessionLogistics': c.operationalHandoff!.sessionLogistics!.toJson(),
+          'tasks': c.operationalHandoff!.tasks.map((t) => {
+            'id': t.id,
+            'title': t.title,
+            'assignee': t.assignee,
+            'targetSla': t.targetSla,
+            'isCompleted': t.isCompleted,
+            if (t.completedAt != null) 'completedAt': t.completedAt,
+            if (t.notes != null) 'notes': t.notes,
+            if (t.dependsOnTaskIds.isNotEmpty) 'dependsOnTaskIds': t.dependsOnTaskIds,
+            if (t.evidenceReference != null) 'evidenceReference': t.evidenceReference,
+            if (t.evidenceUrl != null) 'evidenceUrl': t.evidenceUrl,
+            if (t.evidenceCapturedAt != null) 'evidenceCapturedAt': t.evidenceCapturedAt,
+            if (t.evidenceCapturedBy != null) 'evidenceCapturedBy': t.evidenceCapturedBy,
+          }).toList(),
         },
       'reopenAuditHistory': c.reopenAuditHistory.map((a) => {
         'reopenedBy': a.reopenedBy,
@@ -496,13 +666,13 @@ class MockGovernanceRepository {
         secretariat: 'Encik Hafiz bin Yusof',
       ),
       const CommitteeCycle(
-        id: 'mjpau_04_2026',
+        id: 'mjpau_09_2026',
         committee: CommitteeType.mjpau,
-        cycleCode: 'MJPAU Cycle 04/2026',
+        cycleCode: 'MJPAU Cycle 09/2026',
         meetingDate: '15 Oct 2026',
         meetingTime: '2:30 PM - 5:30 PM',
         venue: 'Chancellery Council Room & Google Meet',
-        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0426',
+        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0926',
         cycleOwner: 'Senior Governance Officer (Puan Roslina)',
         status: CycleLifecycleStatus.draftCycle,
         caseCount: 7,
@@ -515,13 +685,13 @@ class MockGovernanceRepository {
         secretariat: 'Puan Roslina binti Mansor',
       ),
       const CommitteeCycle(
-        id: 'mjpau_03_2026',
+        id: 'mjpau_08_2026',
         committee: CommitteeType.mjpau,
-        cycleCode: 'MJPAU Cycle 03/2026',
+        cycleCode: 'MJPAU Cycle 08/2026',
         meetingDate: '12 Sep 2026',
         meetingTime: '2:30 PM - 5:30 PM',
         venue: 'Chancellery Council Room',
-        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0326',
+        googleMeetUrl: 'https://meet.google.com/oum-mjpau-0826',
         cycleOwner: 'Senior Governance Officer (Puan Roslina)',
         status: CycleLifecycleStatus.decisionRecording,
         caseCount: 7,
@@ -581,6 +751,7 @@ class MockGovernanceRepository {
 
   static Map<String, dynamic> _serializeExaminerNominee(ExaminerNominee e) {
     return {
+      if (e.id != null) 'id': e.id,
       'name': e.name,
       'role': e.role,
       'institution': e.institution,
@@ -614,6 +785,7 @@ class MockGovernanceRepository {
     final repMap = em['replacementExaminer'] as Map<String, dynamic>?;
     final origMap = em['replacedExaminer'] as Map<String, dynamic>?;
     return ExaminerNominee(
+      id: em['id'] as String?,
       name: em['name'] ?? '',
       role: em['role'] ?? '',
       institution: em['institution'] ?? '',
@@ -746,23 +918,66 @@ class MockGovernanceRepository {
     );
   }
 
+  static MjpauDecisionSnapshot _deserializeMjpauDecisionSnapshot(Map<String, dynamic> snapMap) {
+    return MjpauDecisionSnapshot(
+      caseId: snapMap['caseId'] ?? '',
+      mjpauCycle: snapMap['mjpauCycle'] ?? 'MJPAU Cycle 09/2026',
+      decision: snapMap['decision'] ?? '',
+      decisionDate: snapMap['decisionDate'] ?? '',
+      recordedBy: snapMap['recordedBy'] ?? '',
+      verifiedBy: snapMap['verifiedBy'],
+      remarks: snapMap['remarks'],
+      conditions: snapMap['conditions'],
+      sourcePaperVersion: snapMap['sourcePaperVersion'] ?? 'V01',
+      snapshotTimestamp: snapMap['snapshotTimestamp'] ?? '',
+      isLocked: snapMap['isLocked'] ?? true,
+      sourcePgcCycle: snapMap['sourcePgcCycle'],
+      sourcePgcDecision: snapMap['sourcePgcDecision'],
+      decisionNotes: snapMap['decisionNotes'],
+    );
+  }
+
   static MjpauMinutesRecord _deserializeMjpauMinutes(Map<String, dynamic> mjpauMap) {
     return MjpauMinutesRecord(
-      mjpauCycle: mjpauMap['mjpauCycle'] ?? 'MJPAU 04/2026',
+      mjpauCycle: mjpauMap['mjpauCycle'] ?? 'MJPAU 09/2026',
       mjpauMeetingDate: mjpauMap['mjpauMeetingDate'] ?? '15 Oct 2026',
       minutesReference: mjpauMap['minutesReference'] ?? '',
       dateReceived: mjpauMap['dateReceived'] ?? '18 Oct 2026',
       decisionOutcome: mjpauMap['decisionOutcome'] ?? 'Diluluskan',
       minutesExcerpt: mjpauMap['minutesExcerpt'] ?? '',
       remarksConditions: mjpauMap['remarksConditions'],
-      sourceMinutesLink: mjpauMap['sourceMinutesLink'] ?? 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+      sourceMinutesLink: mjpauMap['sourceMinutesLink'] ?? 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
       recordedBy: mjpauMap['recordedBy'] ?? '',
       recordedTimestamp: mjpauMap['recordedTimestamp'] ?? '',
       verifiedBy: mjpauMap['verifiedBy'],
     );
   }
 
+  static OperationalHandoff deserializeOperationalHandoffForTesting(Map<String, dynamic> handoffMap, GovernanceCase c) =>
+      _deserializeOperationalHandoff(handoffMap, c);
+
   static OperationalHandoff _deserializeOperationalHandoff(Map<String, dynamic> handoffMap, GovernanceCase c) {
+    final tasksRaw = handoffMap['tasks'] as List<dynamic>?;
+    final tasks = tasksRaw != null
+        ? tasksRaw.map((tMap) {
+            final tm = tMap as Map<String, dynamic>;
+            return HandoffTask(
+              id: tm['id'] ?? '',
+              title: tm['title'] ?? '',
+              assignee: tm['assignee'] ?? '',
+              targetSla: tm['targetSla'] ?? '',
+              isCompleted: tm['isCompleted'] as bool? ?? false,
+              completedAt: tm['completedAt'],
+              notes: tm['notes'],
+              dependsOnTaskIds: (tm['dependsOnTaskIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+              evidenceReference: tm['evidenceReference'] as String?,
+              evidenceUrl: tm['evidenceUrl'] as String?,
+              evidenceCapturedAt: tm['evidenceCapturedAt'] as String?,
+              evidenceCapturedBy: tm['evidenceCapturedBy'] as String?,
+            );
+          }).toList()
+        : <HandoffTask>[];
+
     return OperationalHandoff(
       id: handoffMap['id'] ?? '',
       caseId: handoffMap['caseId'] ?? c.id,
@@ -779,6 +994,23 @@ class MockGovernanceRepository {
       nextRequiredAction: handoffMap['nextRequiredAction'] ?? '',
       handoffDate: handoffMap['handoffDate'] ?? '',
       executionStatus: handoffMap['executionStatus'] ?? 'Awaiting Execution',
+      tasks: tasks,
+      minutesReference: handoffMap['minutesReference'],
+      decisionMethod: handoffMap['decisionMethod'] ?? 'Meeting',
+      conditionFulfilledDate: handoffMap['conditionFulfilledDate'] as String?,
+      conditionFulfilledBy: handoffMap['conditionFulfilledBy'] as String?,
+      releasedBy: handoffMap['releasedBy'] as String?,
+      releasedAt: handoffMap['releasedAt'] as String?,
+      sessionScheduling: handoffMap['sessionScheduling'] != null
+          ? SessionSchedulingState.fromJson(handoffMap['sessionScheduling'] as Map<String, dynamic>)
+          : null,
+      isStaffCandidate: handoffMap['isStaffCandidate'] as bool? ?? false,
+      panelTracking: handoffMap['panelTracking'] != null
+          ? PanelExecutionTracking.fromJson(handoffMap['panelTracking'] as Map<String, dynamic>)
+          : null,
+      sessionLogistics: handoffMap['sessionLogistics'] != null
+          ? SessionLogisticsRecord.fromJson(handoffMap['sessionLogistics'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -798,13 +1030,21 @@ class MockGovernanceRepository {
   }
 
   static GovernanceCase _deserializeCase(GovernanceCase c, Map<String, dynamic> saved) {
+    // Negative test case fixture MUST strictly maintain its canonical unverified / incomplete state
+    if (c.id == 'GOV-PRE-007') {
+      return c;
+    }
+
     final stageIndex = saved['stage'] as int?;
-    final stage = stageIndex != null && stageIndex < GovernanceStage.values.length
+    GovernanceStage stage = stageIndex != null && stageIndex < GovernanceStage.values.length
         ? GovernanceStage.values[stageIndex]
         : c.stage;
 
     final snapMap = saved['pgcDecisionSnapshot'] as Map<String, dynamic>?;
     final pgcSnap = snapMap != null ? _deserializeDecisionSnapshot(snapMap) : c.pgcDecisionSnapshot;
+
+    final mjpauSnapMap = saved['mjpauDecisionSnapshot'] as Map<String, dynamic>?;
+    final mjpauSnap = mjpauSnapMap != null ? _deserializeMjpauDecisionSnapshot(mjpauSnapMap) : c.mjpauDecisionSnapshot;
 
     final mjpauMap = saved['mjpauMinutesRecord'] as Map<String, dynamic>?;
     final mjpauRecord = mjpauMap != null ? _deserializeMjpauMinutes(mjpauMap) : c.mjpauMinutesRecord;
@@ -827,6 +1067,15 @@ class MockGovernanceRepository {
 
     final handoffMap = saved['operationalHandoff'] as Map<String, dynamic>?;
     final handoff = handoffMap != null ? _deserializeOperationalHandoff(handoffMap, c) : c.operationalHandoff;
+
+    final sessionSchedMap = saved['sessionScheduling'] as Map<String, dynamic>?;
+    final sessionSched = sessionSchedMap != null ? SessionSchedulingState.fromJson(sessionSchedMap) : c.sessionScheduling;
+    final isStaff = saved['isStaffCandidate'] as bool? ?? c.isStaffCandidate;
+
+    final panelTrackingMap = saved['panelTracking'] as Map<String, dynamic>?;
+    final panelTracking = panelTrackingMap != null
+        ? PanelExecutionTracking.fromJson(panelTrackingMap)
+        : (handoff?.panelTracking ?? c.effectivePanelTracking);
 
     final auditRaw = saved['reopenAuditHistory'] as List<dynamic>?;
     final reopenAudit = auditRaw != null ? _deserializeReopenAudit(auditRaw) : c.reopenAuditHistory;
@@ -944,20 +1193,75 @@ class MockGovernanceRepository {
         ? 'Draft'
         : paperPublicationState;
 
+    String? assignedCycle = saved.containsKey('assignedCycleCode')
+        ? (saved['assignedCycleCode'] as String?)
+        : c.assignedCycleCode;
+
+    String? proposedCycle = saved.containsKey('proposedCycleCode')
+        ? (saved['proposedCycleCode'] as String?)
+        : c.proposedCycleCode;
+
+    // Generic Lifecycle Invariant Guard:
+    // BEFORE MJPAU DOCKETING (stage == readyForMjpau):
+    // assignedCycleCode must be the originating PGC cycle or null (NEVER an MJPAU cycle).
+    // proposedCycleCode is the target MJPAU cycle.
+    if (stage == GovernanceStage.readyForMjpau) {
+      if (assignedCycle != null && assignedCycle.toUpperCase().contains('MJPAU')) {
+        assignedCycle = deriveOriginatingPgcCycle(
+          initialCase: c,
+          saved: saved,
+          pgcSnap: pgcSnap,
+          assignedCycle: null,
+        );
+      }
+      proposedCycle = deriveTargetMjpauCycle(
+        initialCase: c,
+        saved: saved,
+        proposedCycle: proposedCycle,
+        stage: stage,
+      ) ?? proposedCycle;
+    }
+
+    String? pgcMeetingRef = saved['pgcMeetingRef'] as String? ?? c.pgcMeetingRef;
+    if (pgcMeetingRef == null) {
+      final pgcCycle = deriveOriginatingPgcCycle(initialCase: c, saved: saved, pgcSnap: pgcSnap, assignedCycle: assignedCycle);
+      if (pgcCycle != null) {
+        pgcMeetingRef = GovernanceMeetingHelper.formatMeetingNumber(pgcCycle);
+      }
+    }
+
+    String? mjpauMeetingRef = saved['mjpauMeetingRef'] as String? ?? c.mjpauMeetingRef;
+    if (mjpauMeetingRef == null) {
+      final mjpCycle = deriveTargetMjpauCycle(initialCase: c, saved: saved, mjpauSnap: mjpauSnap, mjpauRecord: mjpauRecord, assignedCycle: assignedCycle, proposedCycle: proposedCycle, stage: stage);
+      if (mjpCycle != null) {
+        mjpauMeetingRef = GovernanceMeetingHelper.formatMeetingNumber(mjpCycle);
+      }
+    }
+
+    final pgcDecisionStatus = saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus;
+
     return c.copyWith(
       stage: stage,
-      pgcDecisionStatus: saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus,
+      pgcDecisionStatus: pgcDecisionStatus,
       mjpauSubmissionStatus: saved['mjpauSubmissionStatus'] as String? ?? c.mjpauSubmissionStatus,
       readiness: saved['readiness'] as String? ?? c.readiness,
-      assignedCycleCode: saved['assignedCycleCode'] as String? ?? c.assignedCycleCode,
+      assignedCycleCode: assignedCycle,
+      clearAssignedCycleCode: assignedCycle == null,
+      proposedCycleCode: proposedCycle,
+      pgcMeetingRef: pgcMeetingRef,
+      mjpauMeetingRef: mjpauMeetingRef,
       pgcDeliberationAmendments: saved['pgcDeliberationAmendments'] as String? ?? c.pgcDeliberationAmendments,
       pgcDecisionMethod: saved['pgcDecisionMethod'] as String? ?? c.pgcDecisionMethod,
       isAmendmentVerified: saved['isAmendmentVerified'] as bool? ?? c.isAmendmentVerified,
       amendmentVerifiedBy: saved['amendmentVerifiedBy'] as String? ?? c.amendmentVerifiedBy,
       amendmentVerifiedTimestamp: saved['amendmentVerifiedTimestamp'] as String? ?? c.amendmentVerifiedTimestamp,
       pgcDecisionSnapshot: pgcSnap,
+      mjpauDecisionSnapshot: mjpauSnap,
       mjpauMinutesRecord: mjpauRecord,
-      operationalHandoff: handoff,
+      operationalHandoff: handoff?.copyWith(
+        panelTracking: handoff.panelTracking ?? panelTracking,
+        sessionScheduling: handoff.sessionScheduling ?? sessionSched,
+      ),
       reopenAuditHistory: reopenAudit,
       candidateProposedSupervisors: origSupervisors,
       previousSupervisorRole: prevSupRole,
@@ -972,6 +1276,9 @@ class MockGovernanceRepository {
       supervisorEndorsedBy: supervisorEndorsedBy,
       isLegacyMigrated: isMigrated,
       legacyMigrationSource: migrationSource,
+      sessionScheduling: sessionSched,
+      isStaffCandidate: isStaff,
+      panelTracking: panelTracking,
       paper: c.paper.copyWith(
         version: paperVer,
         isLocked: paperLocked,
@@ -1030,15 +1337,23 @@ class MockGovernanceRepository {
   /// Deterministic migration of legacy / unversioned stored governance state
   /// Refreshes obsolete structural models against canonical code while preserving user-recorded decisions.
   static GovernanceCase _migrateLegacyCase(GovernanceCase c, Map<String, dynamic> saved) {
+    // Pre-PGC intake and canonical UAT staging starting fixtures (e.g. GOV-PRE-001..007 and GOV-STAGE-002) MUST always reset to canonical state during schema migration
+    if (c.id.startsWith('GOV-PRE-') || c.id == 'GOV-STAGE-002') {
+      return c;
+    }
+
     // 1. Stage and Decision Statuses
     final stageIdx = saved['stage'] as int?;
-    final stage = stageIdx != null && stageIdx < GovernanceStage.values.length
+    GovernanceStage stage = stageIdx != null && stageIdx < GovernanceStage.values.length
         ? GovernanceStage.values[stageIdx]
         : c.stage;
 
     // 2. Decision Snapshot
     final snapRaw = saved['pgcDecisionSnapshot'] as Map<String, dynamic>?;
-    final pgcSnap = snapRaw != null ? _deserializeDecisionSnapshot(snapRaw) : c.pgcDecisionSnapshot;
+    final pgcSnap = snapRaw != null ? _deserializeDecisionSnapshot(snapRaw) : null;
+
+    final mjpauSnapRaw = saved['mjpauDecisionSnapshot'] as Map<String, dynamic>?;
+    final mjpauSnap = mjpauSnapRaw != null ? _deserializeMjpauDecisionSnapshot(mjpauSnapRaw) : c.mjpauDecisionSnapshot;
 
     // 3. Minutes & Handoffs
     final mjpauRaw = saved['mjpauMinutesRecord'] as Map<String, dynamic>?;
@@ -1046,6 +1361,14 @@ class MockGovernanceRepository {
 
     final handoffRaw = saved['operationalHandoff'] as Map<String, dynamic>?;
     final handoff = handoffRaw != null ? _deserializeOperationalHandoff(handoffRaw, c) : c.operationalHandoff;
+
+    final sessionSchedMap = saved['sessionScheduling'] as Map<String, dynamic>?;
+    final sessionSched = sessionSchedMap != null ? SessionSchedulingState.fromJson(sessionSchedMap) : (handoff?.sessionScheduling ?? c.sessionScheduling);
+
+    final panelTrackingMap = saved['panelTracking'] as Map<String, dynamic>?;
+    final panelTracking = panelTrackingMap != null
+        ? PanelExecutionTracking.fromJson(panelTrackingMap)
+        : (handoff?.panelTracking ?? c.effectivePanelTracking);
 
     final reopenRaw = saved['reopenAuditHistory'] as List<dynamic>?;
     final reopenAudit = reopenRaw != null ? _deserializeReopenAudit(reopenRaw) : c.reopenAuditHistory;
@@ -1150,8 +1473,8 @@ class MockGovernanceRepository {
 
     // 6. Paper locking and version metadata
     final paperVer = saved['paperVersion'] as String? ?? c.paper.version;
-    final paperLocked = saved['paperIsLocked'] as bool? ?? c.paper.isLocked;
-    final paperStatus = saved['paperStatus'] as String? ?? c.paper.status;
+    bool paperLocked = saved['paperIsLocked'] as bool? ?? c.paper.isLocked;
+    String paperStatus = saved['paperStatus'] as String? ?? c.paper.status;
     final paperFinalisedDate = saved['paperFinalisedDate'] as String? ?? c.paper.finalisedDate;
     final paperFinalisedBy = saved['paperFinalisedBy'] as String? ?? c.paper.finalisedBy;
 
@@ -1189,20 +1512,149 @@ class MockGovernanceRepository {
         ? 'Draft'
         : paperPublicationState;
 
+    String? assignedCycle = saved['assignedCycleCode'] as String? ?? c.assignedCycleCode;
+    String? proposedCycle = saved['proposedCycleCode'] as String? ?? c.proposedCycleCode;
+
+    // Authoritative Composite Downstream MJPAU Evidence Test:
+    final mjpauSubStatus = (saved['mjpauSubmissionStatus'] as String?) ?? c.mjpauSubmissionStatus;
+    final paperStatusVal = (saved['paperStatus'] as String?) ?? c.paper.status;
+
+    final bool hasExplicitMjpauArtifacts = mjpauRecord != null ||
+        handoff != null ||
+        mjpauSnap != null;
+
+    final bool hasExplicitMjpauDocketEvidence = mjpauSubStatus.contains('Submitted') ||
+        mjpauSubStatus.contains('In Agenda') ||
+        mjpauSubStatus.contains('Selected') ||
+        mjpauSubStatus.contains('Decision Recorded') ||
+        mjpauSubStatus.contains('Minutes Confirmed') ||
+        mjpauSubStatus.contains('Diluluskan') ||
+        paperStatusVal == 'Submitted' ||
+        paperStatusVal == 'In Agenda' ||
+        paperStatusVal == 'Approved by MJPAU';
+
+    final bool isLegitimateDownstreamMjpau = hasExplicitMjpauArtifacts ||
+        (hasExplicitMjpauDocketEvidence &&
+         (stage == GovernanceStage.mjpauScheduled ||
+          stage == GovernanceStage.mjpauDecisionPending ||
+          stage == GovernanceStage.mjpauApprovedAwaitingExecution));
+
+    // 7. Decision reconciliation & Canonical Provenance Verification:
+    // A. Check if user recorded a legitimate decision in saved state:
+    final savedPgcStatus = saved['pgcDecisionStatus'] as String?;
+    final bool hasUserRecordedDecision = (pgcSnap != null) ||
+        (savedPgcStatus != null &&
+         savedPgcStatus.trim().isNotEmpty &&
+         savedPgcStatus != 'Pending Deliberation' &&
+         savedPgcStatus != 'Pending');
+
+    String pgcDecisionStatus;
+    PgcDecisionSnapshot? finalPgcSnap;
+
+    if (hasUserRecordedDecision) {
+      // Preserve the legitimate user-recorded governance decision
+      pgcDecisionStatus = savedPgcStatus ?? (pgcSnap != null ? (pgcSnap.isApproved ? 'Diperakukan' : 'Tidak Diperakukan') : c.pgcDecisionStatus);
+      finalPgcSnap = pgcSnap ?? c.pgcDecisionSnapshot;
+    } else {
+      // Case has NO user-recorded contrary decision.
+      // Determine whether the canonical fixture independently supports the intended Diperakukan state.
+      final bool canonicalSupportsDiperakukan = (c.stage == GovernanceStage.readyForMjpau &&
+          c.pgcDecisionSnapshot != null &&
+          c.pgcDecisionSnapshot!.isApproved &&
+          c.pgcDecisionStatus == 'Diperakukan');
+
+      if (canonicalSupportsDiperakukan && !isLegitimateDownstreamMjpau) {
+        // Migration restores that canonical fixture state
+        pgcDecisionStatus = c.pgcDecisionStatus;
+        finalPgcSnap = c.pgcDecisionSnapshot;
+        stage = GovernanceStage.readyForMjpau;
+        paperStatus = c.paper.status;
+        paperLocked = c.paper.isLocked;
+      } else {
+        // Preserve the persisted pending / staged governance fact without fabricating a decision
+        pgcDecisionStatus = savedPgcStatus ?? c.pgcDecisionStatus;
+        finalPgcSnap = c.pgcDecisionSnapshot;
+      }
+    }
+
+    // Check if case is approved for PGC
+    final bool isApprovedPgc = (pgcDecisionStatus.toLowerCase().contains('diperakukan') &&
+            !pgcDecisionStatus.toLowerCase().contains('tidak') &&
+            !pgcDecisionStatus.toLowerCase().contains('pindaan')) ||
+        (finalPgcSnap != null && finalPgcSnap.isApproved && !finalPgcSnap.isConditional);
+
+    if (isApprovedPgc && !isLegitimateDownstreamMjpau) {
+      stage = GovernanceStage.readyForMjpau;
+    }
+
+    // 8. Lifecycle Invariant Normalization
+    if (stage == GovernanceStage.readyForMjpau) {
+      // BEFORE MJPAU DOCKETING:
+      // assignedCycleCode must be the originating PGC cycle or null (NEVER an MJPAU cycle).
+      // proposedCycleCode is the target MJPAU cycle.
+      assignedCycle = deriveOriginatingPgcCycle(
+        initialCase: c,
+        saved: saved,
+        pgcSnap: finalPgcSnap,
+        assignedCycle: assignedCycle != null && !assignedCycle.toUpperCase().contains('MJPAU') ? assignedCycle : null,
+      );
+      proposedCycle = deriveTargetMjpauCycle(
+        initialCase: c,
+        saved: saved,
+        proposedCycle: proposedCycle,
+        stage: stage,
+      ) ?? proposedCycle;
+    } else if (isLegitimateDownstreamMjpau) {
+      // AFTER MJPAU DOCKETING:
+      assignedCycle = deriveTargetMjpauCycle(
+        initialCase: c,
+        saved: saved,
+        mjpauSnap: mjpauSnap,
+        mjpauRecord: mjpauRecord,
+        assignedCycle: assignedCycle,
+        stage: stage,
+      ) ?? assignedCycle;
+    }
+
+    // Derive meeting references from authoritative cycles
+    String? pgcMeetingRef = saved['pgcMeetingRef'] as String? ?? c.pgcMeetingRef;
+    if (pgcMeetingRef == null) {
+      final pgcCycle = deriveOriginatingPgcCycle(initialCase: c, saved: saved, pgcSnap: finalPgcSnap, assignedCycle: assignedCycle);
+      if (pgcCycle != null) {
+        pgcMeetingRef = GovernanceMeetingHelper.formatMeetingNumber(pgcCycle);
+      }
+    }
+
+    String? mjpauMeetingRef = saved['mjpauMeetingRef'] as String? ?? c.mjpauMeetingRef;
+    if (mjpauMeetingRef == null) {
+      final mjpCycle = deriveTargetMjpauCycle(initialCase: c, saved: saved, mjpauSnap: mjpauSnap, mjpauRecord: mjpauRecord, assignedCycle: assignedCycle, proposedCycle: proposedCycle, stage: stage);
+      if (mjpCycle != null) {
+        mjpauMeetingRef = GovernanceMeetingHelper.formatMeetingNumber(mjpCycle);
+      }
+    }
+
     return c.copyWith(
       stage: stage,
-      pgcDecisionStatus: saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus,
+      pgcDecisionStatus: pgcDecisionStatus,
       mjpauSubmissionStatus: saved['mjpauSubmissionStatus'] as String? ?? c.mjpauSubmissionStatus,
       readiness: saved['readiness'] as String? ?? c.readiness,
-      assignedCycleCode: saved['assignedCycleCode'] as String? ?? c.assignedCycleCode,
+      assignedCycleCode: assignedCycle,
+      clearAssignedCycleCode: assignedCycle == null,
+      proposedCycleCode: proposedCycle,
+      pgcMeetingRef: pgcMeetingRef,
+      mjpauMeetingRef: mjpauMeetingRef,
       pgcDeliberationAmendments: saved['pgcDeliberationAmendments'] as String? ?? c.pgcDeliberationAmendments,
       pgcDecisionMethod: saved['pgcDecisionMethod'] as String? ?? c.pgcDecisionMethod,
       isAmendmentVerified: saved['isAmendmentVerified'] as bool? ?? c.isAmendmentVerified,
       amendmentVerifiedBy: saved['amendmentVerifiedBy'] as String? ?? c.amendmentVerifiedBy,
       amendmentVerifiedTimestamp: saved['amendmentVerifiedTimestamp'] as String? ?? c.amendmentVerifiedTimestamp,
-      pgcDecisionSnapshot: pgcSnap,
+      pgcDecisionSnapshot: finalPgcSnap,
+      mjpauDecisionSnapshot: mjpauSnap,
       mjpauMinutesRecord: mjpauRecord,
-      operationalHandoff: handoff,
+      operationalHandoff: handoff?.copyWith(
+        panelTracking: handoff.panelTracking ?? panelTracking,
+        sessionScheduling: handoff.sessionScheduling ?? sessionSched,
+      ),
       reopenAuditHistory: reopenAudit,
       candidateProposedSupervisors: origSupervisors,
       previousSupervisorRole: c.previousSupervisorRole ?? c.paper.previousSupervisorRole,
@@ -1219,6 +1671,8 @@ class MockGovernanceRepository {
       isTitleAmendment: saved['isTitleAmendment'] as bool? ?? c.isTitleAmendment,
       isLegacyMigrated: isMigrated,
       legacyMigrationSource: migrationSource,
+      sessionScheduling: handoff?.sessionScheduling ?? sessionSched,
+      panelTracking: panelTracking,
       paper: c.paper.copyWith(
         version: paperVer,
         isLocked: paperLocked,
@@ -1276,16 +1730,15 @@ class MockGovernanceRepository {
               );
               needsRepersist = true;
             }
-          } else if (!c.isReadyForPgcStaging) {
+          } else if (!c.isReadyForPgcStaging && c.stage == GovernanceStage.readyForPgc) {
             // Unverified or unendorsed modern cases cannot have active circular resolution or published pre-read state
             if (c.circularResolution != null ||
                 c.paper.publicationState == 'Circular Resolution Open' ||
                 c.paper.publicationState == 'Published for PGC Pre-Read' ||
-                c.paper.publicationState == 'Circulated' ||
-                c.stage == GovernanceStage.pgcScheduled) {
+                c.paper.publicationState == 'Circulated') {
               cases[i] = c.copyWith(
                 circularResolution: null,
-                stage: GovernanceStage.readyForPgc,
+                clearAssignedCycleCode: true,
                 paper: c.paper.copyWith(
                   publicationState: 'Draft',
                   status: c.paper.status == 'Circulated' || c.paper.status == 'Published' ? 'Draft' : c.paper.status,
@@ -1310,6 +1763,23 @@ class MockGovernanceRepository {
     assertDataIntegrity(cases);
     _persistedCases = cases;
     return _persistedCases!;
+  }
+
+  void saveCase(GovernanceCase c) {
+    final list = List<GovernanceCase>.from(getCases());
+    final idx = list.indexWhere((item) => item.id == c.id);
+    if (idx != -1) {
+      list[idx] = c;
+    } else {
+      list.add(c);
+    }
+    persistCases(list);
+  }
+
+  GovernanceCase? getCaseById(String caseId) {
+    final list = getCases();
+    final idx = list.indexWhere((c) => c.id == caseId);
+    return idx != -1 ? list[idx] : null;
   }
 
   /// Automated data integrity validation for governance cases
@@ -1407,7 +1877,7 @@ class MockGovernanceRepository {
         id: 'GOV-STAGE-002',
         candidateId: 'CAND-8822',
         candidateName: 'Harun bin Mat',
-        programme: 'Master of Science (Information Technology)',
+        programme: 'Doctor of Philosophy (Information Technology)',
         faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
         applicationType: 'PGR12-1',
         orbitCaseRef: 'ORB-2026-FTAS-0231',
@@ -1424,7 +1894,7 @@ class MockGovernanceRepository {
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
           endorserRole: 'Program Director',
-          programme: 'Master of Science (Information Technology)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
           endorsedAt: '18 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
@@ -1441,12 +1911,34 @@ class MockGovernanceRepository {
           caseId: 'GOV-STAGE-002',
           candidateName: 'Harun bin Mat',
           candidateId: 'CAND-8822',
-          programme: 'Master of Science (Information Technology)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Zero-Trust Architecture for Cloud Healthcare Infrastructure Security',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Zulkifli bin Rahman',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'zulkifli_rahman@oum.edu.my',
+              qualification: 'PhD in Information Technology (UTM)',
+              expertiseKeywords: ['Cloud Security', 'Network Architecture'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+            ),
+          ],
           examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Mazlan bin Hashim',
+              role: 'External Assessor',
+              institution: 'Universiti Teknologi Malaysia (UTM)',
+              designation: 'Professor',
+              qualification: 'PhD in Information Security (UTM)',
+              expertise: 'Zero-Trust Architecture, Cloud Security',
+              isExternal: true,
+            ),
             ExaminerNominee(
               name: 'Dr. Salimah binti Omar',
               role: 'Internal Assessor',
@@ -1454,6 +1946,7 @@ class MockGovernanceRepository {
               designation: 'Senior Lecturer',
               qualification: 'PhD in Cybersecurity (UTM)',
               expertise: 'Cloud Security, Zero Trust',
+              isExternal: false,
             ),
           ],
           academicJustification: 'Proposal completed with distinction in literature synthesis.',
@@ -1541,7 +2034,7 @@ class MockGovernanceRepository {
         id: 'GOV-PRE-001',
         candidateId: 'CAND-8835',
         candidateName: 'Farah binti Jamil',
-        programme: 'Master of Business Administration',
+        programme: 'Doctor of Philosophy (Business Administration)',
         faculty: 'Faculty of Business and Management (FBM)',
         applicationType: 'PGR01',
         orbitCaseRef: 'ORB-2026-FBM-0412',
@@ -1558,7 +2051,7 @@ class MockGovernanceRepository {
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Dr. Halim bin Othman (Program Director)',
           endorserRole: 'Program Director',
-          programme: 'Master of Business Administration',
+          programme: 'Doctor of Philosophy (Business Administration)',
           faculty: 'Faculty of Business and Management (FBM)',
           endorsedAt: '',
           status: PdEndorsementStatus.awaitingPdEndorsement,
@@ -1567,7 +2060,7 @@ class MockGovernanceRepository {
           caseId: 'GOV-PRE-001',
           candidateName: 'Farah binti Jamil',
           candidateId: 'CAND-8835',
-          programme: 'Master of Business Administration',
+          programme: 'Doctor of Philosophy (Business Administration)',
           faculty: 'Faculty of Business and Management (FBM)',
           applicationType: 'PGR01 Supervisor Nomination',
           paperTitle: 'Kertas Cadangan Pelantikan Penyelia Utama',
@@ -1684,6 +2177,40 @@ class MockGovernanceRepository {
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Federated Edge Learning for Privacy-Preserving Smart City Sensor Networks',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Siti Aminah binti Ahmad',
+              role: 'PENYELIA UTAMA',
+              affiliation: 'Internal OUM',
+              institutionName: 'Open University Malaysia',
+              email: 'siti_aminah@oum.edu.my',
+              qualification: 'PhD in Computer Science (UTM)',
+              expertiseKeywords: ['Edge Computing', 'Privacy-Preserving AI'],
+              mainSupervisionCount: 2,
+              coSupervisionCount: 1,
+              appointmentSource: 'CADANGAN ASAL CALON',
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Wan Azlan bin Wan Ismail',
+              role: 'External Assessor',
+              institution: 'Universiti Malaya',
+              designation: 'Professor',
+              qualification: 'PhD in Network Security (UM)',
+              expertise: 'Network Security, Cryptography',
+              isExternal: true,
+            ),
+            ExaminerNominee(
+              name: 'Dr. Salimah binti Omar',
+              role: 'Internal Assessor',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Cybersecurity (UTM)',
+              expertise: 'Cloud Security, Zero Trust',
+              isExternal: false,
+            ),
+          ],
           academicJustification: 'Proposal defense assessors meet subject area and methodology standards.',
           facultyRecommendation: 'Faculty recommends appointment of nominated assessors.',
           administrativeVerification: 'Awaiting final administrative verification by OUMGC.',
@@ -1742,6 +2269,59 @@ class MockGovernanceRepository {
           version: 'V01',
           status: 'Draft',
           generatedDate: '18 Sep 2026, 04:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'GOV-PRE-007',
+        candidateId: 'CAND-8839',
+        candidateName: 'Mohd Hafiz bin Yusof',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-2026-FTAS-0288',
+        submissionDate: '23 Sep 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Program Director Endorsed — Awaiting OUMGC Verification',
+        currentOwner: 'Prototype Officer B',
+        backupOwner: 'Prototype Officer C',
+        team: 'Progressions & Candidature Support',
+        managerOversight: 'Prototype Senior Officer E',
+        ageDays: 1,
+        readiness: 'Awaiting OUMGC Verification',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          endorsedAt: '23 Sep 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Academic prerequisites vetted. Supervisory and assessor panel details pending.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Senior Governance Officer (Puan Roslina)',
+          verifiedAt: '',
+          status: OumgcVerificationStatus.awaitingOumgcVerification,
+          isReadyForPgc: false,
+          notes: 'Pending administrative verification checks.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'GOV-PRE-007',
+          candidateName: 'Mohd Hafiz bin Yusof',
+          candidateId: 'CAND-8839',
+          programme: 'Doctor of Philosophy (Information Technology)',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'Blockchain-Enabled Secure Distributed Ledger for Smart Logistics',
+          supervisors: [],
+          examinerNominees: [],
+          academicJustification: 'Proposal draft submitted.',
+          facultyRecommendation: 'Faculty recommends appointment of panel once nominated.',
+          administrativeVerification: 'Awaiting submission of supervisor and assessor details.',
+          governanceRemarks: 'Negative test case fixture for incomplete verification.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '23 Sep 2026, 09:00 AM',
         ),
       ),
 
@@ -2460,16 +3040,30 @@ class MockGovernanceRepository {
         applicationType: 'PGR01',
         orbitCaseRef: 'ORB-2026-FED-0158',
         submissionDate: '09 Sep 2026',
-        stage: GovernanceStage.pgcScheduled,
-        verificationStatus: '100% Verified in M02 (6/6 Checks)',
+        stage: GovernanceStage.readyForMjpau,
+        verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
+        pgcDecisionStatus: 'Diperakukan',
+        pgcMeetingRef: 'Bil. 09/2026',
+        mjpauMeetingRef: 'Bil. 09/2026',
         currentOwner: 'Prototype Officer A',
         backupOwner: 'Prototype Officer B',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 11,
         assignedCycleCode: 'PGC Cycle 09/2026',
+        proposedCycleCode: 'MJPAU Cycle 09/2026',
         agendaSequence: 8,
-        readiness: 'Agenda Ready (V01)',
+        readiness: 'Ready for Staging',
+        pgcDecisionSnapshot: const PgcDecisionSnapshot(
+          cycleCode: 'PGC Cycle 09/2026',
+          decision: 'Approved',
+          decisionNotes: 'Penyeliaan diluluskan sebulat suara oleh jawatankuasa PGC.',
+          decisionDate: '09 Sep 2026',
+          recordedBy: 'Senior Governance Officer (Puan Roslina)',
+          verifiedBy: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
+          snapshotTimestamp: '2026-09-09T14:30:00Z',
+          isLocked: true,
+        ),
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Assoc. Prof. Dr. Siti Hawa (Program Director)',
           endorserRole: 'Program Director',
@@ -2514,8 +3108,9 @@ class MockGovernanceRepository {
           administrativeVerification: 'Supervisory load verified compliant.',
           governanceRemarks: 'Title is 9 words, satisfying 16-word limit.',
           version: 'V01',
-          status: 'Draft',
+          status: 'Diperakukan',
           publicationState: 'Published for PGC Pre-Read',
+          isLocked: true,
           generatedDate: '10 Sep 2026, 11:15 AM',
         ),
       ),
@@ -2744,7 +3339,7 @@ class MockGovernanceRepository {
           applicationType: 'PGR01 Supervisor Nomination',
           paperTitle: 'Kertas Bil. 11/09/2026: Pelantikan Penyelia Utama dan Penyelia Bersama',
           approvedResearchTitle: 'Federated Edge Learning Architectures for Privacy-Preserving Health IoT',
-          publicationState: 'Published for Circular Resolution',
+          publicationState: 'Circular Resolution Open',
           supervisors: [
             AcademicSupervisor(
               name: 'Assoc. Prof. Dr. Harun bin Ahmad',
@@ -2874,7 +3469,7 @@ class MockGovernanceRepository {
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Bil. 12/09/2026: Pelantikan Penilai Proposal Defense',
           approvedResearchTitle: 'Predictive Churn Modelling in Subscription Streaming Services using Hybrid Graph Networks',
-          publicationState: 'Published for Circular Resolution',
+          publicationState: 'Circular Resolution Open',
           supervisors: [
             AcademicSupervisor(
               name: 'Prof. Dr. David Wong',
@@ -2987,25 +3582,32 @@ class MockGovernanceRepository {
         ),
       ),
 
-      // 3. Ready for MJPAU (4 cases)
+      // 3. Ready for MJPAU (4 cases across faculties)
       GovernanceCase(
         id: 'GOV-MJPAU-001',
-        candidateId: 'CAND-8805',
-        candidateName: 'Zulfaqar bin Osman',
+        candidateId: 'CAND-8841',
+        candidateName: 'Ahmad bin Abdullah',
         programme: 'Doctor of Philosophy (Education)',
         faculty: 'Faculty of Education (FoE)',
         applicationType: 'PGR01',
         orbitCaseRef: 'ORB-2026-FED-0095',
         submissionDate: '15 Aug 2026',
-        stage: GovernanceStage.readyForMjpau,
+        stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        pgcDecisionStatus: 'Diperakukan',
+        mjpauSubmissionStatus: 'Diluluskan',
+        isLegacyMigrated: true,
+        legacyMigrationSource: 'Cycle 08/2026 Historical Archive',
+        pgcMeetingRef: 'Bil. 08/2026',
+        mjpauMeetingRef: 'Bil. 08/2026',
         currentOwner: 'Prototype Officer B',
         backupOwner: 'Prototype Officer C',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 20,
-        proposedCycleCode: 'MJPAU Cycle 04/2026',
-        readiness: 'Ready for Staging',
+        assignedCycleCode: 'MJPAU Cycle 08/2026',
+        proposedCycleCode: 'MJPAU Cycle 08/2026',
+        readiness: 'Completed',
         pgcDecisionSnapshot: const PgcDecisionSnapshot(
           cycleCode: 'PGC Cycle 08/2026',
           decision: 'Approved',
@@ -3014,11 +3616,51 @@ class MockGovernanceRepository {
           recordedBy: 'Encik Hafiz bin Yusof',
           verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
           snapshotTimestamp: '2026-08-28T11:45:00Z',
+          isLocked: true,
+        ),
+        mjpauDecisionSnapshot: const MjpauDecisionSnapshot(
+          caseId: 'GOV-MJPAU-001',
+          mjpauCycle: 'MJPAU Cycle 08/2026',
+          decision: 'Approved',
+          decisionDate: '30 Aug 2026',
+          recordedBy: 'Puan Roslina',
+          verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
+          sourcePaperVersion: 'V01',
+          snapshotTimestamp: '2026-08-30T10:00:00Z',
+          decisionNotes: 'Supervisory appointment endorsed without conditions.',
+        ),
+        mjpauMinutesRecord: const MjpauMinutesRecord(
+          mjpauCycle: 'MJPAU Cycle 08/2026',
+          mjpauMeetingDate: '30 Aug 2026',
+          minutesReference: 'MIN-MJPAU-2026/08-01',
+          dateReceived: '01 Sep 2026',
+          decisionOutcome: 'Diluluskan',
+          minutesExcerpt: 'Mesyuarat meluluskan pelantikan penyelia utama.',
+          recordedBy: 'Puan Roslina',
+          recordedTimestamp: '2026-09-01T09:00:00Z',
+          verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
+        ),
+        operationalHandoff: const OperationalHandoff(
+          id: 'HND-GOV-MJPAU-001',
+          caseId: 'GOV-MJPAU-001',
+          candidateName: 'Ahmad bin Abdullah',
+          candidateId: 'CAND-8841',
+          applicationType: 'PGR01',
+          approvalDate: '30 Aug 2026',
+          pgcCycle: 'PGC Cycle 08/2026',
+          mjpauCycle: 'MJPAU Cycle 08/2026',
+          finalGovernanceStatus: 'Approved',
+          primaryOwner: 'Prototype Officer B',
+          backupOwner: 'Prototype Officer C',
+          operationalTeam: 'Postgraduate Admissions & Supervision',
+          nextRequiredAction: 'Generate and issue appointment letter to Main Supervisor',
+          handoffDate: '01 Sep 2026',
+          executionStatus: 'Completed',
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-MJPAU-001',
-          candidateName: 'Zulfaqar bin Osman',
-          candidateId: 'CAND-8805',
+          candidateName: 'Ahmad bin Abdullah',
+          candidateId: 'CAND-8841',
           programme: 'Doctor of Philosophy (Education)',
           faculty: 'Faculty of Education (FoE)',
           applicationType: 'PGR01 Supervisor Nomination',
@@ -3042,30 +3684,34 @@ class MockGovernanceRepository {
           administrativeVerification: 'Supervisory load verified within institutional caps.',
           governanceRemarks: 'PGC snapshot attached without retyping.',
           version: 'V01',
-          status: 'Draft',
+          status: 'Diluluskan',
+          isLocked: true,
           generatedDate: '01 Sep 2026, 09:00 AM',
         ),
       ),
       GovernanceCase(
         id: 'GOV-MJPAU-002',
-        candidateId: 'CAND-8806',
-        candidateName: 'Nursyahirah binti Radzi',
+        candidateId: 'CAND-8842',
+        candidateName: 'Siti Sarah binti Idris',
         programme: 'Doctor of Philosophy (Business Administration)',
         faculty: 'Faculty of Business and Management (FBM)',
         applicationType: 'PGR02',
         orbitCaseRef: 'ORB-2026-FBM-0299',
         submissionDate: '18 Aug 2026',
         stage: GovernanceStage.readyForMjpau,
-        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
+        pgcDecisionStatus: 'Diperakukan',
+        pgcMeetingRef: 'Bil. 09/2026',
+        mjpauMeetingRef: 'Bil. 09/2026',
         currentOwner: 'Prototype Officer C',
         backupOwner: 'Prototype Officer D',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 18,
-        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        proposedCycleCode: 'MJPAU Cycle 09/2026',
         readiness: 'Ready for Staging',
         pgcDecisionSnapshot: const PgcDecisionSnapshot(
-          cycleCode: 'PGC Cycle 08/2026',
+          cycleCode: 'PGC Cycle 09/2026',
           decision: 'Approved',
           decisionNotes: 'Change of main supervisor approved following departure of previous faculty member.',
           decisionDate: '28 Aug 2026',
@@ -3075,8 +3721,8 @@ class MockGovernanceRepository {
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-MJPAU-002',
-          candidateName: 'Nursyahirah binti Radzi',
-          candidateId: 'CAND-8806',
+          candidateName: 'Siti Sarah binti Idris',
+          candidateId: 'CAND-8842',
           programme: 'Doctor of Philosophy (Business Administration)',
           faculty: 'Faculty of Business and Management (FBM)',
           applicationType: 'PGR02 Change of Supervisor',
@@ -3093,24 +3739,28 @@ class MockGovernanceRepository {
       ),
       GovernanceCase(
         id: 'GOV-MJPAU-003',
-        candidateId: 'CAND-8825',
-        candidateName: 'Chong Chee Keong',
+        candidateId: 'CAND-8843',
+        candidateName: 'Ahmad Farhan bin Osman',
         programme: 'Doctor of Philosophy (Information Technology)',
         faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
         applicationType: 'PGR12-1',
         orbitCaseRef: 'ORB-2026-FTAS-0144',
         submissionDate: '12 Aug 2026',
         stage: GovernanceStage.readyForMjpau,
-        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
+        pgcDecisionStatus: 'Diperakukan',
+        pgcMeetingRef: 'Bil. 09/2026',
+        mjpauMeetingRef: 'Bil. 09/2026',
         currentOwner: 'Prototype Officer A',
         backupOwner: 'Prototype Officer B',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 24,
-        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        proposedCycleCode: 'MJPAU Cycle 09/2026',
         readiness: 'Ready for Staging',
+        mjpauSubmissionStatus: 'Eligible (Awaiting Selection)',
         pgcDecisionSnapshot: const PgcDecisionSnapshot(
-          cycleCode: 'PGC Cycle 08/2026',
+          cycleCode: 'PGC Cycle 09/2026',
           decision: 'Approved',
           decisionNotes: 'Proposal Defence assessor panel approved.',
           decisionDate: '28 Aug 2026',
@@ -3120,15 +3770,15 @@ class MockGovernanceRepository {
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-MJPAU-003',
-          candidateName: 'Chong Chee Keong',
-          candidateId: 'CAND-8825',
+          candidateName: 'Ahmad Farhan bin Osman',
+          candidateId: 'CAND-8843',
           programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Penilai Proposal Defence',
           approvedResearchTitle: 'Quantum-Resilient Key Exchange in Edge Cloud Computing',
           academicJustification: 'Assessor panel verified by FTAS.',
-          facultyRecommendation: 'PGC Cycle 08/2026 endorsed.',
+          facultyRecommendation: 'PGC Cycle 09/2026 endorsed.',
           administrativeVerification: 'COI declarations verified clear.',
           governanceRemarks: 'PGC snapshot attached.',
           version: 'V01',
@@ -3138,24 +3788,28 @@ class MockGovernanceRepository {
       ),
       GovernanceCase(
         id: 'GOV-MJPAU-004',
-        candidateId: 'CAND-8826',
-        candidateName: 'Pravin a/l Mohan',
-        programme: 'Master of Science (Information Technology)',
+        candidateId: 'CAND-8844',
+        candidateName: 'Mohd Hafiz bin Zainal',
+        programme: 'Doctor of Philosophy (Information Technology)',
         faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
         applicationType: 'PGR12-2',
         orbitCaseRef: 'ORB-2026-FTAS-0155',
         submissionDate: '10 Aug 2026',
         stage: GovernanceStage.readyForMjpau,
-        verificationStatus: 'PGC Endorsed (Cycle 08/2026)',
+        verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
+        pgcDecisionStatus: 'Diperakukan',
+        pgcMeetingRef: 'Bil. 09/2026',
+        mjpauMeetingRef: 'Bil. 09/2026',
         currentOwner: 'Prototype Officer D',
         backupOwner: 'Prototype Officer A',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 26,
-        proposedCycleCode: 'MJPAU Cycle 04/2026',
+        proposedCycleCode: 'MJPAU Cycle 09/2026',
         readiness: 'Ready for Staging',
+        mjpauSubmissionStatus: 'Eligible (Awaiting Selection)',
         pgcDecisionSnapshot: const PgcDecisionSnapshot(
-          cycleCode: 'PGC Cycle 08/2026',
+          cycleCode: 'PGC Cycle 09/2026',
           decision: 'Approved',
           decisionNotes: 'Viva Voce examiners approved.',
           decisionDate: '28 Aug 2026',
@@ -3165,15 +3819,15 @@ class MockGovernanceRepository {
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-MJPAU-004',
-          candidateName: 'Pravin a/l Mohan',
-          candidateId: 'CAND-8826',
-          programme: 'Master of Science (Information Technology)',
+          candidateName: 'Mohd Hafiz bin Zainal',
+          candidateId: 'CAND-8844',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
           applicationType: 'PGR12-2 Viva Voce Application',
           paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Panel Pemeriksa Viva Voce',
           approvedResearchTitle: 'Automated Code Vulnerability Discovery Using Large Language Models',
           academicJustification: 'Thesis ready for oral examination.',
-          facultyRecommendation: 'PGC Cycle 08/2026 endorsed.',
+          facultyRecommendation: 'PGC Cycle 09/2026 endorsed.',
           administrativeVerification: 'Turnitin similarity verified compliant (11%).',
           governanceRemarks: 'PGC snapshot attached.',
           version: 'V01',
@@ -3276,7 +3930,7 @@ class MockGovernanceRepository {
         id: 'GOV-MJPAU-007',
         candidateId: 'CAND-8829',
         candidateName: 'Siti Sarah binti Ahmad',
-        programme: 'Master of Science (Information Technology)',
+        programme: 'Doctor of Philosophy (Information Technology)',
         faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
         applicationType: 'PGR12-2',
         orbitCaseRef: 'ORB-2026-FTAS-0099',
@@ -3295,7 +3949,7 @@ class MockGovernanceRepository {
           caseId: 'GOV-MJPAU-007',
           candidateName: 'Siti Sarah binti Ahmad',
           candidateId: 'CAND-8829',
-          programme: 'Master of Science (Information Technology)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
           applicationType: 'PGR12-2 Viva Voce Application',
           paperTitle: 'Kertas Bil. 02/03/2026: Pelantikan Panel Pemeriksa Viva Voce',
@@ -3401,6 +4055,30 @@ class MockGovernanceRepository {
           status: 'Finalised',
           generatedDate: '15 Jul 2026, 10:00 AM',
           isLocked: true,
+          examinerNominees: [
+            ExaminerNominee(
+              id: 'NOM-PD-1',
+              name: 'Assoc. Prof. Dr. Internal Assessor',
+              role: 'Internal Assessor',
+              institution: 'Open University Malaysia',
+              isExternal: false,
+            ),
+            ExaminerNominee(
+              id: 'NOM-PD-2',
+              name: 'Prof. Dr. External Assessor',
+              role: 'External Assessor',
+              institution: 'Universiti Malaya',
+              isExternal: true,
+            ),
+          ],
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Assoc. Prof. Dr. Main Supervisor FoE',
+              role: 'Main Supervisor',
+              institutionName: 'Open University Malaysia (OUM)',
+              email: 'main.supervisor.foe@oum.edu.my',
+            ),
+          ],
         ),
         operationalHandoff: const OperationalHandoff(
           id: 'HANDOFF-002',
@@ -3415,7 +4093,7 @@ class MockGovernanceRepository {
           primaryOwner: 'Prototype Officer B',
           backupOwner: 'Prototype Officer C',
           operationalTeam: 'Progressions & Candidature Support',
-          nextRequiredAction: 'Release formal appointment package to External Assessor',
+          nextRequiredAction: 'Establish Proposal Defence session date & time',
           handoffDate: '13 Sep 2026',
           executionStatus: 'Awaiting Execution',
         ),
@@ -3455,6 +4133,30 @@ class MockGovernanceRepository {
           status: 'Finalised',
           generatedDate: '20 Jul 2026, 03:00 PM',
           isLocked: true,
+          examinerNominees: [
+            ExaminerNominee(
+              id: 'NOM-VIVA-1',
+              name: 'Prof. Dr. External Examiner 1',
+              role: 'External Examiner',
+              institution: 'Universiti Malaya',
+              isExternal: true,
+            ),
+            ExaminerNominee(
+              id: 'NOM-VIVA-2',
+              name: 'Assoc. Prof. Dr. Internal Examiner',
+              role: 'Internal Examiner',
+              institution: 'Open University Malaysia',
+              isExternal: false,
+            ),
+          ],
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Main Supervisor FBM',
+              role: 'Main Supervisor',
+              institutionName: 'Open University Malaysia (OUM)',
+              email: 'supervisor.fbm@oum.edu.my',
+            ),
+          ],
         ),
         operationalHandoff: const OperationalHandoff(
           id: 'HANDOFF-003',
@@ -3469,7 +4171,7 @@ class MockGovernanceRepository {
           primaryOwner: 'Prototype Officer C',
           backupOwner: 'Prototype Officer D',
           operationalTeam: 'Examinations & Governance Secretariat',
-          nextRequiredAction: 'Dispatch thesis and formal evaluation rubric to External Examiner',
+          nextRequiredAction: 'Establish Viva Voce session date & time',
           handoffDate: '13 Sep 2026',
           executionStatus: 'Awaiting Execution',
         ),
@@ -3509,6 +4211,30 @@ class MockGovernanceRepository {
           status: 'Finalised',
           generatedDate: '10 Jul 2026, 04:30 PM',
           isLocked: true,
+          examinerNominees: [
+            ExaminerNominee(
+              id: 'NOM-PD-3',
+              name: 'Assoc. Prof. Dr. Internal Assessor FTAS',
+              role: 'Internal Assessor',
+              institution: 'Open University Malaysia',
+              isExternal: false,
+            ),
+            ExaminerNominee(
+              id: 'NOM-PD-4',
+              name: 'Prof. Dr. External Assessor USM',
+              role: 'External Assessor',
+              institution: 'Universiti Sains Malaysia',
+              isExternal: true,
+            ),
+          ],
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Main Supervisor FTAS',
+              role: 'Main Supervisor',
+              institutionName: 'Open University Malaysia (OUM)',
+              email: 'supervisor.ftas@oum.edu.my',
+            ),
+          ],
         ),
         operationalHandoff: const OperationalHandoff(
           id: 'HANDOFF-004',
@@ -3523,7 +4249,7 @@ class MockGovernanceRepository {
           primaryOwner: 'Prototype Officer D',
           backupOwner: 'Prototype Officer A',
           operationalTeam: 'Progressions & Candidature Support',
-          nextRequiredAction: 'Initiate panel availability polling in Session Scheduling workspace',
+          nextRequiredAction: 'Establish Proposal Defence session date & time',
           handoffDate: '13 Sep 2026',
           executionStatus: 'Awaiting Execution',
         ),
@@ -3602,9 +4328,9 @@ class MockGovernanceRepository {
         authorisedRecorder: 'Encik Hafiz bin Yusof (Secretariat Officer)',
       ),
       MeetingRecord(
-        cycleId: 'mjpau_03_2026',
+        cycleId: 'mjpau_08_2026',
         committee: CommitteeType.mjpau,
-        cycleCode: 'MJPAU Cycle 03/2026',
+        cycleCode: 'MJPAU Cycle 08/2026',
         meetingDate: '12 Sep 2026',
         meetingTime: '2:30 PM - 5:30 PM',
         agendaVersion: 'V01',
@@ -3630,9 +4356,9 @@ class MockGovernanceRepository {
         authorisedRecorder: 'Encik Hafiz bin Yusof',
       ),
       MeetingRecord(
-        cycleId: 'mjpau_04_2026',
+        cycleId: 'mjpau_09_2026',
         committee: CommitteeType.mjpau,
-        cycleCode: 'MJPAU Cycle 04/2026',
+        cycleCode: 'MJPAU Cycle 09/2026',
         meetingDate: '15 Oct 2026',
         meetingTime: '2:30 PM - 5:30 PM',
         agendaVersion: 'V01',
@@ -3653,7 +4379,7 @@ class MockGovernanceRepository {
         caseId: 'GOV-APP-001',
         timestamp: '13 Sep 2026, 09:00 AM',
         title: 'Operational Handoff Created',
-        description: 'Case approved by MJPAU Cycle 03/2026. Routed to M01 MJPAU Approved — Operational Handoff queue.',
+        description: 'Case approved by MJPAU Cycle 08/2026. Routed to M01 MJPAU Approved — Operational Handoff queue.',
         actor: 'Puan Roslina (Secretariat)',
         eventType: 'handoff',
         badgeVariant: OrbitBadgeVariant.success,

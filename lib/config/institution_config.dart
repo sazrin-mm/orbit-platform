@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Central institutional configuration model for ORBIT.
 ///
 /// This provides configurable terminology and branding so labels such as
@@ -101,4 +103,91 @@ class InstitutionConfig {
 
   /// Default singleton configuration for the application.
   static const InstitutionConfig current = InstitutionConfig();
+
+  /// Predefined prototype roles for role-based UAT preview.
+  static const OrbitUserProfile managerProfile = OrbitUserProfile(
+    id: 'manager',
+    displayName: 'Prototype Manager',
+    roleTitle: 'OUMGC Manager',
+    initials: 'PM',
+    email: 'manager.demo@oum.edu.my',
+    isManager: true,
+  );
+
+  static const OrbitUserProfile officerAProfile = OrbitUserProfile(
+    id: 'officer_a',
+    displayName: 'Prototype Officer A',
+    roleTitle: 'Research Governance Lead',
+    initials: 'OA',
+    email: 'officer.a@oum.edu.my',
+    isManager: false,
+  );
+
+  static const OrbitUserProfile officerBProfile = OrbitUserProfile(
+    id: 'officer_b',
+    displayName: 'Prototype Officer B',
+    roleTitle: 'Governance & Examination Officer',
+    initials: 'OB',
+    email: 'officer.b@oum.edu.my',
+    isManager: false,
+  );
+
+  static const OrbitUserProfile officerCProfile = OrbitUserProfile(
+    id: 'officer_c',
+    displayName: 'Prototype Officer C',
+    roleTitle: 'Candidature & Defence Coordinator',
+    initials: 'OC',
+    email: 'officer.c@oum.edu.my',
+    isManager: false,
+  );
+
+  static const OrbitUserProfile officerDProfile = OrbitUserProfile(
+    id: 'officer_d',
+    displayName: 'Prototype Officer D',
+    roleTitle: 'Academic Workflow Officer',
+    initials: 'OD',
+    email: 'officer.d@oum.edu.my',
+    isManager: false,
+  );
+
+  static const List<OrbitUserProfile> availableProfiles = [
+    managerProfile,
+    officerAProfile,
+    officerBProfile,
+    officerCProfile,
+    officerDProfile,
+  ];
+
+  /// Global active profile notifier
+  static final ValueNotifier<OrbitUserProfile> activeProfileNotifier =
+      ValueNotifier<OrbitUserProfile>(managerProfile);
+
+  static OrbitUserProfile get activeProfile => activeProfileNotifier.value;
+
+  static void setActiveProfile(OrbitUserProfile profile) {
+    activeProfileNotifier.value = profile;
+  }
+}
+
+/// Profile representation for role-based experience previews
+class OrbitUserProfile {
+  const OrbitUserProfile({
+    required this.id,
+    required this.displayName,
+    required this.roleTitle,
+    required this.initials,
+    required this.email,
+    this.isManager = false,
+  });
+
+  final String id;
+  final String displayName;
+  final String roleTitle;
+  final String initials;
+  final String email;
+  final bool isManager;
+
+  String get name => displayName;
+  String get title => roleTitle;
+  bool get isOfficer => !isManager;
 }

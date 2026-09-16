@@ -36,7 +36,7 @@ class _FacultyPgcLandingViewState extends State<FacultyPgcLandingView> {
     final summaries = widget.viewModel.allFacultySummaries;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Top Banner / Intro
         _buildWorkspaceHero(),
@@ -97,9 +97,11 @@ class _FacultyPgcLandingViewState extends State<FacultyPgcLandingView> {
   Widget _buildFacultyCardsGrid(List<FacultyPgcSummary> summaries) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth > 1100
-            ? 3
-            : (constraints.maxWidth > 700 ? 2 : 1);
+        final crossAxisCount = constraints.maxWidth > 1500
+            ? 4
+            : (constraints.maxWidth > 1050
+                ? 3
+                : (constraints.maxWidth > 700 ? 2 : 1));
 
         return GridView.builder(
           shrinkWrap: true,
@@ -352,236 +354,292 @@ class _FacultyPgcLandingViewState extends State<FacultyPgcLandingView> {
           const SizedBox(height: OrbitSpacing.md),
 
           // Overview Table
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columnSpacing: 16,
-              horizontalMargin: 12,
-              headingRowColor: WidgetStateProperty.all(OrbitColors.surfaceSubdued),
-              dataRowMinHeight: 48,
-              dataRowMaxHeight: 56,
-              columns: const [
-                DataColumn(label: Text('Ref / Candidate', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Faculty / Programme', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Application', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Program Director Endorsement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('OUMGC Verification Gate', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('PGC Readiness', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-              ],
-              rows: list.take(15).map((c) {
-                final isPdDone = c.isPdEndorsed;
-                final isOumgcDone = c.isOumgcVerified;
-                final isReadyForStaging = c.isReadyForPgcStaging;
-                final isGrandfathered = c.isGrandfatheredLegacyCase;
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const tableMinWidth = 1060.0;
+              final effectiveWidth = constraints.maxWidth < tableMinWidth ? tableMinWidth : constraints.maxWidth;
 
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: effectiveWidth,
+                  child: Table(
+                    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                    columnWidths: const {
+                      0: FlexColumnWidth(2.4), // Ref / Candidate
+                      1: FlexColumnWidth(2.2), // Faculty / Programme
+                      2: FlexColumnWidth(1.2), // Application
+                      3: FlexColumnWidth(2.0), // Program Director Endorsement
+                      4: FlexColumnWidth(2.0), // OUMGC Verification Gate
+                      5: FlexColumnWidth(1.6), // PGC Readiness
+                      6: FlexColumnWidth(1.6), // Actions
+                    },
+                    children: [
+                      TableRow(
+                        decoration: const BoxDecoration(
+                          color: OrbitColors.surfaceSubdued,
+                          border: Border(bottom: BorderSide(color: OrbitColors.border, width: 1.0)),
+                        ),
                         children: [
-                          Text(c.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                          Text('${c.orbitCaseRef} • ${c.candidateId}', style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted)),
+                          _buildTableHeaderCell('Ref / Candidate'),
+                          _buildTableHeaderCell('Faculty / Programme'),
+                          _buildTableHeaderCell('Application'),
+                          _buildTableHeaderCell('Program Director Endorsement'),
+                          _buildTableHeaderCell('OUMGC Verification Gate'),
+                          _buildTableHeaderCell('PGC Readiness'),
+                          _buildTableHeaderCell('Actions'),
                         ],
                       ),
-                    ),
-                    DataCell(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(c.facultyShort, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                          Text(c.programme, style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted), maxLines: 1),
-                        ],
-                      ),
-                    ),
-                    DataCell(OrbitBadge(label: c.applicationType, variant: OrbitBadgeVariant.primary)),
-                    DataCell(
-                      Tooltip(
-                        message: c.isPdConflicted
-                            ? 'Alternate Endorsement Required (${c.pdConflictReason ?? "Conflict Detected"})'
-                            : (isPdDone
-                                ? 'Program Director Endorsed'
-                                : (isGrandfathered ? 'Grandfathered: Legitimate historical entry in legacy PGC workflow' : 'Awaiting Program Director Endorsement')),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      ...list.take(15).map((c) {
+                        final isPdDone = c.isPdEndorsed;
+                        final isOumgcDone = c.isOumgcVerified;
+                        final isReadyForStaging = c.isReadyForPgcStaging;
+                        final isGrandfathered = c.isGrandfatheredLegacyCase;
+
+                        return TableRow(
+                          decoration: const BoxDecoration(
+                            border: Border(bottom: BorderSide(color: OrbitColors.border, width: 0.5)),
+                          ),
                           children: [
-                            Icon(
-                              c.isPdConflicted
-                                  ? Icons.warning_amber_rounded
-                                  : (isPdDone
-                                      ? Icons.check_circle
-                                      : (isGrandfathered ? Icons.history_edu_outlined : Icons.hourglass_top)),
-                              color: c.isPdConflicted
-                                  ? OrbitColors.danger
-                                  : (isPdDone
-                                      ? OrbitColors.success
-                                      : (isGrandfathered ? OrbitColors.info : OrbitColors.warning)),
-                              size: 16,
+                            // Ref / Candidate
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(c.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                  Text('${c.orbitCaseRef} • ${c.candidateId}', style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted)),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              c.isPdConflicted
-                                  ? 'Program Director COI'
-                                  : (isPdDone
-                                      ? 'Endorsed'
-                                      : (isGrandfathered ? 'Grandfathered (Legacy PGC)' : 'Awaiting Program Director')),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: c.isPdConflicted
-                                    ? OrbitColors.danger
+                            // Faculty / Programme
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(c.facultyShort, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                  Text(c.programme, style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted), maxLines: 1),
+                                ],
+                              ),
+                            ),
+                            // Application
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: OrbitBadge(label: c.applicationType, variant: OrbitBadgeVariant.primary),
+                            ),
+                            // Program Director Endorsement
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: Tooltip(
+                                message: c.isPdConflicted
+                                    ? 'Alternate Endorsement Required (${c.pdConflictReason ?? "Conflict Detected"})'
                                     : (isPdDone
+                                        ? 'Program Director Endorsed'
+                                        : (isGrandfathered ? 'Grandfathered: Legitimate historical entry in legacy PGC workflow' : 'Awaiting Program Director Endorsement')),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      c.isPdConflicted
+                                          ? Icons.warning_amber_rounded
+                                          : (isPdDone
+                                              ? Icons.check_circle
+                                              : (isGrandfathered ? Icons.history_edu_outlined : Icons.hourglass_top)),
+                                      color: c.isPdConflicted
+                                          ? OrbitColors.danger
+                                          : (isPdDone
+                                              ? OrbitColors.success
+                                              : (isGrandfathered ? OrbitColors.info : OrbitColors.warning)),
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        c.isPdConflicted
+                                            ? 'Program Director COI'
+                                            : (isPdDone
+                                                ? 'Endorsed'
+                                                : (isGrandfathered ? 'Grandfathered (Legacy PGC)' : 'Awaiting Program Director')),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.isPdConflicted
+                                              ? OrbitColors.danger
+                                              : (isPdDone
+                                                  ? OrbitColors.success
+                                                  : (isGrandfathered ? OrbitColors.info : OrbitColors.warning)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            // OUMGC Verification Gate
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isOumgcDone
+                                        ? Icons.verified
+                                        : (isGrandfathered
+                                            ? Icons.verified_outlined
+                                            : (!isPdDone ? Icons.lock_clock : Icons.pending_actions)),
+                                    color: isOumgcDone
                                         ? OrbitColors.success
-                                        : (isGrandfathered ? OrbitColors.info : OrbitColors.warning)),
+                                        : (isGrandfathered
+                                            ? OrbitColors.info
+                                            : (!isPdDone ? OrbitColors.textMuted : OrbitColors.info)),
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      isOumgcDone
+                                          ? 'Verified'
+                                          : (isGrandfathered
+                                              ? 'Legacy M02 Verified'
+                                              : (!isPdDone ? 'Pending Program Director Endorsement' : 'Awaiting OUMGC Verification')),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: isOumgcDone
+                                            ? OrbitColors.success
+                                            : (isGrandfathered
+                                                ? OrbitColors.info
+                                                : (!isPdDone ? OrbitColors.textMuted : OrbitColors.info)),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // PGC Readiness
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              child: OrbitBadge(
+                                label: isGrandfathered
+                                    ? 'Legacy PGC'
+                                    : (isReadyForStaging ? 'Ready for Staging ✅' : 'Upstream Gates Pending ⏳'),
+                                variant: isGrandfathered
+                                    ? OrbitBadgeVariant.info
+                                    : (isReadyForStaging ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning),
+                              ),
+                            ),
+                            // Actions
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (c.isPdConflicted)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: OrbitColors.danger,
+                                        side: const BorderSide(color: OrbitColors.danger),
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => PdEndorsementModal.show(
+                                        context,
+                                        governanceCase: c,
+                                        viewModel: widget.viewModel,
+                                      ),
+                                      icon: const Icon(Icons.alt_route, size: 14),
+                                      label: const Text('View Routing', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    )
+                                  else if (!isPdDone && !isGrandfathered)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: OrbitColors.warning,
+                                        side: const BorderSide(color: OrbitColors.warning),
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => PdEndorsementModal.show(
+                                        context,
+                                        governanceCase: c,
+                                        viewModel: widget.viewModel,
+                                      ),
+                                      icon: const Icon(Icons.rate_review_outlined, size: 14),
+                                      label: const Text('View Status', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    )
+                                  else if (!isOumgcDone && !isGrandfathered)
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: OrbitColors.info,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => OumgcVerificationModal.show(
+                                        context,
+                                        governanceCase: c,
+                                        viewModel: widget.viewModel,
+                                      ),
+                                      icon: const Icon(Icons.rule_folder_outlined, size: 14),
+                                      label: const Text('Verify Application', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    )
+                                  else
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: OrbitColors.success,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => PdEndorsementModal.show(
+                                        context,
+                                        governanceCase: c,
+                                        viewModel: widget.viewModel,
+                                      ),
+                                      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                                      label: const Text('Open Case', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    ),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    icon: const Icon(Icons.visibility_outlined, size: 16, color: OrbitColors.textMuted),
+                                    tooltip: 'Preview Committee Paper',
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    onPressed: () => PdEndorsementModal.show(
+                                      context,
+                                      governanceCase: c,
+                                      viewModel: widget.viewModel,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                    ),
-                    DataCell(
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isOumgcDone
-                                ? Icons.verified
-                                : (isGrandfathered
-                                    ? Icons.verified_outlined
-                                    : (!isPdDone ? Icons.lock_clock : Icons.pending_actions)),
-                            color: isOumgcDone
-                                ? OrbitColors.success
-                                : (isGrandfathered
-                                    ? OrbitColors.info
-                                    : (!isPdDone ? OrbitColors.textMuted : OrbitColors.info)),
-                            size: 16,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isOumgcDone
-                                ? 'Verified'
-                                : (isGrandfathered
-                                    ? 'Legacy M02 Verified'
-                                    : (!isPdDone ? 'Pending Program Director Endorsement' : 'Awaiting OUMGC Verification')),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: isOumgcDone
-                                  ? OrbitColors.success
-                                  : (isGrandfathered
-                                      ? OrbitColors.info
-                                      : (!isPdDone ? OrbitColors.textMuted : OrbitColors.info)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    DataCell(
-                      OrbitBadge(
-                        label: isGrandfathered
-                            ? 'Legacy PGC'
-                            : (isReadyForStaging ? 'Ready for Staging ✅' : 'Upstream Gates Pending ⏳'),
-                        variant: isGrandfathered
-                            ? OrbitBadgeVariant.info
-                            : (isReadyForStaging ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning),
-                      ),
-                    ),
-                    DataCell(
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (c.isPdConflicted)
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: OrbitColors.danger,
-                                side: const BorderSide(color: OrbitColors.danger),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                minimumSize: const Size(0, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => PdEndorsementModal.show(
-                                context,
-                                governanceCase: c,
-                                viewModel: widget.viewModel,
-                              ),
-                              icon: const Icon(Icons.alt_route, size: 14),
-                              label: const Text('View Routing', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                            )
-                          else if (!isPdDone && !isGrandfathered)
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: OrbitColors.warning,
-                                side: const BorderSide(color: OrbitColors.warning),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                minimumSize: const Size(0, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => PdEndorsementModal.show(
-                                context,
-                                governanceCase: c,
-                                viewModel: widget.viewModel,
-                              ),
-                              icon: const Icon(Icons.rate_review_outlined, size: 14),
-                              label: const Text('View Status', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                            )
-                          else if (!isOumgcDone && !isGrandfathered)
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: OrbitColors.info,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                minimumSize: const Size(0, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => OumgcVerificationModal.show(
-                                context,
-                                governanceCase: c,
-                                viewModel: widget.viewModel,
-                              ),
-                              icon: const Icon(Icons.rule_folder_outlined, size: 14),
-                              label: const Text('Verify Application', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                            )
-                          else
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: OrbitColors.success,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                minimumSize: const Size(0, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => PdEndorsementModal.show(
-                                context,
-                                governanceCase: c,
-                                viewModel: widget.viewModel,
-                              ),
-                              icon: const Icon(Icons.open_in_new_rounded, size: 14),
-                              label: const Text('Open Case', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                            ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            icon: const Icon(Icons.visibility_outlined, size: 16, color: OrbitColors.textMuted),
-                            tooltip: 'Preview Committee Paper',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                            onPressed: () => PdEndorsementModal.show(
-                              context,
-                              governanceCase: c,
-                              viewModel: widget.viewModel,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }).toList(),
-            ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTableHeaderCell(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      child: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: OrbitColors.textPrimary),
       ),
     );
   }

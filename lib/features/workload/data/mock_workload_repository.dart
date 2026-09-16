@@ -12,20 +12,24 @@ class MockWorkloadRepository {
   }
 
   /// Add or update execution tasks generated from Governance / MJPAU Handoffs.
+  /// Idempotently preserves completion status, evidence, and custom properties if already present.
   static void addExecutionTasks(List<TeamTask> newTasks) {
     final current = List<TeamTask>.of(_persistedTasks ?? const MockWorkloadRepository()._getDefaultInitialTasks());
-    // Avoid duplicate execution tasks by id, governanceCaseId, or operationalHandoffId
     for (final task in newTasks) {
-      final existingIndex = current.indexWhere((t) =>
-          t.id == task.id ||
-          (t.governanceCaseId != null &&
-              task.governanceCaseId != null &&
-              t.governanceCaseId == task.governanceCaseId) ||
-          (t.operationalHandoffId != null &&
-              task.operationalHandoffId != null &&
-              t.operationalHandoffId == task.operationalHandoffId));
+      final existingIndex = current.indexWhere((t) => t.id == task.id);
       if (existingIndex != -1) {
-        current[existingIndex] = task;
+        final existing = current[existingIndex];
+        final isAlreadyCompleted = existing.isCompleted;
+        current[existingIndex] = task.copyWith(
+          status: (isAlreadyCompleted && !task.isCompleted) ? existing.status : task.status,
+          completedAt: existing.completedAt ?? task.completedAt,
+          evidenceReference: existing.evidenceReference ?? task.evidenceReference,
+          evidenceUrl: existing.evidenceUrl ?? task.evidenceUrl,
+          evidenceCapturedAt: existing.evidenceCapturedAt ?? task.evidenceCapturedAt,
+          evidenceCapturedBy: existing.evidenceCapturedBy ?? task.evidenceCapturedBy,
+          actualEffortHours: existing.actualEffortHours > 0 ? existing.actualEffortHours : task.actualEffortHours,
+          reassignReason: existing.reassignReason ?? task.reassignReason,
+        );
       } else {
         current.insert(0, task);
       }
@@ -36,6 +40,35 @@ class MockWorkloadRepository {
   /// Add or update a single execution task.
   static void addExecutionTask(TeamTask task) {
     addExecutionTasks([task]);
+  }
+
+  /// Update task status and completion evidence safely with audit preservation.
+  static bool updateTaskStatusAndEvidence({
+    required String taskId,
+    required TaskStatus newStatus,
+    String? actor,
+    String? evidenceReference,
+    String? evidenceUrl,
+    double? actualHours,
+  }) {
+    _persistedTasks ??= List<TeamTask>.of(const MockWorkloadRepository()._getDefaultInitialTasks());
+    final index = _persistedTasks!.indexWhere((t) => t.id == taskId);
+    if (index == -1) return false;
+
+    final existing = _persistedTasks![index];
+    final isNowCompleted = newStatus == TaskStatus.completed;
+    final nowIso = DateTime.now().toIso8601String();
+
+    _persistedTasks![index] = existing.copyWith(
+      status: newStatus,
+      completedAt: isNowCompleted ? (existing.completedAt ?? nowIso) : null,
+      evidenceReference: evidenceReference ?? existing.evidenceReference,
+      evidenceUrl: evidenceUrl ?? existing.evidenceUrl,
+      evidenceCapturedAt: (evidenceReference != null || evidenceUrl != null) ? nowIso : existing.evidenceCapturedAt,
+      evidenceCapturedBy: (evidenceReference != null || evidenceUrl != null) ? (actor ?? 'OUMGC Staff') : existing.evidenceCapturedBy,
+      actualEffortHours: actualHours ?? existing.actualEffortHours,
+    );
+    return true;
   }
 
   /// Remove execution task if decision was deferred/rejected upon re-opening.
@@ -49,6 +82,22 @@ class MockWorkloadRepository {
   static List<TeamTask> getExecutionTasks() {
     final all = _persistedTasks ?? const MockWorkloadRepository()._getDefaultInitialTasks();
     return all.where((t) => t.isExecutionTask || t.operationalHandoffId != null).toList();
+  }
+
+  /// Retrieve all tasks associated with a specific governance case ID.
+  static List<TeamTask> getTasksForCase(String caseId) {
+    final all = _persistedTasks ?? const MockWorkloadRepository()._getDefaultInitialTasks();
+    return all.where((t) => t.governanceCaseId == caseId).toList();
+  }
+
+  /// Retrieve single task by ID.
+  static TeamTask? findTaskById(String taskId) {
+    final all = _persistedTasks ?? const MockWorkloadRepository()._getDefaultInitialTasks();
+    try {
+      return all.firstWhere((t) => t.id == taskId);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Persist current tasks list.
@@ -116,6 +165,50 @@ class MockWorkloadRepository {
         estimatedHours: 16.0,
         actualHours: 14.0,
         capacityPercentage: 48,
+      ),
+      StaffWorkload(
+        id: 'officer-a',
+        name: 'Prototype Officer A',
+        role: 'Research Governance Lead',
+        openTasks: 14,
+        dueSoon: 3,
+        overdue: 1,
+        estimatedHours: 28.0,
+        actualHours: 24.0,
+        capacityPercentage: 75,
+      ),
+      StaffWorkload(
+        id: 'officer-b',
+        name: 'Prototype Officer B',
+        role: 'Session Logistics Specialist',
+        openTasks: 16,
+        dueSoon: 4,
+        overdue: 0,
+        estimatedHours: 25.0,
+        actualHours: 21.0,
+        capacityPercentage: 70,
+      ),
+      StaffWorkload(
+        id: 'officer-c',
+        name: 'Prototype Officer C',
+        role: 'PGR Operational Case Lead',
+        openTasks: 22,
+        dueSoon: 6,
+        overdue: 2,
+        estimatedHours: 36.0,
+        actualHours: 32.0,
+        capacityPercentage: 90,
+      ),
+      StaffWorkload(
+        id: 'officer-d',
+        name: 'Prototype Officer D',
+        role: 'Examiner Coordination Officer',
+        openTasks: 10,
+        dueSoon: 2,
+        overdue: 0,
+        estimatedHours: 18.0,
+        actualHours: 15.0,
+        capacityPercentage: 55,
       ),
     ];
   }

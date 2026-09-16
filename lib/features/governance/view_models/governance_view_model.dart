@@ -37,8 +37,12 @@ class GovernanceViewModel extends ChangeNotifier {
   String _applicationTypeFilter = 'All';
   String? _selectedCaseId;
   String? _selectedFaculty;
+  String? _selectedMjpauFaculty;
   bool _isDraftSaved = true;
   String _lastSavedStatus = 'All changes saved';
+
+  final Map<String, bool> _facultyMjpauSubmissions = {};
+  final Map<String, String> _facultyMjpauPaperVersions = {};
 
   List<CommitteeCycle> _cycles = [];
   List<GovernanceCase> _cases = [];
@@ -56,11 +60,17 @@ class GovernanceViewModel extends ChangeNotifier {
   String get applicationTypeFilter => _applicationTypeFilter;
   String? get selectedCaseId => _selectedCaseId;
   String? get selectedFaculty => _selectedFaculty;
+  String? get selectedMjpauFaculty => _selectedMjpauFaculty;
   bool get isDraftSaved => _isDraftSaved;
   String get lastSavedStatus => _lastSavedStatus;
 
   void selectFaculty(String? faculty) {
     _selectedFaculty = faculty;
+    notifyListeners();
+  }
+
+  void selectMjpauFaculty(String? faculty) {
+    _selectedMjpauFaculty = faculty;
     notifyListeners();
   }
 
@@ -93,6 +103,19 @@ class GovernanceViewModel extends ChangeNotifier {
   int get countMjpauApproved => _cases.where((c) => c.stage == GovernanceStage.mjpauApprovedAwaitingExecution).length;
   int get totalCasesCount => _cases.length;
 
+  CommitteeCycle? get activeMjpauCycle {
+    if (activeCycle?.committee == CommitteeType.mjpau) {
+      return activeCycle;
+    }
+    final mjpauCycles = _cycles.where((c) => c.committee == CommitteeType.mjpau);
+    if (mjpauCycles.isNotEmpty) {
+      return mjpauCycles.first;
+    }
+    return null;
+  }
+
+  String get activeMjpauCycleCode => activeMjpauCycle?.cycleCode ?? 'MJPAU Cycle 09/2026';
+
   // Live PGC Deliberation Progress & Gate Getters (ORB-UI-M03 Revision 04B-R2)
   int get pgcTotalScheduledCases => currentPgcCycleCases.length;
   int get pgcDisposedCasesCount => currentPgcCycleCases.where((c) => c.pgcOutcome != PgcDeliberationOutcome.pending).length;
@@ -102,10 +125,13 @@ class GovernanceViewModel extends ChangeNotifier {
       _masterPapers.containsKey('pgc_PGC Cycle 09/2026') &&
       _masterPapers['pgc_PGC Cycle 09/2026']!.isLocked;
   bool get isPgcClosurePermitted => pgcPendingCasesCount == 0 && pgcTotalScheduledCases > 0;
-  bool get hasGeneratedMjpauDraft => _masterPapers.containsKey('mjpau_MJPAU Cycle 04/2026') || isPgcDeliberationClosed;
+  bool get hasGeneratedMjpauDraft =>
+      _masterPapers.containsKey('mjpau_$activeMjpauCycleCode') ||
+      _masterPapers.keys.any((k) => k.startsWith('mjpau_')) ||
+      isPgcDeliberationClosed;
 
   bool isMjpauDecided({String? cycleCode}) {
-    final code = cycleCode ?? 'MJPAU Cycle 04/2026';
+    final code = cycleCode ?? activeMjpauCycleCode;
     final paperKey = 'mjpau_$code';
     if (_masterPapers.containsKey(paperKey)) {
       return _masterPapers[paperKey]!.status == 'Keputusan MJPAU Direkodkan';
@@ -114,12 +140,31 @@ class GovernanceViewModel extends ChangeNotifier {
   }
 
   bool isMjpauSubmitted({String? cycleCode}) {
-    final code = cycleCode ?? 'MJPAU Cycle 04/2026';
+    final code = cycleCode ?? activeMjpauCycleCode;
     final paperKey = 'mjpau_$code';
     if (_masterPapers.containsKey(paperKey)) {
       final status = _masterPapers[paperKey]!.status;
-      return status == 'Submitted to Secretariat' || status == 'Keputusan MJPAU Direkodkan';
+      if (status == 'Submitted to Secretariat' || status == 'Keputusan MJPAU Direkodkan') {
+        return true;
+      }
     }
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(code);
+    final hasFacultySubmission = _facultyMjpauSubmissions.entries.any((entry) =>
+      (entry.key.contains(code) || entry.key.contains(meetingNum)) && entry.value == true
+    );
+    if (hasFacultySubmission) return true;
+
+    final hasSubmittedCases = _cases.any((c) {
+      final isAssigned = c.assignedCycleCode == code || 
+          (c.assignedCycleCode?.contains('MJPAU') == true && GovernanceMeetingHelper.formatMeetingNumber(c.assignedCycleCode!) == meetingNum);
+      return isAssigned && (
+        c.mjpauSubmissionStatus == 'Submitted to Secretariat' ||
+        c.stage == GovernanceStage.mjpauDecisionPending ||
+        c.stage == GovernanceStage.mjpauApprovedAwaitingExecution
+      );
+    });
+    if (hasSubmittedCases) return true;
+
     return false;
   }
 
@@ -180,47 +225,34 @@ class GovernanceViewModel extends ChangeNotifier {
   }
 
   List<GovernanceCase> get readyForMjpauCases => _filterList(
-    _cases.where((c) => c.stage == GovernanceStage.readyForMjpau).toList(),
+    _cases.where((c) => c.isEligibleForMjpauGateway).toList(),
   );
 
-  static const Set<String> _authoritativeMjpau04SnapshotCaseIds = {
-    'GOV-PGC-001',
-    'GOV-PGC-002',
-    'GOV-PGC-003',
-    'GOV-PGC-004',
-    'GOV-PGC-005',
-    'GOV-PGC-006',
-    'GOV-PGC-007',
-  };
-
   List<GovernanceCase> get currentMjpauCycleCases {
-    final activeCode = activeCycle?.committee == CommitteeType.mjpau
-        ? activeCycle!.cycleCode
-        : 'MJPAU Cycle 04/2026';
-
-    if (activeCode == 'MJPAU Cycle 04/2026') {
-      final list = _filterList(
-        _cases.where((c) {
-          if (c.assignedCycleCode == 'MJPAU Cycle 04/2026') {
-            return true;
-          }
-          if (c.id.startsWith('GOV-PGC-') || c.assignedCycleCode == 'PGC Cycle 09/2026') {
-            if (isPgcDeliberationClosed) {
-              return c.isReadyForMjpau;
-            }
-            return _authoritativeMjpau04SnapshotCaseIds.contains(c.id);
-          }
-          return false;
-        }).toList(),
-      );
-      list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
-      return list;
-    }
+    final activeCode = activeMjpauCycleCode;
+    final activeMeetingNum = GovernanceMeetingHelper.formatMeetingNumber(activeCode);
 
     final list = _filterList(
-      _cases.where((c) =>
-          c.assignedCycleCode == activeCode ||
-          (c.proposedCycleCode == activeCode && c.stage == GovernanceStage.mjpauScheduled)).toList(),
+      _cases.where((c) {
+        final isMjpauAssigned = c.assignedCycleCode?.toUpperCase().contains('MJPAU') ?? false;
+        if (c.assignedCycleCode == activeCode ||
+            (isMjpauAssigned &&
+                GovernanceMeetingHelper.formatMeetingNumber(c.assignedCycleCode!) == activeMeetingNum)) {
+          return true;
+        }
+        if (c.proposedCycleCode == activeCode &&
+            (c.stage == GovernanceStage.mjpauScheduled ||
+                c.stage == GovernanceStage.mjpauDecisionPending ||
+                c.stage == GovernanceStage.mjpauApprovedAwaitingExecution)) {
+          return true;
+        }
+        if (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) {
+          if (isPgcDeliberationClosed && c.isReadyForMjpau) {
+            return true;
+          }
+        }
+        return false;
+      }).toList(),
     );
     list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
     return list;
@@ -240,7 +272,41 @@ class GovernanceViewModel extends ChangeNotifier {
 
   void _loadInitialData() {
     _cycles = List<CommitteeCycle>.from(_repository.getCycles());
-    _cases = List<GovernanceCase>.from(_repository.getCases());
+    _cases = List<GovernanceCase>.from(_repository.getCases()).map((c) {
+      if (c.operationalHandoff != null) {
+        final handoff = c.operationalHandoff!;
+        final isPgr12 = c.applicationType.toUpperCase().contains('PGR12') ||
+            c.applicationType.toUpperCase().contains('PROPOSAL') ||
+            c.applicationType.toUpperCase().contains('VIVA') ||
+            c.applicationType.toUpperCase().contains('ASSESSOR') ||
+            c.applicationType.toUpperCase().contains('EXAMINER');
+
+        if (isPgr12 &&
+            (handoff.panelTracking == null || handoff.panelTracking!.members.isEmpty) &&
+            c.paper.examinerNominees.isNotEmpty) {
+          final members = c.paper.examinerNominees
+              .where((nom) => !nom.isNotApplicable)
+              .map((nom) {
+            return MemberExecutionRecord(
+              nomineeId: nom.id ?? nom.name,
+              displayName: nom.name,
+              role: nom.role,
+              isExternal: nom.isExternal,
+              appointmentStatus: NomineeAppointmentStatus.notReady,
+              coiStatus: NomineeCoiStatus.pendingDeclaration,
+            );
+          }).toList();
+
+          final tracking = PanelExecutionTracking(members: members);
+          final updatedHandoff = handoff.copyWith(panelTracking: tracking);
+          return c.copyWith(
+            operationalHandoff: updatedHandoff,
+            panelTracking: tracking,
+          );
+        }
+      }
+      return c;
+    }).toList();
     _meetingRecords = List<MeetingRecord>.from(_repository.getMeetingRecords());
     _timelineEvents = List<GovernanceTimelineEvent>.from(_repository.getTimelineEvents());
     _decisionCatalogue = List<DecisionCatalogueOption>.from(_repository.getDecisionCatalogue());
@@ -322,6 +388,7 @@ class GovernanceViewModel extends ChangeNotifier {
         case GovernanceStage.readyForMjpau:
         case GovernanceStage.mjpauScheduled:
         case GovernanceStage.mjpauDecisionPending:
+        case GovernanceStage.mjpauDeferredRemediation:
           _selectedTabIndex = 2; // MJPAU Cycle
           break;
         case GovernanceStage.mjpauApprovedAwaitingExecution:
@@ -354,6 +421,19 @@ class GovernanceViewModel extends ChangeNotifier {
 
   // Action: Add cases from Ready for PGC into Current PGC Cycle
   void addCasesToPgcCycle(List<String> caseIds, String cycleCode) {
+    for (final id in caseIds) {
+      final c = _cases.firstWhere(
+        (caseItem) => caseItem.id == id,
+        orElse: () => throw StateError('Case $id not found in governance repository'),
+      );
+      final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.pgcScheduled);
+      if (!guard.isAllowed) {
+        throw StateError(
+          'PGC Staging Hard Gate Violation: Cannot stage case ${c.id} (${c.candidateName}) into $cycleCode: ${guard.reason}',
+        );
+      }
+    }
+
     final updatedList = <GovernanceCase>[];
     int nextSeq = currentPgcCycleCases.length + 1;
 
@@ -385,6 +465,7 @@ class GovernanceViewModel extends ChangeNotifier {
 
     _cases = updatedList;
     _syncCycleCaseCount(cycleCode);
+    MockGovernanceRepository.persistCases(_cases);
     notifyListeners();
   }
 
@@ -410,24 +491,41 @@ class GovernanceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Action: Add cases from Ready for MJPAU into Current MJPAU Cycle
-  void addCasesToMjpauCycle(List<String> caseIds, String cycleCode) {
+  // Action: Add cases from Ready for MJPAU into Current MJPAU Cycle with Hard Gate Validation
+  bool addCasesToMjpauCycle(List<String> caseIds, String cycleCode) {
+    for (final id in caseIds) {
+      final c = _cases.firstWhere(
+        (caseItem) => caseItem.id == id,
+        orElse: () => throw StateError('Case $id not found in governance repository'),
+      );
+      final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.mjpauScheduled);
+      if (!guard.isAllowed) {
+        throw StateError(
+          'MJPAU Staging Hard Gate Violation: Case ${c.id} (${c.candidateName}) '
+          'cannot enter MJPAU: ${guard.reason}',
+        );
+      }
+    }
+
     final updatedList = <GovernanceCase>[];
     int nextSeq = currentMjpauCycleCases.length + 1;
+    bool anyAdded = false;
 
     for (final c in _cases) {
       if (caseIds.contains(c.id)) {
         final updatedCase = c.copyWith(
           stage: GovernanceStage.mjpauScheduled,
           assignedCycleCode: cycleCode,
+          proposedCycleCode: cycleCode,
           agendaSequence: nextSeq++,
-          readiness: 'Agenda Ready (${c.paper.version})',
+          readiness: 'Ready for MJPAU Paper Preparation',
           paper: c.paper.copyWith(
-            status: 'Ready for Finalisation',
-            paperTitle: 'Kertas Bil. ${nextSeq - 1}/04/2026: ${c.paper.paperTitle}',
+            status: 'Draft',
+            publicationState: 'Draft',
           ),
         );
         updatedList.add(updatedCase);
+        anyAdded = true;
         _addTimelineEvent(
           caseId: c.id,
           title: 'Added to MJPAU Cycle',
@@ -441,9 +539,17 @@ class GovernanceViewModel extends ChangeNotifier {
       }
     }
 
-    _cases = updatedList;
-    _syncCycleCaseCount(cycleCode);
+    if (anyAdded) {
+      _cases = updatedList;
+      _syncCycleCaseCount(cycleCode);
+      MockGovernanceRepository.persistCases(_cases);
+      _lastSavedStatus = 'Added cases to $cycleCode';
+      notifyListeners();
+      return true;
+    }
+
     notifyListeners();
+    return false;
   }
 
   // Action: Autosave Draft Edits (DEC-403)
@@ -610,10 +716,6 @@ class GovernanceViewModel extends ChangeNotifier {
         (amendments != null && amendments.isNotEmpty
             ? 'Pindaan: $amendments'
             : 'Keputusan $decisionMethod mesyuarat PGC.');
-    final bool isAmendment = outcome == PgcDeliberationOutcome.diperakukanDenganPindaan;
-    final String mjpauStatus = outcome == PgcDeliberationOutcome.diperakukan
-        ? 'Ready for Submission to MJPAU'
-        : (isAmendment ? 'Pending Amendment Verification' : 'Not Routed to MJPAU');
 
     recordDecision(
       caseId: caseId,
@@ -623,45 +725,19 @@ class GovernanceViewModel extends ChangeNotifier {
       decisionNotes: deliberationNotes,
       conditions: amendments,
       recordedBy: recordedBy,
-      routeToMjpau: outcome.isApproved,
+      routeToMjpau: outcome == PgcDeliberationOutcome.diperakukan,
     );
+
+    // Attach deliberation-specific attributes
     _cases = _cases.map((c) {
       if (c.id == caseId) {
         return c.copyWith(
-          stage: outcome.isApproved
-              ? GovernanceStage.readyForMjpau
-              : (outcome == PgcDeliberationOutcome.ditangguhkan
-                  ? GovernanceStage.pgcScheduled
-                  : GovernanceStage.readyForPgc),
-          pgcDecisionStatus: outcome.label,
           pgcDeliberationAmendments: amendments,
           pgcDecisionMethod: decisionMethod,
-          isAmendmentVerified: outcome == PgcDeliberationOutcome.diperakukan,
-          mjpauSubmissionStatus: mjpauStatus,
-          readiness: outcome == PgcDeliberationOutcome.diperakukan
-              ? 'PGC Endorsed (Ready for MJPAU)'
-              : (isAmendment
-                  ? 'PGC Endorsed (Pending Amendment)'
-                  : 'PGC Decision: ${outcome.label}'),
-          paper: c.paper.copyWith(
-            status: outcome.label,
-            isLocked: true,
-          ),
         );
       }
       return c;
     }).toList();
-
-    _cycles = _cycles.map((cycle) {
-      if (cycle.cycleCode == 'PGC Cycle 09/2026') {
-        return cycle.copyWith(
-          decisionCompletionStatus: '$pgcDisposedCasesCount / $pgcTotalScheduledCases Decisions Recorded',
-        );
-      }
-      return cycle;
-    }).toList();
-
-    _masterPapers.removeWhere((key, value) => !value.isLocked);
 
     MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
     notifyListeners();
@@ -683,10 +759,13 @@ class GovernanceViewModel extends ChangeNotifier {
           badgeVariant: OrbitBadgeVariant.success,
         );
         return c.copyWith(
+          stage: GovernanceStage.readyForMjpau,
           isAmendmentVerified: true,
           amendmentVerifiedBy: verifiedBy,
           amendmentVerifiedTimestamp: '28 Sep 2026, 05:40 PM',
           mjpauSubmissionStatus: 'Ready for Submission to MJPAU',
+          mjpauMeetingRef: c.mjpauMeetingRef ?? 'Bil. 09/2026',
+          proposedCycleCode: c.proposedCycleCode ?? 'MJPAU Cycle 09/2026',
           readiness: 'Amendment Verified (Ready for MJPAU)',
         );
       }
@@ -959,6 +1038,7 @@ class GovernanceViewModel extends ChangeNotifier {
           stage: GovernanceStage.pgcDecisionPending,
           readiness: 'Deliberation Reopened',
           reopenAuditHistory: updatedAudit,
+          clearPgcDecisionSnapshot: true,
           pgcVoteTally: const PgcVoteTally(isVotingActive: false),
           paper: c.paper.copyWith(
             status: 'Draft',
@@ -1427,8 +1507,9 @@ class GovernanceViewModel extends ChangeNotifier {
   /// Generate downstream MJPAU paper draft containing strictly eligible cases from closed PGC session
   Map<String, dynamic> generateMjpauPaper({
     String pgcCycleCode = 'PGC Cycle 09/2026',
-    String mjpauCycleCode = 'MJPAU Cycle 04/2026',
+    String? mjpauCycleCode,
   }) {
+    final effectiveMjpauCycle = mjpauCycleCode ?? activeMjpauCycleCode;
     final pgcPaper = getMasterPaper(CommitteeType.pgc, cycleCode: pgcCycleCode);
     if (!pgcPaper.isLocked) {
       return {
@@ -1439,10 +1520,10 @@ class GovernanceViewModel extends ChangeNotifier {
     }
 
     final readyCases = currentPgcCycleCases.where((c) => c.isReadyForMjpau).toList();
-    final mjpauKey = 'mjpau_$mjpauCycleCode';
+    final mjpauKey = 'mjpau_$effectiveMjpauCycle';
     _masterPapers[mjpauKey] = MasterCommitteePaper.compile(
       committee: CommitteeType.mjpau,
-      cycleCode: mjpauCycleCode,
+      cycleCode: effectiveMjpauCycle,
       sourceCases: readyCases,
       version: 'V01',
       facultyName: 'Faculty of Education (FoE)',
@@ -1452,7 +1533,7 @@ class GovernanceViewModel extends ChangeNotifier {
     );
 
     _cycles = _cycles.map((c) {
-      if (c.cycleCode == mjpauCycleCode) {
+      if (c.cycleCode == effectiveMjpauCycle) {
         return c.copyWith(
           caseCount: readyCases.length,
           status: CycleLifecycleStatus.agendaReady,
@@ -1464,7 +1545,7 @@ class GovernanceViewModel extends ChangeNotifier {
     }).toList();
 
     _addTimelineEvent(
-      caseId: 'MJPAU-GENERATE-$mjpauCycleCode',
+      caseId: 'MJPAU-GENERATE-$effectiveMjpauCycle',
       title: 'MJPAU Paper Draft V01 Generated',
       description: 'Compiled ${readyCases.length} eligible cases from $pgcCycleCode into downstream Kertas MJPAU.',
       actor: 'Encik Hafiz bin Yusof (PGC Secretariat)',
@@ -1477,7 +1558,7 @@ class GovernanceViewModel extends ChangeNotifier {
     return {
       'success': true,
       'caseCount': readyCases.length,
-      'mjpauCycleCode': mjpauCycleCode,
+      'mjpauCycleCode': effectiveMjpauCycle,
     };
   }
 
@@ -1545,7 +1626,7 @@ class GovernanceViewModel extends ChangeNotifier {
     }).toList();
 
     // Generate separate downstream MJPAU Draft V01 containing strictly eligible cases (Ready for MJPAU)
-    generateMjpauPaper(pgcCycleCode: cycleCode, mjpauCycleCode: 'MJPAU Cycle 04/2026');
+    generateMjpauPaper(pgcCycleCode: cycleCode, mjpauCycleCode: activeMjpauCycleCode);
 
     _addTimelineEvent(
       caseId: 'PGC-CLOSE-$cycleCode',
@@ -1593,7 +1674,8 @@ class GovernanceViewModel extends ChangeNotifier {
     );
 
     // Remove generated MJPAU draft so unclosed session does not leak downstream
-    _masterPapers.remove('mjpau_MJPAU Cycle 04/2026');
+    _masterPapers.remove('mjpau_$activeMjpauCycleCode');
+    _masterPapers.removeWhere((k, _) => k.startsWith('mjpau_'));
 
     _cycles = _cycles.map((c) {
       if (c.cycleCode == cycleCode) {
@@ -1637,18 +1719,8 @@ class GovernanceViewModel extends ChangeNotifier {
       decisionNotes: deliberationNotes,
       conditions: conditions,
       recordedBy: recordedBy,
-      routeToMjpau: true,
+      routeToMjpau: outcome.toLowerCase().contains('diperakukan') && !outcome.toLowerCase().contains('tidak'),
     );
-    _cases = _cases.map((c) {
-      if (c.id == caseId) {
-        return c.copyWith(
-          pgcDecisionStatus: outcome,
-          mjpauSubmissionStatus: 'Ready for Submission to MJPAU',
-        );
-      }
-      return c;
-    }).toList();
-    notifyListeners();
   }
 
   // Action: Record Committee Decision (PGC or MJPAU)
@@ -1679,17 +1751,27 @@ class GovernanceViewModel extends ChangeNotifier {
 
     final verifier = verifiedBy ?? (committee == CommitteeType.pgc ? 'Prof. Dr. Ahmad Zakaria (Dean)' : 'Prof. Dato’ Dr. Mansor Fadzil (Chair)');
     final outcomeLower = decisionOutcome.toLowerCase();
-    final isApproved = outcomeLower.contains('approved') ||
+    final isConditional = outcomeLower.contains('pindaan') ||
+        outcomeLower.contains('conditional') ||
+        outcomeLower.contains('amendment');
+    final isDeferredOrRejected = outcomeLower.contains('ditangguhkan') ||
+        outcomeLower.contains('tidak diperakukan') ||
+        outcomeLower.contains('rejected') ||
+        outcomeLower.contains('deferred') ||
+        outcomeLower.contains('tolak');
+    final isApproved = !isDeferredOrRejected && (outcomeLower.contains('approved') ||
         outcomeLower.contains('lulus') ||
         outcomeLower.contains('diperakukan') ||
-        outcomeLower.contains('peraku');
+        outcomeLower.contains('peraku') ||
+        outcomeLower.contains('endorsed'));
 
     _cases = _cases.map((c) {
       if (c.id == caseId) {
         GovernanceStage nextStage;
         OperationalHandoff? handoff;
         PgcDecisionSnapshot? pgcSnap = c.pgcDecisionSnapshot;
-        PgcDecisionSnapshot? mjpauSnap = c.mjpauDecisionSnapshot;
+        MjpauDecisionSnapshot? mjpauSnap = c.mjpauDecisionSnapshot;
+        final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(cycleCode);
 
         if (committee == CommitteeType.pgc) {
           pgcSnap = PgcDecisionSnapshot(
@@ -1703,25 +1785,34 @@ class GovernanceViewModel extends ChangeNotifier {
             snapshotTimestamp: DateTime.now().toIso8601String(),
           );
 
-          if (isApproved && routeToMjpau) {
+          if (isApproved && !isConditional && routeToMjpau) {
             nextStage = GovernanceStage.readyForMjpau;
+          } else if (isApproved && isConditional) {
+            nextStage = GovernanceStage.readyForPgc; // Pending amendment verification
           } else if (isApproved && !routeToMjpau) {
             nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
             handoff = _createHandoffPackage(c, cycleCode, null, decisionOutcome);
+          } else if (outcomeLower.contains('ditangguhkan')) {
+            nextStage = GovernanceStage.pgcScheduled; // Deferred for next PGC deliberation
           } else {
-            nextStage = GovernanceStage.readyForPgc; // Returned for revision
+            nextStage = GovernanceStage.readyForPgc; // Not endorsed / returned
           }
         } else {
           // MJPAU decision
-          mjpauSnap = PgcDecisionSnapshot(
-            cycleCode: cycleCode,
+          mjpauSnap = MjpauDecisionSnapshot(
+            caseId: c.id,
+            mjpauCycle: cycleCode,
             decision: decisionOutcome,
-            decisionNotes: decisionNotes,
-            conditions: conditions,
             decisionDate: '15 Oct 2026',
             recordedBy: recordedBy,
             verifiedBy: verifier,
+            remarks: decisionNotes,
+            conditions: conditions,
+            sourcePaperVersion: c.paper.version,
             snapshotTimestamp: DateTime.now().toIso8601String(),
+            sourcePgcCycle: c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode,
+            sourcePgcDecision: c.pgcDecisionStatus,
+            decisionNotes: decisionNotes,
           );
 
           if (isApproved) {
@@ -1772,19 +1863,94 @@ class GovernanceViewModel extends ChangeNotifier {
           );
         }
 
+        final String mjpauStatus = committee == CommitteeType.pgc
+            ? (isApproved && !isConditional
+                ? 'Ready for Submission to MJPAU'
+                : (isConditional ? 'Pending Amendment Verification' : 'Not Routed to MJPAU'))
+            : c.mjpauSubmissionStatus;
+        final bool shouldClearMjpauMeetingRef = committee == CommitteeType.pgc && isDeferredOrRejected;
+
         return c.copyWith(
           stage: nextStage,
-          pgcDecisionStatus: isApproved ? 'PGC Endorsed' : 'PGC $decisionOutcome',
-          mjpauSubmissionStatus: committee == CommitteeType.pgc ? 'Ready for Submission to MJPAU' : c.mjpauSubmissionStatus,
+          pgcDecisionStatus: committee == CommitteeType.pgc ? decisionOutcome : c.pgcDecisionStatus,
+          mjpauSubmissionStatus: mjpauStatus,
+          pgcMeetingRef: committee == CommitteeType.pgc ? (c.pgcMeetingRef ?? meetingNum) : c.pgcMeetingRef,
+          mjpauMeetingRef: committee == CommitteeType.pgc && isApproved && !isConditional
+              ? (c.mjpauMeetingRef ?? meetingNum)
+              : null,
+          clearMjpauMeetingRef: shouldClearMjpauMeetingRef,
+          proposedCycleCode: committee == CommitteeType.pgc && isApproved
+              ? 'MJPAU Cycle 09/2026'
+              : c.proposedCycleCode,
+          isAmendmentVerified: committee == CommitteeType.pgc ? (!isConditional && isApproved) : c.isAmendmentVerified,
           pgcDecisionSnapshot: pgcSnap,
           mjpauDecisionSnapshot: mjpauSnap,
           operationalHandoff: handoff,
-          readiness: isApproved ? 'PGC Endorsed (Ready for MJPAU)' : 'Decision Recorded ($decisionOutcome)',
+          panelTracking: handoff?.panelTracking,
+          readiness: committee == CommitteeType.pgc
+              ? (isApproved
+                  ? (isConditional ? 'PGC Endorsed (Pending Amendment)' : 'PGC Endorsed (Ready for MJPAU)')
+                  : 'PGC Decision: $decisionOutcome')
+              : (isApproved ? 'Approved by MJPAU' : 'Decision Recorded ($decisionOutcome)'),
+          paper: committee == CommitteeType.pgc
+              ? c.paper.copyWith(
+                  status: decisionOutcome,
+                  isLocked: true,
+                )
+              : c.paper,
         );
       }
       return c;
     }).toList();
 
+    _cycles = _cycles.map((cycle) {
+      if (cycle.cycleCode == cycleCode || (committee == CommitteeType.pgc && cycle.cycleCode == 'PGC Cycle 09/2026')) {
+        return cycle.copyWith(
+          decisionCompletionStatus: '$pgcDisposedCasesCount / $pgcTotalScheduledCases Decisions Recorded',
+        );
+      }
+      return cycle;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    _lastSavedStatus = '${committee.shortLabel} decision recorded for case $caseId • $decisionOutcome';
+    notifyListeners();
+  }
+
+  /// Update single case directly in repository and view model
+  void updateCase(GovernanceCase updatedCase) {
+    final idx = _cases.indexWhere((c) => c.id == updatedCase.id);
+    if (idx != -1) {
+      _cases[idx] = updatedCase;
+    } else {
+      _cases.add(updatedCase);
+    }
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Submit single case paper to Secretariat
+  void submitMjpauPaperToSecretariat(String caseId, {String submittedBy = 'Secretariat Officer'}) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        return c.copyWith(
+          stage: GovernanceStage.mjpauScheduled,
+          paper: c.paper.copyWith(
+            status: 'Submitted',
+            isLocked: true,
+            finalisedBy: submittedBy,
+            finalisedDate: DateTime.now().toIso8601String().substring(0, 10),
+          ),
+          mjpauSubmissionStatus: 'Submitted to Secretariat',
+          readiness: 'Submitted to Secretariat — Awaiting Decision',
+        );
+      }
+      return c;
+    }).toList();
+
+    MockGovernanceRepository.persistCases(_cases);
     notifyListeners();
   }
 
@@ -1852,22 +2018,132 @@ class GovernanceViewModel extends ChangeNotifier {
     return true;
   }
 
-  /// Record official MJPAU decision from official meeting minutes received by OUMGC (DEC-403)
-  void recordMjpauMinutesDecision({
+  /// Stage 1: Record formal MJPAU committee decision in session (creating canonical MjpauDecisionSnapshot)
+  void recordMjpauCaseDecision({
     required String caseId,
-    required String cycleCode,
-    required String meetingDate,
-    required String minutesReference,
-    required String dateReceived,
-    required String officialDecision,
-    String? remarksConditions,
-    String? sourceMinutesLink,
+    String? mjpauCycle,
+    String? meetingCode,
+    String? decision,
+    String? outcome,
+    String? decisionNotes,
+    String? notes,
+    String? conditions,
+    bool? isConditional,
     required String recordedBy,
     String? verifiedBy,
+    String? meetingDate,
   }) {
-    final isApproved = officialDecision.toLowerCase().contains('lulus') ||
-        officialDecision.toLowerCase().contains('approved') ||
-        officialDecision.toLowerCase().contains('peraku');
+    final effectiveCycle = mjpauCycle ?? meetingCode ?? 'MJPAU-2026-01';
+    final effectiveDecision = decision ?? outcome ?? 'Approved';
+    final effectiveNotes = decisionNotes ?? notes ?? 'Formal MJPAU outcome recorded as $effectiveDecision.';
+    final effectiveDate = meetingDate ?? '15 Oct 2026';
+    final cond = (isConditional == true) ? (conditions ?? 'Subject to conditions') : conditions;
+
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final snap = MjpauDecisionSnapshot(
+          caseId: c.id,
+          mjpauCycle: effectiveCycle,
+          decision: effectiveDecision,
+          decisionDate: effectiveDate,
+          recordedBy: recordedBy,
+          verifiedBy: verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
+          remarks: effectiveNotes,
+          conditions: cond,
+          sourcePaperVersion: c.paper.version,
+          snapshotTimestamp: DateTime.now().toIso8601String(),
+          sourcePgcCycle: c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode,
+          sourcePgcDecision: c.pgcDecisionStatus,
+          decisionNotes: effectiveNotes,
+          isConditional: isConditional ?? (effectiveDecision.toLowerCase().contains('syarat') || effectiveDecision.toLowerCase().contains('conditional')),
+          isLocked: true,
+        );
+
+        final decRecord = DecisionRecord(
+          id: 'DEC-MJPAU-${c.id}-${DateTime.now().millisecondsSinceEpoch}',
+          committee: CommitteeType.mjpau,
+          cycleCode: effectiveCycle,
+          caseId: c.id,
+          candidateName: c.candidateName,
+          candidateId: c.candidateId,
+          applicationType: c.applicationType,
+          decisionOutcome: effectiveDecision,
+          decisionNotes: effectiveNotes,
+          conditions: cond,
+          decisionDate: effectiveDate,
+          recordedBy: recordedBy,
+          verifiedBy: verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
+          effectiveStatus: snap.isApproved ? 'Approved by MJPAU — Awaiting Minutes' : 'Not Approved / Deferred by MJPAU',
+          nextStage: snap.isApproved ? GovernanceStage.mjpauDecisionPending : GovernanceStage.readyForMjpau,
+        );
+        _decisionRecords.insert(0, decRecord);
+
+        _addTimelineEvent(
+          caseId: c.id,
+          title: 'MJPAU Committee Decision Recorded: $effectiveDecision',
+          description: 'Official Decision: $effectiveDecision • Recorded by $recordedBy • Remarks: $effectiveNotes',
+          actor: '$recordedBy / Verified by ${verifiedBy ?? "Chair"}',
+          eventType: 'mjpau_decision_recorded',
+          badgeVariant: snap.badgeVariant,
+        );
+
+        return c.copyWith(
+          stage: snap.isApproved ? GovernanceStage.mjpauDecisionPending : GovernanceStage.readyForMjpau,
+          mjpauDecisionSnapshot: snap,
+          mjpauSubmissionStatus: 'Decision Recorded: $effectiveDecision',
+          readiness: 'Decision Recorded ($effectiveDecision) — Awaiting Minutes',
+        );
+      }
+      return c;
+    }).toList();
+
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'MJPAU decision ($effectiveDecision) recorded for case $caseId • Awaiting Minutes';
+    notifyListeners();
+  }
+
+  /// Stage 2: Confirm official MJPAU meeting minutes received by OUMGC (DEC-403)
+  void confirmMjpauMinutes({
+    required String caseId,
+    String cycleCode = 'MJPAU-2026-01',
+    String meetingDate = '15 Oct 2026',
+    required String minutesReference,
+    required String dateReceived,
+    String officialDecision = 'Diluluskan',
+    String? remarksConditions,
+    String? sourceMinutesLink,
+    required String confirmedBy,
+    String? verifiedBy,
+  }) {
+    final targetCase = _cases.firstWhere(
+      (c) => c.id == caseId,
+      orElse: () => throw StateError('Case $caseId not found in governance repository'),
+    );
+
+    final outcomeLower = officialDecision.toLowerCase();
+    final isRejected = outcomeLower.contains('tidak') ||
+        outcomeLower.contains('tolak') ||
+        outcomeLower.contains('reject');
+    final isDeferred = !isRejected && (outcomeLower.contains('tangguh') || outcomeLower.contains('defer'));
+    final isConditional = !isRejected && !isDeferred && (outcomeLower.contains('syarat') || outcomeLower.contains('conditional'));
+    final isApproved = !isRejected && !isDeferred && !isConditional &&
+        (outcomeLower.contains('lulus') || outcomeLower.contains('approved') || outcomeLower.contains('peraku'));
+
+    final GovernanceStage proposedNextStage = (isApproved || isConditional)
+        ? GovernanceStage.mjpauApprovedAwaitingExecution
+        : (isDeferred ? GovernanceStage.mjpauDeferredRemediation : GovernanceStage.readyForMjpau);
+
+    final guard = GovernanceGatekeeper.canTransition(
+      targetCase,
+      proposedNextStage,
+      context: {
+        'mjpauOutcome': officialDecision,
+        'hasMinutes': true,
+      },
+    );
+    if (!guard.isAllowed) {
+      throw StateError('Cannot confirm MJPAU minutes for case $caseId: ${guard.reason}');
+    }
 
     final minutesRecord = MjpauMinutesRecord(
       mjpauCycle: cycleCode,
@@ -1877,21 +2153,10 @@ class GovernanceViewModel extends ChangeNotifier {
       decisionOutcome: officialDecision,
       minutesExcerpt: remarksConditions ?? 'Minit Mesyuarat $cycleCode mencatatkan keputusan $officialDecision bagi calon ini.',
       remarksConditions: remarksConditions,
-      sourceMinutesLink: sourceMinutesLink ?? 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
-      recordedBy: recordedBy,
+      sourceMinutesLink: sourceMinutesLink ?? 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
+      recordedBy: confirmedBy,
       recordedTimestamp: DateTime.now().toIso8601String(),
       verifiedBy: verifiedBy,
-    );
-
-    final mjpauSnap = PgcDecisionSnapshot(
-      cycleCode: cycleCode,
-      decision: officialDecision,
-      decisionNotes: remarksConditions ?? 'Minit rasmi MJPAU mencatatkan keputusan $officialDecision (Ruj: $minutesReference).',
-      conditions: remarksConditions,
-      decisionDate: meetingDate,
-      recordedBy: recordedBy,
-      verifiedBy: verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
-      snapshotTimestamp: DateTime.now().toIso8601String(),
     );
 
     _cases = _cases.map((c) {
@@ -1899,19 +2164,48 @@ class GovernanceViewModel extends ChangeNotifier {
         GovernanceStage nextStage;
         OperationalHandoff? handoff;
 
-        if (isApproved) {
+        if (isApproved || isConditional) {
           nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
-          final isConditional = officialDecision.toLowerCase().contains('syarat') || officialDecision.toLowerCase().contains('conditional');
           handoff = isConditional
-              ? _createConditionalHandoffPackage(c, c.assignedCycleCode ?? 'PGC Cycle 09/2026', cycleCode, officialDecision, remarksConditions ?? '')
-              : _createHandoffPackage(c, c.assignedCycleCode ?? 'PGC Cycle 09/2026', cycleCode, officialDecision);
-        } else if (officialDecision.toLowerCase().contains('tangguh') || officialDecision.toLowerCase().contains('defer')) {
-          nextStage = GovernanceStage.readyForMjpau;
+              ? _createConditionalHandoffPackage(
+                  c,
+                  c.assignedCycleCode ?? 'PGC Cycle 09/2026',
+                  cycleCode,
+                  officialDecision,
+                  remarksConditions ?? '',
+                  minutesRef: minutesReference,
+                )
+              : _createHandoffPackage(
+                  c,
+                  c.assignedCycleCode ?? 'PGC Cycle 09/2026',
+                  cycleCode,
+                  officialDecision,
+                  minutesRef: minutesReference,
+                );
+        } else if (isDeferred) {
+          nextStage = GovernanceStage.mjpauDeferredRemediation;
           handoff = null;
         } else {
           nextStage = GovernanceStage.readyForMjpau;
           handoff = null;
         }
+
+        final mjpauSnap = c.mjpauDecisionSnapshot ??
+            MjpauDecisionSnapshot(
+              caseId: c.id,
+              mjpauCycle: cycleCode,
+              decision: officialDecision,
+              decisionDate: meetingDate,
+              recordedBy: confirmedBy,
+              verifiedBy: verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
+              remarks: remarksConditions,
+              conditions: remarksConditions,
+              sourcePaperVersion: c.paper.version,
+              snapshotTimestamp: DateTime.now().toIso8601String(),
+              sourcePgcCycle: c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode,
+              sourcePgcDecision: c.pgcDecisionStatus,
+              decisionNotes: remarksConditions,
+            );
 
         final decRecord = DecisionRecord(
           id: 'DEC-${DateTime.now().millisecondsSinceEpoch}',
@@ -1925,20 +2219,22 @@ class GovernanceViewModel extends ChangeNotifier {
           decisionNotes: 'Rujukan Minit: $minutesReference • Tarikh Minit Diterima: $dateReceived • ${remarksConditions ?? ""}',
           conditions: remarksConditions,
           decisionDate: meetingDate,
-          recordedBy: recordedBy,
+          recordedBy: confirmedBy,
           verifiedBy: verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
-          effectiveStatus: isApproved ? 'Approved by MJPAU — Routed to Operational Handoff' : 'Not Approved / Deferred by MJPAU',
+          effectiveStatus: (isApproved || isConditional)
+              ? 'Approved by MJPAU — Routed to Operational Handoff'
+              : 'Not Approved / Deferred by MJPAU',
           nextStage: nextStage,
         );
         _decisionRecords.insert(0, decRecord);
 
         _addTimelineEvent(
           caseId: caseId,
-          title: 'MJPAU Minutes Recorded: $officialDecision',
-          description: 'Official Decision: $officialDecision • Minit Ref: $minutesReference • Received: $dateReceived • Recorded by $recordedBy',
-          actor: '$recordedBy / Verified by ${verifiedBy ?? "Chair"}',
-          eventType: 'mjpau_minutes_decision',
-          badgeVariant: isApproved ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
+          title: 'MJPAU Minutes Confirmed: $officialDecision',
+          description: 'Official Decision: $officialDecision • Minit Ref: $minutesReference • Received: $dateReceived • Confirmed by $confirmedBy',
+          actor: '$confirmedBy / Verified by ${verifiedBy ?? "Chair"}',
+          eventType: 'mjpau_minutes_confirmed',
+          badgeVariant: (isApproved || isConditional) ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
         );
 
         _syncWorkloadTaskForHandoff(
@@ -1952,19 +2248,53 @@ class GovernanceViewModel extends ChangeNotifier {
 
         return c.copyWith(
           stage: nextStage,
+          assignedCycleCode: c.assignedCycleCode ?? cycleCode,
           mjpauDecisionSnapshot: mjpauSnap,
           mjpauMinutesRecord: minutesRecord,
-          mjpauSubmissionStatus: officialDecision,
+          mjpauSubmissionStatus: 'Minutes Confirmed: $officialDecision',
           operationalHandoff: handoff,
-          readiness: isApproved ? 'MJPAU Approved — Handoff Ready' : 'MJPAU Recorded ($officialDecision)',
+          clearOperationalHandoff: handoff == null,
+          panelTracking: handoff?.panelTracking,
+          readiness: (isApproved || isConditional)
+              ? 'MJPAU Approved — Handoff Ready'
+              : isDeferred
+                  ? 'Remediation Required'
+                  : 'MJPAU Minutes Confirmed ($officialDecision)',
         );
       }
       return c;
     }).toList();
 
     MockGovernanceRepository.persistCases(_cases);
-    _lastSavedStatus = 'MJPAU minutes decision ($officialDecision) recorded for case $caseId';
+    _lastSavedStatus = 'MJPAU minutes ($officialDecision) confirmed for case $caseId';
     notifyListeners();
+  }
+
+  /// Backward-compatible alias for single-case minutes capture
+  void recordMjpauMinutesDecision({
+    required String caseId,
+    required String cycleCode,
+    required String meetingDate,
+    required String minutesReference,
+    required String dateReceived,
+    required String officialDecision,
+    String? remarksConditions,
+    String? sourceMinutesLink,
+    required String recordedBy,
+    String? verifiedBy,
+  }) {
+    confirmMjpauMinutes(
+      caseId: caseId,
+      cycleCode: cycleCode,
+      meetingDate: meetingDate,
+      minutesReference: minutesReference,
+      dateReceived: dateReceived,
+      officialDecision: officialDecision,
+      remarksConditions: remarksConditions,
+      sourceMinutesLink: sourceMinutesLink,
+      confirmedBy: recordedBy,
+      verifiedBy: verifiedBy,
+    );
   }
 
   /// Record official MJPAU decisions on a per-candidate basis from official meeting minutes
@@ -1976,6 +2306,34 @@ class GovernanceViewModel extends ChangeNotifier {
       _lastSavedStatus = 'Record blocked: MJPAU paper must be submitted to Secretariat before recording outcome.';
       notifyListeners();
       return false;
+    }
+
+    // Validate all cases before mutating
+    for (final entry in caseDecisions.entries) {
+      final c = _cases.firstWhere(
+        (item) => item.id == entry.key,
+        orElse: () => throw StateError('Case ${entry.key} not found in governance repository'),
+      );
+      final outcome = entry.value.decisionOutcome;
+      final isApproved = outcome == 'Diluluskan' || outcome.toLowerCase().contains('approved (diluluskan tanpa pindaan)');
+      final isConditional = outcome == 'Diluluskan dengan Syarat' || outcome.toLowerCase().contains('bersyarat');
+      final isDeferred = outcome == 'Ditangguhkan' || outcome.toLowerCase().contains('deferred');
+
+      final GovernanceStage nextStage = (isApproved || isConditional)
+          ? GovernanceStage.mjpauApprovedAwaitingExecution
+          : (isDeferred ? GovernanceStage.mjpauDeferredRemediation : GovernanceStage.readyForMjpau);
+
+      final guard = GovernanceGatekeeper.canTransition(
+        c,
+        nextStage,
+        context: {
+          'mjpauOutcome': outcome,
+          'hasMinutes': true,
+        },
+      );
+      if (!guard.isAllowed) {
+        throw StateError('Cannot record MJPAU decision for case ${c.id}: ${guard.reason}');
+      }
     }
 
     int approvedCount = 0;
@@ -2019,14 +2377,14 @@ class GovernanceViewModel extends ChangeNotifier {
         if (isApproved) {
           nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
           readinessText = 'MJPAU Approved — Handoff Ready';
-          handoff = _createHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome);
+          handoff = _createHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome, minutesRef: header.minutesReference);
         } else if (isConditional) {
           nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
           readinessText = 'MJPAU Approved with Conditions: $remarks';
-          handoff = _createConditionalHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome, remarks);
+          handoff = _createConditionalHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome, remarks, minutesRef: header.minutesReference);
         } else if (isDeferred) {
-          nextStage = GovernanceStage.readyForMjpau;
-          readinessText = 'MJPAU Ditangguhkan (Deferred) — $remarks';
+          nextStage = GovernanceStage.mjpauDeferredRemediation;
+          readinessText = 'Remediation Required';
           handoff = null; // No execution handoff for deferred
         } else {
           nextStage = GovernanceStage.readyForMjpau;
@@ -2034,15 +2392,19 @@ class GovernanceViewModel extends ChangeNotifier {
           handoff = null; // No execution handoff for rejected
         }
 
-        final mjpauSnap = PgcDecisionSnapshot(
-          cycleCode: header.mjpauCycle,
+        final mjpauSnap = MjpauDecisionSnapshot(
+          caseId: c.id,
+          mjpauCycle: header.mjpauCycle,
           decision: outcome,
           decisionNotes: remarks.isNotEmpty ? remarks : 'Official MJPAU decision recorded as $outcome.',
           conditions: remarks.isNotEmpty ? remarks : null,
           decisionDate: header.meetingDate,
           recordedBy: header.recordedBy,
           verifiedBy: header.verifiedBy,
+          sourcePaperVersion: c.paper.version,
           snapshotTimestamp: DateTime.now().toIso8601String(),
+          sourcePgcCycle: c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode,
+          sourcePgcDecision: c.pgcDecisionStatus,
         );
 
         final decisionRecord = DecisionRecord(
@@ -2087,6 +2449,7 @@ class GovernanceViewModel extends ChangeNotifier {
           mjpauMinutesRecord: minutesRecord,
           mjpauSubmissionStatus: outcome,
           operationalHandoff: handoff,
+          panelTracking: handoff?.panelTracking,
           readiness: readinessText,
         );
       }
@@ -2130,7 +2493,7 @@ class GovernanceViewModel extends ChangeNotifier {
     required String outcome,
     required String remarks,
     String dateReceived = '18 Okt 2026',
-    String minutesLink = 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+    String minutesLink = 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
     required String recordedBy,
     String verifiedBy = 'Prof. Dato’ Dr. Mansor Fadzil (Chair)',
   }) {
@@ -2160,6 +2523,453 @@ class GovernanceViewModel extends ChangeNotifier {
     );
   }
 
+  /// Version control: Create an authorised new paper version (e.g. V01 -> V02)
+  /// while preserving the locked submitted version immutably in versionHistory.
+  bool createAuthorisedPaperRevision({
+    String cycleCode = 'MJPAU-2026-01',
+    String? authorisedBy,
+    String? revisedBy,
+    String? reason,
+    String? justification,
+    String? caseId,
+  }) {
+    final effectiveAuthorisedBy = authorisedBy ?? revisedBy ?? 'Governance Secretariat';
+    final effectiveReason = reason ?? justification ?? 'Authorised administrative amendment';
+    bool anyUpdated = false;
+
+    // 1. Update Case Paper if caseId provided
+    if (caseId != null) {
+      _cases = _cases.map((c) {
+        if (c.id == caseId) {
+          final currentVersion = c.paper.version;
+          final nextVerNum = (int.tryParse(currentVersion.replaceAll(RegExp(r'[^0-9]'), '')) ?? 1) + 1;
+          final nextVer = 'V${nextVerNum.toString().padLeft(2, '0')}';
+
+          final snapshot = PaperVersionSnapshot(
+            version: currentVersion,
+            generatedDate: c.paper.generatedDate,
+            finalisedDate: c.paper.finalisedDate ?? DateTime.now().toIso8601String(),
+            finalisedBy: c.paper.finalisedBy ?? effectiveAuthorisedBy,
+            summaryChanges: 'Locked submitted version before amendment: $effectiveReason',
+            contentSummary: 'Authorised revision created by $effectiveAuthorisedBy.',
+            supersededBy: nextVer,
+          );
+
+          final updatedHistory = [...c.paper.versionHistory, snapshot];
+          anyUpdated = true;
+
+          _addTimelineEvent(
+            caseId: c.id,
+            title: 'Authorised Paper Revision: $nextVer Created',
+            description: 'Version $currentVersion locked and archived. New version $nextVer generated. Reason: $effectiveReason (Authorised by: $effectiveAuthorisedBy)',
+            actor: effectiveAuthorisedBy,
+            eventType: 'paper_revision',
+            badgeVariant: OrbitBadgeVariant.warning,
+          );
+
+          return c.copyWith(
+            paper: c.paper.copyWith(
+              version: nextVer,
+              isLocked: false,
+              status: 'Draft Revision ($nextVer)',
+              versionHistory: updatedHistory,
+            ),
+          );
+        }
+        return c;
+      }).toList();
+    }
+
+    // 2. Update Master Paper for the cycle
+    final mjpauKey = 'mjpau_$cycleCode';
+    final existingPaper = _masterPapers[mjpauKey] ?? getMasterPaper(CommitteeType.mjpau, cycleCode: cycleCode);
+    if (existingPaper.isLocked) {
+      final curVer = existingPaper.version;
+      final nextVerNum = (int.tryParse(curVer.replaceAll(RegExp(r'[^0-9]'), '')) ?? 1) + 1;
+      final nextVer = 'V${nextVerNum.toString().padLeft(2, '0')}';
+
+      final snap = PaperVersionSnapshot(
+        version: curVer,
+        generatedDate: existingPaper.generatedDate,
+        finalisedDate: existingPaper.finalisedDate ?? DateTime.now().toIso8601String(),
+        finalisedBy: existingPaper.finalisedBy ?? effectiveAuthorisedBy,
+        summaryChanges: 'Archived submitted master paper version before revision: $effectiveReason',
+        contentSummary: 'Authorised revision $nextVer created by $effectiveAuthorisedBy.',
+        supersededBy: nextVer,
+      );
+
+      _masterPapers[mjpauKey] = existingPaper.copyWith(
+        version: nextVer,
+        isLocked: false,
+        status: 'Draft Revision ($nextVer)',
+        versionHistory: [...existingPaper.versionHistory, snap],
+      );
+      anyUpdated = true;
+    }
+
+    if (anyUpdated) {
+      MockGovernanceRepository.persistCases(_cases);
+      _lastSavedStatus = 'Authorised revision generated for $cycleCode';
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  /// Update status of a specific task within an operational handoff package
+  void updateHandoffTaskStatus({
+    required String caseId,
+    required String taskId,
+    required bool isCompleted,
+    String? notes,
+    required String actor,
+    String? evidenceReference,
+    String? evidenceUrl,
+  }) {
+    final nowIso = DateTime.now().toIso8601String();
+    _cases = _cases.map((c) {
+      if (c.id == caseId && c.operationalHandoff != null) {
+        final handoff = c.operationalHandoff!;
+        final updatedTasks = handoff.tasks.map((t) {
+          if (t.id == taskId) {
+            return t.copyWith(
+              isCompleted: isCompleted,
+              completedAt: isCompleted ? (t.completedAt ?? nowIso.substring(0, 10)) : null,
+              notes: notes ?? t.notes,
+              evidenceReference: evidenceReference ?? t.evidenceReference,
+              evidenceUrl: evidenceUrl ?? t.evidenceUrl,
+              evidenceCapturedAt: (evidenceReference != null || evidenceUrl != null) ? nowIso : t.evidenceCapturedAt,
+              evidenceCapturedBy: (evidenceReference != null || evidenceUrl != null) ? actor : t.evidenceCapturedBy,
+            );
+          }
+          return t;
+        }).toList();
+
+        final allDone = updatedTasks.isNotEmpty && updatedTasks.every((t) => t.isCompleted);
+        final anyDone = updatedTasks.any((t) => t.isCompleted);
+        String executionStatus = handoff.executionStatus;
+        if (allDone) {
+          executionStatus = 'Completed';
+        } else if (anyDone) {
+          executionStatus = 'In Progress';
+        }
+
+        final updatedHandoff = handoff.copyWith(
+          tasks: updatedTasks,
+          executionStatus: executionStatus,
+        );
+
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'Operational Task ${isCompleted ? "Completed" : "Reopened"}: $taskId',
+          description: 'Task updated by $actor. Overall progress: ${updatedHandoff.completedTasksCount}/${updatedHandoff.totalTasksCount}${evidenceReference != null ? " • Evidence: $evidenceReference" : ""}',
+          actor: actor,
+          eventType: 'handoff_task_update',
+          badgeVariant: isCompleted ? OrbitBadgeVariant.success : OrbitBadgeVariant.info,
+        );
+
+        // Bi-directional sync with Workload repository
+        final taskStatus = isCompleted ? TaskStatus.completed : TaskStatus.assigned;
+        MockWorkloadRepository.updateTaskStatusAndEvidence(
+          taskId: taskId,
+          newStatus: taskStatus,
+          actor: actor,
+          evidenceReference: evidenceReference,
+          evidenceUrl: evidenceUrl,
+        );
+
+        return c.copyWith(operationalHandoff: updatedHandoff);
+      }
+      return c;
+    }).toList();
+
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'Handoff task updated for case $caseId';
+    notifyListeners();
+  }
+
+  /// Update overall execution status of an operational handoff package
+  void updateHandoffExecutionStatus({
+    required String caseId,
+    required String executionStatus,
+    required String actor,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId && c.operationalHandoff != null) {
+        final handoff = c.operationalHandoff!.copyWith(executionStatus: executionStatus);
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'Handoff Execution Status: $executionStatus',
+          description: 'Handoff status changed to $executionStatus by $actor',
+          actor: actor,
+          eventType: 'handoff_status_update',
+          badgeVariant: OrbitBadgeVariant.info,
+        );
+        return c.copyWith(operationalHandoff: handoff);
+      }
+      return c;
+    }).toList();
+
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'Handoff execution status set to $executionStatus for case $caseId';
+    notifyListeners();
+  }
+
+  /// Canonical Stage Filtering for MJPAU Workspace
+  List<GovernanceCase> getMjpauCases(String cycleCode, {String? stageTab}) {
+    final inCycle = _cases.where((c) => c.assignedCycleCode == cycleCode || c.proposedCycleCode == cycleCode).toList();
+
+    if (stageTab == null || stageTab == 'All' || stageTab.isEmpty) {
+      return inCycle;
+    }
+
+    if (stageTab == 'Ready for MJPAU') {
+      return readyForMjpauCases;
+    }
+
+    final targetStage = MjpauWorkspaceStageHelper.fromTabName(stageTab);
+    return inCycle.where((c) => MjpauWorkspaceStageHelper.resolveStage(c) == targetStage).toList();
+  }
+
+  /// Calculate mathematically reconciled 7-stage summary for MJPAU Cycle Workspace
+  MjpauCycleSummary getMjpauSummary(String cycleCode) {
+    final ready = readyForMjpauCases.length;
+    final inCycle = _cases.where((c) => c.assignedCycleCode == cycleCode || c.proposedCycleCode == cycleCode).toList();
+    int prep = 0;
+    int submitted = 0;
+    int pending = 0;
+    int decRecorded = 0;
+    int awaitingMin = 0;
+    int minConfirmed = 0;
+    int handoff = 0;
+
+    for (final c in inCycle) {
+      final stage = MjpauWorkspaceStageHelper.resolveStage(c);
+      switch (stage) {
+        case MjpauWorkspaceStage.readyForMjpau:
+          break;
+        case MjpauWorkspaceStage.paperPreparation:
+          prep++;
+          break;
+        case MjpauWorkspaceStage.submitted:
+          submitted++;
+          break;
+        case MjpauWorkspaceStage.decisionPending:
+          pending++;
+          break;
+        case MjpauWorkspaceStage.decisionRecorded:
+          decRecorded++;
+          break;
+        case MjpauWorkspaceStage.awaitingMinutes:
+          awaitingMin++;
+          break;
+        case MjpauWorkspaceStage.minutesConfirmed:
+          minConfirmed++;
+          break;
+        case MjpauWorkspaceStage.operationalHandoff:
+          handoff++;
+          break;
+      }
+    }
+
+    final totalInCycle = prep + submitted + pending + decRecorded + awaitingMin + minConfirmed + handoff;
+
+    return MjpauCycleSummary(
+      cycleCode: cycleCode,
+      readyForMjpauCount: ready,
+      paperPreparationCount: prep,
+      submittedCount: submitted,
+      decisionPendingCount: pending,
+      decisionRecordedCount: decRecorded,
+      awaitingMinutesCount: awaitingMin,
+      minutesConfirmedCount: minConfirmed,
+      handoffCount: handoff,
+      totalCasesCount: totalInCycle,
+    );
+  }
+
+  List<HandoffTask> _generateHandoffTasks(GovernanceCase c, {String? condition}) {
+    final tasks = <HandoffTask>[];
+    final isConditional = condition != null && condition.isNotEmpty;
+    final primary = c.currentOwner.isNotEmpty ? c.currentOwner : 'Operational Lead';
+    final backup = c.backupOwner.isNotEmpty ? c.backupOwner : 'Assistant Registrar';
+    final team = c.team.isNotEmpty ? c.team : 'Postgraduate Support Unit';
+
+    if (isConditional) {
+      // Governance Clearance / Follow-up ONLY (No execution tasks until condition cleared)
+      tasks.add(
+        HandoffTask(
+          id: 'TASK-${c.id}-COND',
+          title: 'Verify and clear MJPAU condition: $condition',
+          assignee: primary,
+          targetSla: 'Immediate / 3 Working Days',
+          notes: condition,
+        ),
+      );
+      tasks.add(
+        HandoffTask(
+          id: 'TASK-${c.id}-GOV-HOLD',
+          title: 'Governance Clearance Hold: Awaiting condition fulfillment before operational execution',
+          assignee: backup,
+          targetSla: 'Prior to Operational Release',
+          notes: 'Execution handoff blocked pending clearance.',
+        ),
+      );
+      return tasks;
+    }
+
+    final appUpper = c.applicationType.toUpperCase();
+    if (appUpper.contains('PGR01') || appUpper.contains('PGR02') || appUpper.contains('SUPERVISOR')) {
+      tasks.addAll([
+        HandoffTask(
+          id: 'TASK-${c.id}-01',
+          title: 'Execute supervisory appointment in Candidate 360 & academic registry',
+          assignee: primary,
+          targetSla: '2 Working Days',
+        ),
+        HandoffTask(
+          id: 'TASK-${c.id}-02',
+          title: 'Issue formal appointment letter(s) to supervisor panel',
+          assignee: primary,
+          targetSla: '3 Working Days',
+        ),
+        HandoffTask(
+          id: 'TASK-${c.id}-03',
+          title: 'Dispatch official notification to Candidate & Faculty Dean',
+          assignee: backup,
+          targetSla: '3 Working Days',
+        ),
+        HandoffTask(
+          id: 'TASK-${c.id}-04',
+          title: 'Update M01 Workload Capacity & close governance ticket',
+          assignee: team,
+          targetSla: '5 Working Days',
+        ),
+      ]);
+    } else if (appUpper.contains('PGR12-1') || appUpper.contains('PROPOSAL DEFENCE') || appUpper.contains('ASSESSOR')) {
+      final t01Id = 'TASK-${c.id}-01';
+      final t02Id = 'TASK-${c.id}-02';
+      final t03Id = 'TASK-${c.id}-03';
+      final t04Id = 'TASK-${c.id}-04';
+      final t05Id = 'TASK-${c.id}-05';
+      final t06Id = 'TASK-${c.id}-06';
+
+      tasks.addAll([
+        HandoffTask(
+          id: t01Id,
+          title: 'Verify Approved Assessor Nominees & Issue Appointments',
+          assignee: primary,
+          targetSla: '3 Working Days',
+          dependsOnTaskIds: const [],
+        ),
+        HandoffTask(
+          id: t02Id,
+          title: 'Assessor Acceptance & COI Clearance',
+          assignee: primary,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t01Id],
+        ),
+        HandoffTask(
+          id: t03Id,
+          title: 'Dispatch Proposal & Start 1-Month Reading Period',
+          assignee: backup,
+          targetSla: '2 Working Days',
+          dependsOnTaskIds: [t02Id],
+        ),
+        HandoffTask(
+          id: t04Id,
+          title: 'Receive Assessor Evaluation Reports (1-Month Reading Clock)',
+          assignee: primary,
+          targetSla: '1 Month',
+          dependsOnTaskIds: [t03Id],
+        ),
+        HandoffTask(
+          id: t05Id,
+          title: 'Establish Tentative Date & Appoint Independent Chairperson',
+          assignee: primary,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t02Id],
+        ),
+        HandoffTask(
+          id: t06Id,
+          title: 'Candidate/Panel Availability Confirmation & Session Logistics',
+          assignee: backup,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t05Id],
+        ),
+      ]);
+    } else if (appUpper.contains('PGR12-2') || appUpper.contains('VIVA') || appUpper.contains('EXAMINER')) {
+      final t01Id = 'TASK-${c.id}-01';
+      final t02Id = 'TASK-${c.id}-02';
+      final t03Id = 'TASK-${c.id}-03';
+      final t04Id = 'TASK-${c.id}-04';
+      final t05Id = 'TASK-${c.id}-05';
+      final t06Id = 'TASK-${c.id}-06';
+
+      tasks.addAll([
+        HandoffTask(
+          id: t01Id,
+          title: 'Verify Approved Examiner Nominees & Issue Appointments',
+          assignee: primary,
+          targetSla: '3 Working Days',
+          dependsOnTaskIds: const [],
+        ),
+        HandoffTask(
+          id: t02Id,
+          title: 'Examiner Acceptance & COI Clearance',
+          assignee: primary,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t01Id],
+        ),
+        HandoffTask(
+          id: t03Id,
+          title: 'Dispatch Thesis & Start 2-Month Reading Period',
+          assignee: backup,
+          targetSla: '2 Working Days',
+          dependsOnTaskIds: [t02Id],
+        ),
+        HandoffTask(
+          id: t04Id,
+          title: 'Receive Examiner Evaluation Reports (2-Month Reading Clock)',
+          assignee: primary,
+          targetSla: '2 Months',
+          dependsOnTaskIds: [t03Id],
+        ),
+        HandoffTask(
+          id: t05Id,
+          title: 'Establish Tentative Date & Appoint Independent Chairperson',
+          assignee: primary,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t02Id],
+        ),
+        HandoffTask(
+          id: t06Id,
+          title: 'Candidate/Panel Availability Confirmation & Session Logistics',
+          assignee: backup,
+          targetSla: '5 Working Days',
+          dependsOnTaskIds: [t05Id],
+        ),
+      ]);
+    } else {
+      tasks.addAll([
+        HandoffTask(
+          id: 'TASK-${c.id}-01',
+          title: 'Execute approved governance decision in academic registry',
+          assignee: primary,
+          targetSla: '3 Working Days',
+        ),
+        HandoffTask(
+          id: 'TASK-${c.id}-02',
+          title: 'Issue notifications to candidate and faculty',
+          assignee: backup,
+          targetSla: '5 Working Days',
+        ),
+      ]);
+    }
+
+    return tasks;
+  }
+
   /// Supporting evidence register for External Academic CVs
   List<SupportingEvidenceItem> get supportingEvidenceItems => _repository.getSupportingEvidenceItems();
   List<SupportingEvidenceItem> get supportingEvidence => supportingEvidenceItems;
@@ -2171,8 +2981,9 @@ class GovernanceViewModel extends ChangeNotifier {
     GovernanceCase c,
     String pgcCycle,
     String? mjpauCycle,
-    String finalStatus,
-  ) {
+    String finalStatus, {
+    String? minutesRef,
+  }) {
     String nextAction;
     switch (c.applicationType) {
       case 'PGR01':
@@ -2182,14 +2993,45 @@ class GovernanceViewModel extends ChangeNotifier {
         nextAction = 'Execute supervision handover & update academic registry';
         break;
       case 'PGR12-1':
-        nextAction = 'Release appointment package to Proposal Defence Assessors';
+        nextAction = 'Coordinate & confirm Proposal Defence session date and manage panel appointment';
         break;
       case 'PGR12-2':
-        nextAction = 'Dispatch examination package to External & Internal Examiners';
+        nextAction = 'Coordinate & confirm Viva Voce session date and manage examiner panel appointment';
         break;
       default:
         nextAction = 'Execute approved governance decision in operational workflow';
         break;
+    }
+
+    final decisionMethodStr = c.pgcDecisionSnapshot?.decisionMethod ??
+        (c.isCircularResolution ? 'Circular Resolution' : (c.isMeetingMode ? 'Meeting Mode' : c.decisionMethod.label));
+
+    PanelExecutionTracking? panelTracking;
+    final isPgr12 = c.applicationType.toUpperCase().contains('PGR12') ||
+        c.applicationType.toUpperCase().contains('PROPOSAL DEFENCE') ||
+        c.applicationType.toUpperCase().contains('VIVA') ||
+        c.applicationType.toUpperCase().contains('ASSESSOR') ||
+        c.applicationType.toUpperCase().contains('EXAMINER');
+    if (isPgr12) {
+      final members = <MemberExecutionRecord>[];
+      for (final nom in c.paper.examinerNominees) {
+        if (!nom.isNotApplicable) {
+          members.add(
+            MemberExecutionRecord(
+              nomineeId: nom.id ?? nom.name,
+              displayName: nom.name,
+              role: nom.role,
+              isExternal: nom.isExternal,
+              appointmentStatus: NomineeAppointmentStatus.notReady,
+              coiStatus: NomineeCoiStatus.pendingDeclaration,
+            ),
+          );
+        }
+      }
+      panelTracking = PanelExecutionTracking(
+        members: members,
+        chairperson: null,
+      );
     }
 
     return OperationalHandoff(
@@ -2208,6 +3050,12 @@ class GovernanceViewModel extends ChangeNotifier {
       nextRequiredAction: nextAction,
       handoffDate: '29 Sep 2026',
       executionStatus: 'Awaiting Execution',
+      tasks: _generateHandoffTasks(c),
+      minutesReference: minutesRef,
+      decisionMethod: decisionMethodStr,
+      sessionScheduling: c.sessionScheduling,
+      isStaffCandidate: c.isStaffCandidate,
+      panelTracking: panelTracking,
     );
   }
 
@@ -2216,8 +3064,40 @@ class GovernanceViewModel extends ChangeNotifier {
     String pgcCycle,
     String? mjpauCycle,
     String finalStatus,
-    String condition,
-  ) {
+    String condition, {
+    String? minutesRef,
+  }) {
+    final decisionMethodStr = c.pgcDecisionSnapshot?.decisionMethod ??
+        (c.isCircularResolution ? 'Circular Resolution' : (c.isMeetingMode ? 'Meeting Mode' : c.decisionMethod.label));
+
+    PanelExecutionTracking? panelTracking;
+    final isPgr12 = c.applicationType.toUpperCase().contains('PGR12') ||
+        c.applicationType.toUpperCase().contains('PROPOSAL DEFENCE') ||
+        c.applicationType.toUpperCase().contains('VIVA') ||
+        c.applicationType.toUpperCase().contains('ASSESSOR') ||
+        c.applicationType.toUpperCase().contains('EXAMINER');
+    if (isPgr12) {
+      final members = <MemberExecutionRecord>[];
+      for (final nom in c.paper.examinerNominees) {
+        if (!nom.isNotApplicable) {
+          members.add(
+            MemberExecutionRecord(
+              nomineeId: nom.id ?? nom.name,
+              displayName: nom.name,
+              role: nom.role,
+              isExternal: nom.isExternal,
+              appointmentStatus: NomineeAppointmentStatus.notReady,
+              coiStatus: NomineeCoiStatus.pendingDeclaration,
+            ),
+          );
+        }
+      }
+      panelTracking = PanelExecutionTracking(
+        members: members,
+        chairperson: null,
+      );
+    }
+
     return OperationalHandoff(
       id: 'HANDOFF-${DateTime.now().millisecondsSinceEpoch}-${c.id}',
       caseId: c.id,
@@ -2234,6 +3114,12 @@ class GovernanceViewModel extends ChangeNotifier {
       nextRequiredAction: 'Hold execution until condition fulfilled: $condition',
       handoffDate: '29 Sep 2026',
       executionStatus: 'Blocked Pending Condition',
+      tasks: _generateHandoffTasks(c, condition: condition),
+      minutesReference: minutesRef,
+      decisionMethod: decisionMethodStr,
+      sessionScheduling: c.sessionScheduling,
+      isStaffCandidate: c.isStaffCandidate,
+      panelTracking: panelTracking,
     );
   }
 
@@ -2245,12 +3131,46 @@ class GovernanceViewModel extends ChangeNotifier {
     required String committeeCycle,
     required String decisionRecordId,
   }) {
-    if (handoff == null) {
+    final outcomeLower = outcome.toLowerCase();
+    final isDeferred = outcomeLower.contains('tangguh') || outcomeLower.contains('defer');
+
+    if (handoff == null && !isDeferred) {
       MockWorkloadRepository.removeExecutionTask(governanceCase.id);
       return;
     }
 
-    final outcomeLower = outcome.toLowerCase();
+    if (isDeferred) {
+      final isAssigned = governanceCase.currentOwner.isNotEmpty && governanceCase.currentOwner != 'Unassigned';
+      final primary = isAssigned ? governanceCase.currentOwner : 'Unassigned';
+      final remedTask = TeamTask(
+        id: 'TASK-REMED-${governanceCase.id}',
+        title: 'Remediate Deferred Case — ${governanceCase.candidateName} (${governanceCase.applicationType})',
+        category: 'Governance Remediation',
+        caseReference: '${governanceCase.orbitCaseRef} · ${governanceCase.candidateName} (${governanceCase.candidateId})',
+        primaryOwner: primary,
+        backupOwner: (governanceCase.backupOwner.isNotEmpty) ? governanceCase.backupOwner : 'Prototype Staff B',
+        managerOversight: 'Prototype Manager (OUMGC)',
+        priority: TaskPriority.high,
+        dueDate: '12 Oct 2026',
+        estimatedEffortHours: 3.0,
+        actualEffortHours: 0.0,
+        status: TaskStatus.inProgress,
+        executionStatusLabel: 'Remediation Required',
+        instructions: conditions != null && conditions.isNotEmpty
+            ? 'Tindakan Pembetulan / Remediation: $conditions. Sediakan dokumen pembetulan untuk pertimbangan semula.'
+            : 'Sediakan dokumen pembetulan untuk pertimbangan semula dalam kitaran MJPAU akan datang.',
+        conditionsText: conditions,
+        candidateId: governanceCase.candidateId,
+        governanceCaseId: governanceCase.id,
+        mjpauDecisionId: decisionRecordId,
+        committeeCycle: committeeCycle,
+        applicationType: governanceCase.applicationType,
+        isExecutionTask: false,
+      );
+      MockWorkloadRepository.addExecutionTask(remedTask);
+      return;
+    }
+
     final isConditional = outcomeLower.contains('syarat') || outcomeLower.contains('conditional');
     final isAssigned = governanceCase.currentOwner.isNotEmpty && governanceCase.currentOwner != 'Unassigned';
     final primary = isAssigned ? governanceCase.currentOwner : 'Unassigned';
@@ -2277,12 +3197,12 @@ class GovernanceViewModel extends ChangeNotifier {
       executionStatusLabel: taskStatusLabel,
       instructions: isConditional
           ? 'Ketetapan Bersyarat: ${conditions ?? ""}. Selesaikan syarat sebelum pelaksanaan rasmi.'
-          : handoff.nextRequiredAction,
+          : (handoff?.nextRequiredAction ?? 'Execute handoff tasks'),
       conditionsText: isConditional ? conditions : null,
       candidateId: governanceCase.candidateId,
       governanceCaseId: governanceCase.id,
       mjpauDecisionId: decisionRecordId,
-      operationalHandoffId: handoff.id,
+      operationalHandoffId: handoff?.id,
       committeeCycle: committeeCycle,
       applicationType: governanceCase.applicationType,
       isExecutionTask: true,
@@ -2307,6 +3227,58 @@ class GovernanceViewModel extends ChangeNotifier {
       }
       return c;
     }).toList();
+    notifyListeners();
+  }
+
+  // Action: Attach Assessor Nominees when missing from prior stage
+  void attachAssessorNominees({
+    required String caseId,
+    required List<ExaminerNominee> nominees,
+    required String actor,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final updatedPaper = c.paper.copyWith(examinerNominees: nominees);
+        final members = nominees.where((n) => !n.isNotApplicable).map((n) {
+          return MemberExecutionRecord(
+            nomineeId: n.id ?? n.name,
+            displayName: n.name,
+            role: n.role,
+            isExternal: n.isExternal,
+            appointmentStatus: NomineeAppointmentStatus.readyToRelease,
+            coiStatus: NomineeCoiStatus.pendingDeclaration,
+            reportStatus: ReportReceiptStatus.pending,
+          );
+        }).toList();
+
+        final tracking = PanelExecutionTracking(
+          members: members,
+          chairperson: c.panelTracking?.chairperson ?? c.operationalHandoff?.panelTracking?.chairperson,
+        );
+
+        final updatedHandoff = c.operationalHandoff?.copyWith(panelTracking: tracking);
+
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'Assessor Nominees Attached (${nominees.length} Assessors)',
+          description: 'Nominee records attached by $actor. Appointment release unlocked.',
+          actor: actor,
+          eventType: 'nominees_attached',
+          badgeVariant: OrbitBadgeVariant.info,
+        );
+
+        return c.copyWith(
+          paper: updatedPaper,
+          panelTracking: tracking,
+          operationalHandoff: updatedHandoff,
+        );
+      }
+      return c;
+    }).toList();
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'Assessor nominees attached for case $caseId';
     notifyListeners();
   }
 
@@ -2368,7 +3340,7 @@ class GovernanceViewModel extends ChangeNotifier {
 
   /// Get or dynamically compile the formal Master Committee Paper for a cycle
   MasterCommitteePaper getMasterPaper(CommitteeType committee, {String? cycleCode}) {
-    final code = cycleCode ?? (committee == CommitteeType.pgc ? 'PGC Cycle 09/2026' : 'MJPAU Cycle 04/2026');
+    final code = cycleCode ?? (committee == CommitteeType.pgc ? 'PGC Cycle 09/2026' : activeMjpauCycleCode);
     final paperKey = '${committee.name}_$code';
 
     if (committee == CommitteeType.pgc) {
@@ -2549,7 +3521,7 @@ class GovernanceViewModel extends ChangeNotifier {
     }).toList();
 
     // Recompile active master paper with new sequence
-    final code = committee == CommitteeType.pgc ? 'PGC Cycle 09/2026' : 'MJPAU Cycle 04/2026';
+    final code = committee == CommitteeType.pgc ? 'PGC Cycle 09/2026' : activeMjpauCycleCode;
     final paperKey = '${committee.name}_$code';
     final existingPaper = _masterPapers[paperKey];
 
@@ -2582,13 +3554,17 @@ class GovernanceViewModel extends ChangeNotifier {
   // =========================================================================
 
   List<FacultyPgcSummary> get allFacultySummaries {
-    return OrbitFaculty.allFaculties.map((f) => getFacultySummary(f)).toList();
+    final activeCode = activeCycle?.cycleCode ?? 'PGC Cycle 09/2026';
+    return OrbitFaculty.allFaculties.map((f) => getFacultySummary(f, cycleCode: activeCode)).toList();
   }
 
-  FacultyPgcSummary getFacultySummary(String faculty) {
+  FacultyPgcSummary getFacultySummary(String faculty, {String? cycleCode}) {
     final short = OrbitFaculty.shortName(faculty);
     final decisionMethod = PgcDecisionMethodHelper.resolveForFaculty(faculty);
-    final facultyCases = getFacultyCases(faculty);
+    final activePgcCycle = activeCycle;
+    final activeCode = cycleCode ?? activePgcCycle?.cycleCode ?? 'PGC Cycle 09/2026';
+    final facultyCases = getFacultyCases(faculty, cycleCode: activeCode);
+    final readyForMjpauList = getFacultyMjpauEligibleCases(faculty, cycleCode: activeCode);
 
     int awaitingPd = 0;
     int awaitingOumgc = 0;
@@ -2596,9 +3572,15 @@ class GovernanceViewModel extends ChangeNotifier {
     int publishedOrCirculated = 0;
     int decisionPending = 0;
     int decisionRecorded = 0;
-    int readyForMjpau = 0;
+    int readyForMjpau = readyForMjpauList.length;
 
     for (final c in facultyCases) {
+      // 1. Audit / History Dimension: All cases with a recorded PGC decision in this cycle
+      if (FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c)) {
+        decisionRecorded++;
+      }
+
+      // 2. Operational Stages for upstream/in-progress tabs
       final stage = FacultyWorkspaceStageHelper.resolveStage(c);
       switch (stage) {
         case FacultyWorkspaceStage.awaitingProgramDirector:
@@ -2617,21 +3599,17 @@ class GovernanceViewModel extends ChangeNotifier {
           decisionPending++;
           break;
         case FacultyWorkspaceStage.decisionRecorded:
-          decisionRecorded++;
-          break;
         case FacultyWorkspaceStage.readyForMjpau:
-          readyForMjpau++;
+          // Accounted for above by dual-dimension metrics
           break;
       }
     }
-
-    final activePgcCycle = activeCycle;
 
     return FacultyPgcSummary(
       faculty: faculty,
       facultyShort: short,
       decisionMethod: decisionMethod,
-      cycleCode: activePgcCycle?.cycleCode ?? 'PGC Cycle 09/2026',
+      cycleCode: activeCode,
       awaitingPdEndorsementCount: awaitingPd,
       awaitingOumgcVerificationCount: awaitingOumgc,
       readyForPgcCount: readyForPgc,
@@ -2642,16 +3620,67 @@ class GovernanceViewModel extends ChangeNotifier {
     );
   }
 
-  List<GovernanceCase> getFacultyCases(String faculty, {String? subTab}) {
-    final short = OrbitFaculty.shortName(faculty).toUpperCase();
+  List<GovernanceCase> getFacultyCases(String faculty, {String? subTab, String? cycleCode}) {
+    if (subTab == 'Ready for MJPAU') {
+      return getFacultyMjpauEligibleCases(faculty, cycleCode: cycleCode);
+    }
+
+    final activeCode = cycleCode ?? activeCycle?.cycleCode ?? 'PGC Cycle 09/2026';
+    final targetNorm = GovernanceMeetingHelper.normalizeCycle(activeCode);
+
     final list = _cases.where((c) {
-      final caseFac = c.faculty.toUpperCase();
-      return caseFac.contains(short) ||
-          c.facultyShort.toUpperCase() == short ||
-          c.faculty == faculty;
+      if (!OrbitFaculty.matches(c.faculty, faculty) &&
+          !OrbitFaculty.matches(c.facultyShort, faculty)) {
+        return false;
+      }
+
+      // Upstream cases awaiting endorsement/verification/staging belong to the active PGC workspace
+      if (c.stage == GovernanceStage.readyForPgc) {
+        return true;
+      }
+      // Cases scheduled or deliberating in this PGC cycle
+      final assignedNorm = c.assignedCycleCode != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.assignedCycleCode!)
+          : '';
+      final pgcRefNorm = c.pgcMeetingRef != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.pgcMeetingRef!)
+          : '';
+      final pgcSnapNorm = c.pgcDecisionSnapshot != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.pgcDecisionSnapshot!.cycleCode)
+          : '';
+      final pgcSourceNorm = GovernanceMeetingHelper.normalizeCycle(c.pgcSourceMeetingReference);
+      final proposedNorm = c.proposedCycleCode != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.proposedCycleCode!)
+          : '';
+      final mjpauRefNorm = c.mjpauDestinationMeetingReference != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.mjpauDestinationMeetingReference!)
+          : (c.mjpauMeetingRef != null ? GovernanceMeetingHelper.normalizeCycle(c.mjpauMeetingRef!) : '');
+
+      if (assignedNorm == targetNorm || pgcRefNorm == targetNorm) {
+        return true;
+      }
+      // Cases whose PGC decision was recorded in this PGC cycle
+      if (pgcSnapNorm == targetNorm) {
+        return true;
+      }
+      // Cases whose PGC source meeting provenance belongs to this cycle
+      if (FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c) &&
+          (pgcSourceNorm == targetNorm || pgcRefNorm == targetNorm)) {
+        return true;
+      }
+      // Cases matching proposed or destination MJPAU cycle
+      if (proposedNorm == targetNorm || mjpauRefNorm == targetNorm) {
+        return true;
+      }
+      // Historical cases from prior PGC/MJPAU cycles do not belong to this PGC meeting scope
+      return false;
     }).toList();
 
     if (subTab == null || subTab == 'All') return list;
+
+    if (subTab == 'Decision Recorded') {
+      return list.where((c) => FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c)).toList();
+    }
 
     final targetStage = FacultyWorkspaceStageHelper.fromTabName(subTab);
     return list.where((c) => FacultyWorkspaceStageHelper.resolveStage(c) == targetStage).toList();
@@ -2845,8 +3874,14 @@ class GovernanceViewModel extends ChangeNotifier {
     if (idx == -1) return;
     final c = _cases[idx];
 
-    if (!c.isPdEndorsed) {
-      throw StateError('Cannot mark Ready for PGC: Case must have completed Program Director Endorsement first.');
+    final verifyGuard = GovernanceGatekeeper.canVerifyApplication(c);
+    if (!verifyGuard.isAllowed) {
+      throw StateError('Cannot mark Ready for PGC: ${verifyGuard.reason}');
+    }
+
+    final transitionGuard = GovernanceGatekeeper.canTransition(c, GovernanceStage.readyForPgc);
+    if (!transitionGuard.isAllowed) {
+      throw StateError('Cannot transition case to Ready for PGC: ${transitionGuard.reason}');
     }
 
     final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
@@ -2933,6 +3968,10 @@ class GovernanceViewModel extends ChangeNotifier {
     for (int i = 0; i < _cases.length; i++) {
       final c = _cases[i];
       if ((c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short) && c.isReadyForPgcStaging) {
+        final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.pgcScheduled);
+        if (!guard.isAllowed) {
+          continue;
+        }
         if (c.assignedCycleCode == cycleCode || c.assignedCycleCode == null) {
           final updatedPaper = c.paper.copyWith(
             publicationState: 'Published for PGC Pre-Read',
@@ -2962,41 +4001,64 @@ class GovernanceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns currently staged, eligible, uncirculated cases for the specified faculty
+  List<GovernanceCase> getUncirculatedStagedCases(String faculty, {String? cycleCode}) {
+    final short = OrbitFaculty.shortName(faculty).toUpperCase();
+    return _cases.where((c) {
+      final matchesFaculty = c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short;
+      if (!matchesFaculty) return false;
+      return GovernanceGatekeeper.canCirculateCase(c);
+    }).toList();
+  }
+
   void sendForCircularResolution({
+    required List<String> caseIds,
     required String faculty,
     required String cycleCode,
     required String openedBy,
     String? deadline,
   }) {
+    if (caseIds.isEmpty) {
+      return;
+    }
     final short = OrbitFaculty.shortName(faculty).toUpperCase();
     final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
     final deadStr = deadline ?? '28 Sep 2026, 05:00 PM';
 
+    final targetCases = _cases.where((c) {
+      if (!caseIds.contains(c.id)) return false;
+      final matchesFaculty = c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short;
+      if (!matchesFaculty) return false;
+      return GovernanceGatekeeper.canCirculateCase(c);
+    }).toList();
+
+    if (targetCases.isEmpty) {
+      return;
+    }
+
     for (int i = 0; i < _cases.length; i++) {
       final c = _cases[i];
-      if ((c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short) && c.isReadyForPgcStaging) {
-        if (c.assignedCycleCode == cycleCode || c.assignedCycleCode == null) {
-          final updatedPaper = c.paper.copyWith(
-            publicationState: 'Circular Resolution Open',
-            status: 'Circulated',
-            isLocked: true,
-            finalisedDate: nowStr,
-            finalisedBy: openedBy,
-          );
-          final crState = c.circularResolution ?? CircularResolutionState(
-            caseId: c.id,
-            cycleCode: cycleCode,
-            votingOpenedAt: nowStr,
-            votingDeadline: deadStr,
-            votes: [],
-          );
-          _cases[i] = c.copyWith(
-            assignedCycleCode: cycleCode,
-            stage: GovernanceStage.pgcScheduled,
-            paper: updatedPaper,
-            circularResolution: crState,
-          );
-        }
+      if (targetCases.any((el) => el.id == c.id)) {
+        final updatedPaper = c.paper.copyWith(
+          publicationState: 'Circular Resolution Open',
+          status: 'Circulated',
+          isLocked: true,
+          finalisedDate: nowStr,
+          finalisedBy: openedBy,
+        );
+        final crState = c.circularResolution ?? CircularResolutionState(
+          caseId: c.id,
+          cycleCode: cycleCode,
+          votingOpenedAt: nowStr,
+          votingDeadline: deadStr,
+          votes: [],
+        );
+        _cases[i] = c.copyWith(
+          assignedCycleCode: cycleCode,
+          stage: GovernanceStage.pgcScheduled,
+          paper: updatedPaper,
+          circularResolution: crState,
+        );
       }
     }
 
@@ -3004,12 +4066,1795 @@ class GovernanceViewModel extends ChangeNotifier {
     _addTimelineEvent(
       caseId: 'CIRC-$cycleCode-$short',
       title: 'Sent for Circular Resolution',
-      description: 'PGC Paper for $faculty ($cycleCode) opened for circular resolution voting until $deadStr.',
+      description: 'PGC Paper for $faculty ($cycleCode) opened for circular resolution voting until $deadStr with ${targetCases.length} selected staged case(s).',
       actor: openedBy,
       eventType: 'circular_opened',
       badgeVariant: OrbitBadgeVariant.violet,
     );
     notifyListeners();
   }
+
+  // =========================================================================
+  // GOVERNANCE 005C: FACULTY-FIRST MJPAU WORKSPACE & INDEPENDENT PAPERS
+  // =========================================================================
+
+  List<FacultyMjpauSummary> get allFacultyMjpauSummaries {
+    final activeMjpauCycle = cycles.firstWhere(
+      (c) => c.committee == CommitteeType.mjpau,
+      orElse: () => cycles.last,
+    );
+    return OrbitFaculty.allFaculties
+        .map((f) => getFacultyMjpauSummary(f, cycleCode: activeMjpauCycle.cycleCode))
+        .toList();
+  }
+
+  FacultyMjpauSummary getFacultyMjpauSummary(String faculty, {String? cycleCode}) {
+    final short = OrbitFaculty.shortName(faculty);
+    final activeMjpauCycle = cycles.firstWhere(
+      (c) => c.committee == CommitteeType.mjpau,
+      orElse: () => cycles.last,
+    );
+    final activeCode = cycleCode ?? activeMjpauCycle.cycleCode;
+    final meetingRef = GovernanceMeetingHelper.formatMeetingNumber(activeCode);
+    final paperRef = GovernanceMeetingHelper.formatFacultyPaperReference(activeCode, facultyCode: short);
+
+    final eligibleCases = getFacultyMjpauEligibleCases(faculty, cycleCode: activeCode);
+    final inMeetingCases = getFacultyMjpauInMeetingCases(faculty, activeCode);
+
+    final explicitSub = _facultyMjpauSubmissions['$short-$activeCode'] ??
+        _facultyMjpauSubmissions['$short-$meetingRef'];
+    final isSub = explicitSub ??
+        (inMeetingCases.isNotEmpty &&
+            inMeetingCases.every((c) =>
+                c.mjpauSubmissionStatus == 'Submitted to Secretariat' ||
+                c.paper.status == 'Submitted'));
+
+    final ver = _facultyMjpauPaperVersions['$short-$activeCode'] ??
+        _facultyMjpauPaperVersions['$short-$meetingRef'] ??
+        (inMeetingCases.isNotEmpty ? inMeetingCases.first.paper.version : 'V01');
+
+    int prep = 0;
+    int submitted = 0;
+    int decPending = 0;
+    int decRecorded = 0;
+    int awaitingMin = 0;
+    int minConfirmed = 0;
+    int handoff = 0;
+
+    for (final c in inMeetingCases) {
+      final stage = MjpauWorkspaceStageHelper.resolveStage(c);
+      switch (stage) {
+        case MjpauWorkspaceStage.readyForMjpau:
+          break;
+        case MjpauWorkspaceStage.paperPreparation:
+          prep++;
+          break;
+        case MjpauWorkspaceStage.submitted:
+          submitted++;
+          break;
+        case MjpauWorkspaceStage.decisionPending:
+          decPending++;
+          break;
+        case MjpauWorkspaceStage.decisionRecorded:
+          decRecorded++;
+          break;
+        case MjpauWorkspaceStage.awaitingMinutes:
+          awaitingMin++;
+          break;
+        case MjpauWorkspaceStage.minutesConfirmed:
+          minConfirmed++;
+          break;
+        case MjpauWorkspaceStage.operationalHandoff:
+          handoff++;
+          break;
+      }
+    }
+
+    String paperStatus;
+    if (inMeetingCases.isEmpty && eligibleCases.isEmpty) {
+      paperStatus = 'No Cases';
+    } else if (isSub || submitted > 0) {
+      paperStatus = 'Submitted';
+    } else if (inMeetingCases.isNotEmpty) {
+      paperStatus = 'Draft';
+    } else {
+      paperStatus = 'No Cases Selected';
+    }
+
+    final submissionStatus = (isSub || submitted > 0)
+        ? 'Submitted to Secretariat'
+        : 'Not Submitted';
+
+    return FacultyMjpauSummary(
+      faculty: OrbitFaculty.fullName(faculty),
+      facultyShort: short,
+      mjpauMeetingRef: meetingRef,
+      paperReference: paperRef,
+      eligibleCasesCount: eligibleCases.length,
+      selectedCasesCount: inMeetingCases.length,
+      paperVersion: ver,
+      paperStatus: paperStatus,
+      lastUpdated: 'Today',
+      submissionStatus: submissionStatus,
+      decisionStatus: decPending > 0
+          ? 'Decision Pending'
+          : (decRecorded > 0 || awaitingMin > 0 || minConfirmed > 0 || handoff > 0
+              ? 'Decisions Recorded'
+              : 'Pending Deliberation'),
+      stageCounts: {
+        'Ready for MJPAU': eligibleCases.length,
+        'Paper Preparation': prep,
+        'Submitted': submitted,
+        'Decision Pending': decPending,
+        'Decision Recorded': decRecorded,
+        'Awaiting Minutes': awaitingMin,
+        'Minutes Confirmed': minConfirmed,
+        'Operational Handoff': handoff,
+      },
+    );
+  }
+
+  List<GovernanceCase> getFacultyMjpauEligibleCases(String faculty, {String? cycleCode}) {
+    final activeCode = cycleCode ?? activeMjpauCycleCode;
+    final targetNorm = GovernanceMeetingHelper.normalizeCycle(activeCode);
+
+    return _cases.where((c) {
+      if (!OrbitFaculty.matches(c.faculty, faculty) &&
+          !OrbitFaculty.matches(c.facultyShort, faculty)) {
+        return false;
+      }
+      if (!c.isEligibleForMjpauGateway) {
+        return false;
+      }
+      if (targetNorm.isNotEmpty) {
+        final assignedNorm = c.assignedCycleCode != null
+            ? GovernanceMeetingHelper.normalizeCycle(c.assignedCycleCode!)
+            : '';
+        final pgcRefNorm = c.pgcMeetingRef != null
+            ? GovernanceMeetingHelper.normalizeCycle(c.pgcMeetingRef!)
+            : '';
+        final pgcSnapNorm = c.pgcDecisionSnapshot != null
+            ? GovernanceMeetingHelper.normalizeCycle(c.pgcDecisionSnapshot!.cycleCode)
+            : '';
+        final pgcSourceNorm = GovernanceMeetingHelper.normalizeCycle(c.pgcSourceMeetingReference);
+        final proposedNorm = c.proposedCycleCode != null
+            ? GovernanceMeetingHelper.normalizeCycle(c.proposedCycleCode!)
+            : '';
+        final mjpauRefNorm = c.mjpauDestinationMeetingReference != null
+            ? GovernanceMeetingHelper.normalizeCycle(c.mjpauDestinationMeetingReference!)
+            : (c.mjpauMeetingRef != null ? GovernanceMeetingHelper.normalizeCycle(c.mjpauMeetingRef!) : '');
+
+        final matchesCycle = assignedNorm == targetNorm ||
+            pgcRefNorm == targetNorm ||
+            pgcSnapNorm == targetNorm ||
+            pgcSourceNorm == targetNorm ||
+            proposedNorm == targetNorm ||
+            mjpauRefNorm == targetNorm;
+        if (!matchesCycle) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<GovernanceCase> getFacultyMjpauInMeetingCases(String faculty, String cycleCode, {String? stageTab}) {
+    final targetCycleNorm = GovernanceMeetingHelper.normalizeCycle(cycleCode);
+    final facultyCases = _cases.where((c) {
+      return OrbitFaculty.matches(c.faculty, faculty) ||
+          OrbitFaculty.matches(c.facultyShort, faculty);
+    }).toList();
+
+    if (stageTab == 'Ready for MJPAU') {
+      return getFacultyMjpauEligibleCases(faculty, cycleCode: cycleCode);
+    }
+
+    final inMeeting = facultyCases.where((c) {
+      if (c.isEligibleForMjpauGateway || c.stage == GovernanceStage.readyForMjpau) {
+        return false;
+      }
+      final isMjpauStage = c.stage == GovernanceStage.mjpauScheduled ||
+          c.stage == GovernanceStage.mjpauDecisionPending ||
+          c.stage == GovernanceStage.mjpauApprovedAwaitingExecution ||
+          c.stage == GovernanceStage.mjpauDeferredRemediation;
+      if (!isMjpauStage) return false;
+
+      final assignedNorm = c.assignedCycleCode != null
+          ? GovernanceMeetingHelper.normalizeCycle(c.assignedCycleCode!)
+          : (c.mjpauMinutesRecord?.mjpauCycle != null
+              ? GovernanceMeetingHelper.normalizeCycle(c.mjpauMinutesRecord!.mjpauCycle)
+              : (c.proposedCycleCode != null
+                  ? GovernanceMeetingHelper.normalizeCycle(c.proposedCycleCode!)
+                  : ''));
+      return assignedNorm == targetCycleNorm;
+    }).toList();
+
+    if (stageTab == null || stageTab == 'All' || stageTab.isEmpty) {
+      return inMeeting;
+    }
+
+    final targetStage = MjpauWorkspaceStageHelper.fromTabName(stageTab);
+    return inMeeting.where((c) => MjpauWorkspaceStageHelper.resolveStage(c) == targetStage).toList();
+  }
+
+  void addCasesToFacultyMjpauMeeting(List<String> caseIds, String faculty, String cycleCode) {
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(cycleCode);
+
+    for (final id in caseIds) {
+      final c = _cases.firstWhere(
+        (caseItem) => caseItem.id == id,
+        orElse: () => throw StateError('Case $id not found in governance repository'),
+      );
+      final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.mjpauScheduled);
+      if (!guard.isAllowed) {
+        throw StateError('Cannot add case ${c.id} to MJPAU: ${guard.reason}');
+      }
+    }
+
+    for (int i = 0; i < _cases.length; i++) {
+      final c = _cases[i];
+      if (caseIds.contains(c.id)) {
+        final pgcRef = c.pgcMeetingRef ??
+            (c.pgcDecisionSnapshot != null
+                ? GovernanceMeetingHelper.formatMeetingNumber(c.pgcDecisionSnapshot!.cycleCode)
+                : c.pgcSourceMeetingReference);
+
+        _cases[i] = c.copyWith(
+          assignedCycleCode: cycleCode,
+          stage: GovernanceStage.mjpauScheduled,
+          mjpauSubmissionStatus: 'Draft',
+          readiness: 'Ready for MJPAU Paper Preparation',
+          pgcMeetingRef: pgcRef,
+          mjpauMeetingRef: meetingNum,
+        );
+
+        _addTimelineEvent(
+          caseId: c.id,
+          title: 'Added to MJPAU Meeting $meetingNum',
+          description: 'Case selected and assigned to $faculty MJPAU Agenda Paper for Meeting $meetingNum.',
+          actor: 'Postgraduate Secretariat Officer',
+          eventType: 'mjpau_scheduled',
+          badgeVariant: OrbitBadgeVariant.info,
+        );
+      }
+    }
+
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'Selected cases added to $faculty MJPAU Meeting $meetingNum';
+    notifyListeners();
+  }
+
+  bool submitFacultyMjpauPaperToSecretariat(String faculty, String cycleCode, {String? submittedBy}) {
+    final short = OrbitFaculty.shortName(faculty);
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(cycleCode);
+    final officer = submittedBy ?? 'Encik Hafiz bin Yusof (PGC Secretariat)';
+    final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
+
+    final facultyCases = getFacultyMjpauInMeetingCases(faculty, cycleCode);
+
+    if (facultyCases.isEmpty) {
+      _lastSavedStatus = 'Cannot submit $faculty MJPAU paper: No selected cases in meeting.';
+      notifyListeners();
+      return false;
+    }
+
+    for (int i = 0; i < _cases.length; i++) {
+      final c = _cases[i];
+      final caseFac = c.faculty.toUpperCase();
+      final matchesFac = caseFac.contains(short.toUpperCase()) ||
+          c.facultyShort.toUpperCase() == short.toUpperCase() ||
+          c.faculty == faculty;
+      final isMjpauAssigned = c.assignedCycleCode?.toUpperCase().contains('MJPAU') ?? false;
+      final assignedNum = c.assignedCycleCode != null
+          ? GovernanceMeetingHelper.formatMeetingNumber(c.assignedCycleCode!)
+          : null;
+      final matchesCycle = c.assignedCycleCode == cycleCode || (isMjpauAssigned && assignedNum == meetingNum);
+
+      if (matchesFac && matchesCycle) {
+        final updatedPaper = c.paper.copyWith(
+          isLocked: true,
+          status: 'Submitted',
+          publicationState: 'Submitted to Secretariat',
+          finalisedDate: nowStr,
+          finalisedBy: officer,
+        );
+        _cases[i] = c.copyWith(
+          stage: GovernanceStage.mjpauDecisionPending,
+          mjpauSubmissionStatus: 'Submitted to Secretariat',
+          readiness: 'Submitted to Secretariat — Awaiting MJPAU Decision',
+          paper: updatedPaper,
+        );
+      }
+    }
+
+    _facultyMjpauSubmissions['$short-$cycleCode'] = true;
+    _facultyMjpauSubmissions['$short-$meetingNum'] = true;
+    MockGovernanceRepository.persistCases(_cases);
+
+    _addTimelineEvent(
+      caseId: 'SUB-$cycleCode-$short',
+      title: 'Faculty MJPAU Paper Submitted: $faculty',
+      description: 'Independent MJPAU paper for $faculty ($meetingNum) submitted to University Secretariat by $officer with ${facultyCases.length} candidate cases.',
+      actor: officer,
+      eventType: 'mjpau_paper_submitted',
+      badgeVariant: OrbitBadgeVariant.success,
+    );
+
+    _lastSavedStatus = '$faculty MJPAU Paper submitted to Secretariat';
+    notifyListeners();
+    return true;
+  }
+
+  void createFacultyMjpauPaperRevision({
+    required String faculty,
+    required String cycleCode,
+    required String reason,
+    required String authorisedOfficer,
+  }) {
+    final short = OrbitFaculty.shortName(faculty);
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(cycleCode);
+    final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
+
+    final currentVer = _facultyMjpauPaperVersions['$short-$cycleCode'] ??
+        _facultyMjpauPaperVersions['$short-$meetingNum'] ??
+        'V01';
+    final nextVer = currentVer == 'V01' ? 'V02' : (currentVer == 'V02' ? 'V03' : 'V04');
+    _facultyMjpauPaperVersions['$short-$cycleCode'] = nextVer;
+    _facultyMjpauPaperVersions['$short-$meetingNum'] = nextVer;
+    _facultyMjpauSubmissions['$short-$cycleCode'] = false;
+    _facultyMjpauSubmissions['$short-$meetingNum'] = false;
+
+    for (int i = 0; i < _cases.length; i++) {
+      final c = _cases[i];
+      final caseFac = c.faculty.toUpperCase();
+      final matchesFac = caseFac.contains(short.toUpperCase()) ||
+          c.facultyShort.toUpperCase() == short.toUpperCase() ||
+          c.faculty == faculty;
+      final isMjpauAssigned = c.assignedCycleCode?.toUpperCase().contains('MJPAU') ?? false;
+      final assignedNum = c.assignedCycleCode != null
+          ? GovernanceMeetingHelper.formatMeetingNumber(c.assignedCycleCode!)
+          : null;
+      final matchesCycle = c.assignedCycleCode == cycleCode || (isMjpauAssigned && assignedNum == meetingNum);
+
+      if (matchesFac && matchesCycle) {
+        final existingHistory = List<PaperVersionSnapshot>.from(c.paper.versionHistory);
+        existingHistory.add(
+          PaperVersionSnapshot(
+            version: c.paper.version,
+            generatedDate: c.paper.generatedDate,
+            finalisedDate: nowStr,
+            finalisedBy: authorisedOfficer,
+            summaryChanges: reason,
+            contentSummary: 'Paper Version ${c.paper.version} submitted and superseded by $nextVer.',
+            supersededBy: nextVer,
+          ),
+        );
+
+        final updatedPaper = c.paper.copyWith(
+          version: nextVer,
+          isLocked: false,
+          status: 'Draft',
+          publicationState: 'Draft',
+          versionHistory: existingHistory,
+        );
+
+        _cases[i] = c.copyWith(
+          stage: GovernanceStage.mjpauScheduled,
+          mjpauSubmissionStatus: 'Draft',
+          readiness: 'Ready for MJPAU Paper Preparation',
+          paper: updatedPaper,
+        );
+      }
+    }
+
+    MockGovernanceRepository.persistCases(_cases);
+
+    _addTimelineEvent(
+      caseId: 'REV-$cycleCode-$short',
+      title: 'Authorised Paper Revision Created: $faculty ($nextVer)',
+      description: 'Revision $nextVer authorised for $faculty by $authorisedOfficer. Reason: $reason. Previous version preserved.',
+      actor: authorisedOfficer,
+      eventType: 'mjpau_paper_revision',
+      badgeVariant: OrbitBadgeVariant.warning,
+    );
+
+    _lastSavedStatus = '$faculty MJPAU Paper revision $nextVer created';
+    notifyListeners();
+  }
+
+  MasterCommitteePaper getFacultyMjpauMasterPaper(String faculty, {String? cycleCode}) {
+    final short = OrbitFaculty.shortName(faculty);
+    final activeMjpauCycle = cycles.firstWhere(
+      (c) => c.committee == CommitteeType.mjpau,
+      orElse: () => cycles.last,
+    );
+    final activeCode = cycleCode ?? activeMjpauCycle.cycleCode;
+    final sourceCases = getFacultyMjpauInMeetingCases(faculty, activeCode);
+    final ver = _facultyMjpauPaperVersions['$short-$activeCode'] ??
+        (sourceCases.isNotEmpty ? sourceCases.first.paper.version : 'V01');
+    final isLocked = _facultyMjpauSubmissions['$short-$activeCode'] ?? false;
+
+    return MasterCommitteePaper.compile(
+      committee: CommitteeType.mjpau,
+      cycleCode: activeCode,
+      sourceCases: sourceCases,
+      facultyName: OrbitFaculty.fullName(faculty),
+      version: ver,
+      isLocked: isLocked,
+    );
+  }
+
+  // ============================================================================
+  // PHASE 2A-R SESSION SCHEDULING & READINESS FOUNDATION METHODS
+  // ============================================================================
+
+  /// Retrieves canonical SessionSchedulingState for a given case.
+  SessionSchedulingState? getSessionSchedulingState(String caseId) {
+    final c = _cases.where((x) => x.id == caseId).firstOrNull;
+    if (c == null) return null;
+    return c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+  }
+
+  /// Updates or establishes SessionSchedulingState for a given case.
+  void updateSessionSchedulingState(String caseId, SessionSchedulingState schedulingState) {
+    final idx = _cases.indexWhere((x) => x.id == caseId);
+    if (idx == -1) return;
+
+    final existing = _cases[idx];
+    final updatedHandoff = existing.operationalHandoff?.copyWith(
+      sessionScheduling: schedulingState,
+      isStaffCandidate: schedulingState.isStaffCandidate,
+    );
+
+    _cases[idx] = existing.copyWith(
+      sessionScheduling: schedulingState,
+      isStaffCandidate: schedulingState.isStaffCandidate,
+      operationalHandoff: updatedHandoff,
+    );
+
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Resolves the required panel composition for a specific governance case.
+  RequiredPanelComposition resolvePanelCompositionForCase(String caseId) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found in governance repository'),
+    );
+    return DoctoralPanelCompositionResolver.resolveForProgramme(
+      programme: c.programme,
+      programmeShortForm: c.programmeShortForm,
+      isStaffCandidate: c.isStaffCandidate,
+    );
+  }
+
+  /// Evaluates Appointment Release Readiness for a case.
+  /// Chairperson does NOT block this gate.
+  AppointmentReleaseReadiness checkAppointmentReleaseReadiness(String caseId) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found in governance repository'),
+    );
+
+    final schedState = c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+    if (schedState == null) {
+      return const AppointmentReleaseReadiness(
+        isReady: false,
+        sessionDateEstablished: false,
+        assessorsAvailable: false,
+        noHardConflicts: true,
+        missingGates: ['No SessionSchedulingState record initialized for case'],
+        summary: 'APPOINTMENT RELEASE BLOCKED: Scheduling state not initialized.',
+      );
+    }
+
+    RequiredPanelComposition? comp;
+    try {
+      comp = DoctoralPanelCompositionResolver.resolveForProgramme(
+        programme: c.programme,
+        programmeShortForm: c.programmeShortForm,
+        isStaffCandidate: c.isStaffCandidate || schedState.isStaffCandidate,
+      );
+    } catch (_) {
+      // In case of unsupported programme or Master's, evaluate against available members safely
+    }
+
+    return AppointmentReleaseReadiness.evaluate(schedState, composition: comp);
+  }
+
+  /// Evaluates Final Session Readiness for a case.
+  /// Chairperson confirmation IS required here.
+  FinalSessionReadiness checkFinalSessionReadiness(String caseId, {DateTime? actualDispatchDate}) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found in governance repository'),
+    );
+
+    final schedState = c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+    if (schedState == null) {
+      return const FinalSessionReadiness(
+        isReady: false,
+        appointmentReleaseReady: false,
+        chairpersonConfirmed: false,
+        timelineValid: false,
+        panelCompositionSatisfied: false,
+        missingGates: ['No SessionSchedulingState record initialized for case'],
+        summary: 'FINAL SESSION NOT READY: Scheduling state not initialized.',
+      );
+    }
+
+    RequiredPanelComposition? comp;
+    try {
+      comp = DoctoralPanelCompositionResolver.resolveForProgramme(
+        programme: c.programme,
+        programmeShortForm: c.programmeShortForm,
+        isStaffCandidate: c.isStaffCandidate || schedState.isStaffCandidate,
+      );
+    } catch (_) {
+      // Non-doctoral or unmapped
+    }
+
+    return FinalSessionReadiness.evaluate(schedState, composition: comp, actualDispatchDate: actualDispatchDate);
+  }
+
+  /// Validates reading period timeline with 1 calendar month rule (PGR12-1) or 2 calendar month rule (PGR12-2) and month-end clamping.
+  TimelineGuardResult validateReadingTimeline({
+    required DateTime actualDispatchDate,
+    required DateTime scheduledSessionDate,
+    int? readingPeriodMonths,
+    String? applicationType,
+  }) {
+    return TimelineGuard.validate(
+      actualDispatchDate: actualDispatchDate,
+      scheduledSessionDate: scheduledSessionDate,
+      readingPeriodMonths: readingPeriodMonths,
+      applicationType: applicationType,
+    );
+  }
+
+  // ==========================================================================
+  // PHASE 2B-2 OPERATIONAL TRANSITIONS & SYNCHRONIZATION (Correction 08N-K)
+  // ==========================================================================
+
+  /// Release appointment for a specific nominee on a PGR12 case.
+  /// Precondition: Nominee record exists in panel tracking.
+  void releaseNomineeAppointment({
+    required String caseId,
+    required String nomineeId,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final handoff = c.operationalHandoff;
+    if (handoff == null) {
+      throw const InvalidStateTransitionException(
+        'Cannot release appointment: Operational handoff has not been created.',
+      );
+    }
+
+    // Resolve panel tracking via authoritative effectivePanelTracking fallback
+    var tracking = c.effectivePanelTracking;
+    final member = tracking.getMember(nomineeId);
+    if (member == null) {
+      throw InvalidStateTransitionException(
+        'Cannot release appointment: Nominee $nomineeId not found in panel tracking.',
+      );
+    }
+
+    // Idempotency: If already released or accepted, do not duplicate audit
+    if (member.appointmentStatus == NomineeAppointmentStatus.released ||
+        member.appointmentStatus == NomineeAppointmentStatus.accepted) {
+      return;
+    }
+
+    final updatedMember = member.copyWith(
+      appointmentStatus: NomineeAppointmentStatus.released,
+      appointmentReleasedAt: DateTime.now().toIso8601String(),
+    );
+    final updatedTracking = tracking.updateMember(updatedMember);
+
+    final updatedHandoff = handoff.copyWith(
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Appointment Released: ${member.displayName}',
+      description: 'Official appointment released for ${member.role} following confirmed session date availability.',
+      actor: actor,
+      eventType: 'appointment_release',
+      badgeVariant: OrbitBadgeVariant.info,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Record appointment acceptance or decline response for an individual nominee.
+  /// Precondition: Appointment must have been released.
+  void recordNomineeAppointmentResponse({
+    required String caseId,
+    required String nomineeId,
+    required bool isAccepted,
+    String? remarks,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final tracking = c.effectivePanelTracking;
+    if (tracking.members.isEmpty) {
+      throw const InvalidStateTransitionException(
+        'Cannot record appointment response: Panel tracking not initialized.',
+      );
+    }
+
+    final member = tracking.getMember(nomineeId);
+    if (member == null) {
+      throw InvalidStateTransitionException(
+        'Cannot record appointment response: Nominee $nomineeId not found.',
+      );
+    }
+
+    if (member.appointmentStatus == NomineeAppointmentStatus.notReady) {
+      throw const InvalidStateTransitionException(
+        'Cannot record appointment response: Appointment has not been released yet.',
+      );
+    }
+
+    // Idempotency
+    if (isAccepted && member.appointmentStatus == NomineeAppointmentStatus.accepted) {
+      return;
+    }
+    if (!isAccepted && member.appointmentStatus == NomineeAppointmentStatus.declined) {
+      return;
+    }
+
+    final updatedMember = member.copyWith(
+      appointmentStatus: isAccepted ? NomineeAppointmentStatus.accepted : NomineeAppointmentStatus.declined,
+      appointmentAcceptedAt: isAccepted ? DateTime.now().toIso8601String() : null,
+      appointmentDeclinedAt: isAccepted ? null : DateTime.now().toIso8601String(),
+      appointmentDeclineReason: isAccepted ? null : remarks,
+    );
+    final updatedTracking = tracking.updateMember(updatedMember);
+
+    final handoff = c.operationalHandoff;
+    final updatedHandoff = handoff?.copyWith(
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: isAccepted ? 'Appointment Accepted: ${member.displayName}' : 'Appointment Declined: ${member.displayName}',
+      description: isAccepted
+          ? 'Nominee accepted appointment as ${member.role}.'
+          : 'Nominee declined appointment as ${member.role}. Reason: ${remarks ?? "None provided"}',
+      actor: actor,
+      eventType: isAccepted ? 'appointment_accept' : 'appointment_decline',
+      badgeVariant: isAccepted ? OrbitBadgeVariant.success : OrbitBadgeVariant.critical,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Record Conflict of Interest (COI) declaration for an individual nominee.
+  void recordNomineeCoiDeclaration({
+    required String caseId,
+    required String nomineeId,
+    required bool isClear,
+    String? conflictDetails,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final tracking = c.effectivePanelTracking;
+    if (tracking.members.isEmpty) {
+      throw const InvalidStateTransitionException(
+        'Cannot record COI declaration: Panel tracking not initialized.',
+      );
+    }
+
+    final member = tracking.getMember(nomineeId);
+    if (member == null) {
+      throw InvalidStateTransitionException(
+        'Cannot record COI declaration: Nominee $nomineeId not found.',
+      );
+    }
+
+    // Idempotency
+    if (isClear && member.coiStatus == NomineeCoiStatus.declaredClear) {
+      return;
+    }
+    if (!isClear && member.coiStatus == NomineeCoiStatus.conflictIdentified) {
+      return;
+    }
+
+    final updatedMember = member.copyWith(
+      coiStatus: isClear ? NomineeCoiStatus.declaredClear : NomineeCoiStatus.conflictIdentified,
+      coiDeclaredAt: DateTime.now().toIso8601String(),
+    );
+    final updatedTracking = tracking.updateMember(updatedMember);
+
+    final handoff = c.operationalHandoff;
+    final updatedHandoff = handoff?.copyWith(
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: isClear ? 'COI Clear: ${member.displayName}' : 'COI Conflict Identified: ${member.displayName}',
+      description: isClear
+          ? 'Conflict of Interest declaration clear for ${member.displayName} (${member.role}).'
+          : 'Conflict of Interest identified for ${member.displayName} (${member.role}): ${conflictDetails ?? "Details recorded"}.',
+      actor: actor,
+      eventType: isClear ? 'coi_clear' : 'coi_conflict',
+      badgeVariant: isClear ? OrbitBadgeVariant.success : OrbitBadgeVariant.critical,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Record individual document dispatch for an eligible panel member.
+  /// Precondition: THAT individual member must have Appointment Accepted AND COI Clear.
+  void recordDocumentDispatch({
+    required String caseId,
+    required String nomineeId,
+    DateTime? dispatchDate,
+    String? dispatchReference,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final tracking = c.effectivePanelTracking;
+    if (tracking.members.isEmpty) {
+      throw const InvalidStateTransitionException(
+        'Cannot dispatch documents: Panel tracking not initialized.',
+      );
+    }
+
+    final member = tracking.getMember(nomineeId);
+    if (member == null) {
+      throw InvalidStateTransitionException(
+        'Cannot dispatch documents: Nominee $nomineeId not found.',
+      );
+    }
+
+    // Individual Dispatch Rule: Member must be Accepted + COI Clear
+    if (!member.isClearedForDispatch) {
+      throw const InvalidStateTransitionException(
+        'Cannot dispatch documents: Member must have Accepted appointment and Clear COI.',
+      );
+    }
+
+    final effectiveDispatch = dispatchDate ?? DateTime.now();
+    final dispatchStr = effectiveDispatch.toIso8601String().split('T').first;
+
+    // Idempotency: If already dispatched with identical date and has due date, do not reset reading clock or duplicate audit
+    if (member.actualDispatchDate != null && member.readingDueDate != null) {
+      if (dispatchDate == null || member.actualDispatchDate == dispatchStr) {
+        return;
+      }
+    }
+
+    final readingDueStr = Pgr12ReadingPeriodRule.computeReadingDueDateString(effectiveDispatch, c.applicationType);
+
+    final updatedMember = member.copyWith(
+      actualDispatchDate: dispatchStr,
+      readingDueDate: readingDueStr,
+      reportStatus: ReportReceiptStatus.pending,
+    );
+    final updatedTracking = tracking.updateMember(updatedMember);
+
+    final handoff = c.operationalHandoff;
+    final updatedHandoff = handoff?.copyWith(
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Document Dispatched: ${member.displayName}',
+      description: 'Examination documents dispatched to ${member.displayName} (${member.role}). Reading due date: $readingDueStr. Ref: ${dispatchReference ?? "N/A"}',
+      actor: actor,
+      eventType: 'document_dispatch',
+      badgeVariant: OrbitBadgeVariant.info,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Record receipt of assessment/examination report for an individual member.
+  /// Preconditions:
+  /// 1. Member must have been dispatched documents.
+  /// 2. Non-empty document reference required.
+  void recordReportReceipt({
+    required String caseId,
+    required String nomineeId,
+    required String documentReference,
+    DateTime? receivedDate,
+    required String actor,
+  }) {
+    if (documentReference.trim().isEmpty) {
+      throw const InvalidStateTransitionException(
+        'Cannot record report: Valid document reference is required.',
+      );
+    }
+
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final tracking = c.effectivePanelTracking;
+    if (tracking.members.isEmpty) {
+      throw const InvalidStateTransitionException(
+        'Cannot record report: Panel tracking not initialized.',
+      );
+    }
+
+    final member = tracking.getMember(nomineeId);
+    if (member == null) {
+      throw InvalidStateTransitionException(
+        'Cannot record report: Nominee $nomineeId not found.',
+      );
+    }
+
+    if (member.actualDispatchDate == null || member.readingDueDate == null) {
+      throw const InvalidStateTransitionException(
+        'Cannot record report: Member has not been dispatched documents.',
+      );
+    }
+
+    final effectiveReceived = receivedDate ?? DateTime.now();
+    final receivedStr = effectiveReceived.toIso8601String().split('T').first;
+
+    // Idempotency: If already received with same document reference and status, do not duplicate audit
+    if (member.reportDocumentRef == documentReference &&
+        (member.reportStatus == ReportReceiptStatus.submittedOnTime || member.reportStatus == ReportReceiptStatus.submittedLate)) {
+      return;
+    }
+
+    final dueDate = DateTime.parse(member.readingDueDate!);
+    final dueEndOfDay = DateTime(dueDate.year, dueDate.month, dueDate.day, 23, 59, 59);
+    final isLate = effectiveReceived.isAfter(dueEndOfDay);
+    final reportStatus = isLate ? ReportReceiptStatus.submittedLate : ReportReceiptStatus.submittedOnTime;
+
+    final updatedMember = member.copyWith(
+      reportStatus: reportStatus,
+      reportReceivedAt: receivedStr,
+      reportDocumentRef: documentReference,
+    );
+    final updatedTracking = tracking.updateMember(updatedMember);
+
+    final handoff = c.operationalHandoff;
+    final updatedHandoff = handoff?.copyWith(
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Assessment Report Received: ${member.displayName}',
+      description: 'Report received (${isLate ? "Submitted Late" : "Submitted On Time"}) from ${member.displayName} (${member.role}). Ref: $documentReference',
+      actor: actor,
+      eventType: 'report_received',
+      badgeVariant: isLate ? OrbitBadgeVariant.warning : OrbitBadgeVariant.success,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Confirm Chairperson for the session.
+  /// Preconditions:
+  /// 1. Session date and time established.
+  /// 2. Chairperson confirmed available for established session date/time.
+  /// 3. No role clash with Main/Co-Supervisor or Assessor/Examiner on same case.
+  void confirmChairperson({
+    required String caseId,
+    required String chairpersonPersonId,
+    required String chairpersonName,
+    required bool isAvailableForSession,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final schedState = c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+    if (schedState == null || !schedState.isSessionDateEstablished) {
+      throw const InvalidStateTransitionException(
+        'Cannot confirm Chairperson: Session date and time must be established first.',
+      );
+    }
+
+    if (!isAvailableForSession) {
+      throw const InvalidStateTransitionException(
+        'Cannot confirm Chairperson: Chairperson must be confirmed available for the established session date/time.',
+      );
+    }
+
+    // Role Clash Check: Cannot clash with Supervisors or Examiner Nominees
+    final hasClash = ChairpersonRoleClashDetector.hasRoleClash(
+      chairpersonPersonIdOrName: chairpersonName,
+      chairpersonPersonId: chairpersonPersonId,
+      supervisors: c.paper.supervisors,
+      examinerNominees: c.paper.examinerNominees,
+    );
+
+    if (hasClash) {
+      throw const InvalidStateTransitionException(
+        'Cannot confirm Chairperson: Role clash detected (Chairperson cannot be Supervisor or Assessor/Examiner on same case).',
+      );
+    }
+
+    final handoff = c.operationalHandoff;
+    if (handoff == null) {
+      throw const InvalidStateTransitionException(
+        'Cannot confirm Chairperson: Operational handoff has not been created.',
+      );
+    }
+
+    final tracking = handoff.panelTracking ??
+        PanelExecutionTracking(
+          members: const [],
+          chairperson: null,
+        );
+
+    // Idempotency: If already confirmed with same chairperson, return cleanly
+    if (tracking.chairperson?.nomineeId == chairpersonPersonId &&
+        tracking.chairperson?.isConfirmed == true &&
+        schedState.chairpersonConfirmed == true) {
+      return;
+    }
+
+    final chairRecord = ChairpersonExecutionRecord(
+      nomineeId: chairpersonPersonId,
+      displayName: chairpersonName,
+      isConfirmed: true,
+      confirmedAt: DateTime.now().toIso8601String(),
+    );
+
+    final updatedTracking = tracking.copyWith(chairperson: chairRecord);
+    final updatedSched = schedState.copyWith(chairpersonConfirmed: true);
+
+    final updatedHandoff = handoff.copyWith(
+      panelTracking: updatedTracking,
+      sessionScheduling: updatedSched,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          sessionScheduling: updatedSched,
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Chairperson Confirmed: $chairpersonName',
+      description: 'Chairperson confirmed for session on ${schedState.scheduledDate} ${schedState.scheduledTime}. Role clash validation passed.',
+      actor: actor,
+      eventType: 'chairperson_confirmed',
+      badgeVariant: OrbitBadgeVariant.success,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Update Session Logistics Record (Google Meet link, notice, calendar state).
+  void updateSessionLogistics({
+    required String caseId,
+    required SessionLogisticsRecord logistics,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final handoff = c.operationalHandoff;
+    final schedState = c.sessionScheduling ?? handoff?.sessionScheduling;
+
+    final updatedSched = schedState?.copyWith(sessionLogistics: logistics);
+    final updatedHandoff = handoff?.copyWith(
+      sessionLogistics: logistics,
+      sessionScheduling: updatedSched,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          sessionScheduling: updatedSched,
+          operationalHandoff: updatedHandoff,
+        );
+      }
+      return existing;
+    }).toList();
+
+    if (logistics.isReady) {
+      _addTimelineEvent(
+        caseId: caseId,
+        title: 'Session Logistics Ready',
+        description: 'Session logistics prepared with Google Meet link (${logistics.meetingUrl.isNotEmpty ? logistics.meetingUrl : "Configured"}) and notice readiness.',
+        actor: actor,
+        eventType: 'logistics_ready',
+        badgeVariant: OrbitBadgeVariant.success,
+      );
+    }
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Reschedule session date and time while strictly PRESERVING:
+  /// - Appointment acceptances
+  /// - COI declarations
+  /// - Document dispatch records & actual dispatch dates
+  /// - Reading due dates (no clock reset)
+  /// - Received reports
+  ///
+  /// And REQUIRING RECONFIRMATION of:
+  /// - Assessor/examiner date availability
+  /// - Chairperson date availability
+  /// - Session notice / calendar state
+  void rescheduleSessionDate({
+    required String caseId,
+    required String newDate,
+    required String newTime,
+    required String actor,
+    String? reason,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final schedState = c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+    if (schedState == null) {
+      throw const InvalidStateTransitionException(
+        'Cannot reschedule: Session scheduling state not initialized.',
+      );
+    }
+
+    // Reset member availabilities to Pending for new date
+    final resetAvailabilities = schedState.memberAvailabilities.map((m) {
+      return m.copyWith(
+        availabilityStatus: 'Pending',
+        isConfirmed: false,
+      );
+    }).toList();
+
+    // Reset session logistics notice status
+    final resetLogistics = schedState.sessionLogistics?.copyWith(
+      isNoticeIssued: false,
+      isCalendarInviteSent: false,
+    );
+
+    final updatedSched = schedState.copyWith(
+      scheduledDate: newDate,
+      scheduledTime: newTime,
+      chairpersonConfirmed: false,
+      memberAvailabilities: resetAvailabilities,
+      sessionLogistics: resetLogistics,
+    );
+
+    // Update panelTracking chairperson confirmed status to false while preserving selection and appointment
+    PanelExecutionTracking? updatedTracking = c.operationalHandoff?.panelTracking;
+    if (updatedTracking != null && updatedTracking.chairperson != null) {
+      final chair = updatedTracking.chairperson!.copyWith(isConfirmed: false);
+      updatedTracking = updatedTracking.copyWith(chairperson: chair);
+    }
+
+    final updatedHandoff = c.operationalHandoff?.copyWith(
+      sessionScheduling: updatedSched,
+      sessionLogistics: resetLogistics,
+      panelTracking: updatedTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          sessionScheduling: updatedSched,
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Session Rescheduled: $newDate at $newTime',
+      description: 'Session date/time updated. Appointments, COIs, dispatches, and reports preserved. Availabilities require reconfirmation. Reason: ${reason ?? "Session rescheduled"}',
+      actor: actor,
+      eventType: 'session_rescheduled',
+      badgeVariant: OrbitBadgeVariant.warning,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Reconfirm member availability for an established or revised session date/time.
+  void reconfirmMemberAvailability({
+    required String caseId,
+    required String nomineeId,
+    required bool isAvailable,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final schedState = c.sessionScheduling ?? c.operationalHandoff?.sessionScheduling;
+    if (schedState == null) return;
+
+    final updatedAvailabilities = schedState.memberAvailabilities.map((m) {
+      if (m.nomineeId == nomineeId || m.displayName.toLowerCase() == nomineeId.toLowerCase()) {
+        return m.copyWith(
+          isConfirmed: isAvailable,
+          availabilityStatus: isAvailable ? 'Confirmed' : 'Unavailable',
+        );
+      }
+      return m;
+    }).toList();
+
+    final updatedSched = schedState.copyWith(
+      memberAvailabilities: updatedAvailabilities,
+    );
+
+    final updatedHandoff = c.operationalHandoff?.copyWith(
+      sessionScheduling: updatedSched,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          sessionScheduling: updatedSched,
+          operationalHandoff: updatedHandoff,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Member Availability ${isAvailable ? "Confirmed" : "Unavailable"}: $nomineeId',
+      description: 'Availability for session on ${schedState.scheduledDate} updated to ${isAvailable ? "Available" : "Unavailable"}.',
+      actor: actor,
+      eventType: 'availability_reconfirmed',
+      badgeVariant: isAvailable ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Establish or update session date and time for a case (TASK-01).
+  void establishSessionDate({
+    required String caseId,
+    required String scheduledDate,
+    required String scheduledTime,
+    SessionDeliveryMode deliveryMode = SessionDeliveryMode.online,
+    String? venueOrLink,
+    required String actor,
+  }) {
+    final c = _cases.firstWhere(
+      (x) => x.id == caseId,
+      orElse: () => throw ArgumentError('Case $caseId not found'),
+    );
+
+    final handoff = c.operationalHandoff;
+    if (handoff == null) {
+      throw const InvalidStateTransitionException(
+        'Cannot establish session date: Operational handoff has not been created.',
+      );
+    }
+
+    final existingSched = c.sessionScheduling ?? handoff.sessionScheduling;
+    final members = <PanelMemberAvailability>[];
+    for (final nom in c.paper.examinerNominees) {
+      if (!nom.isNotApplicable) {
+        final existing = existingSched?.memberAvailabilities.where(
+          (m) => m.nomineeId == (nom.id ?? nom.name) || m.displayName == nom.name,
+        ).firstOrNull;
+
+        members.add(
+          PanelMemberAvailability(
+            nomineeId: nom.id ?? nom.name,
+            displayName: nom.name,
+            role: nom.role,
+            isExternal: nom.isExternal,
+            availabilityStatus: existing?.availabilityStatus ?? 'Confirmed',
+            isConfirmed: existing?.isConfirmed ?? true,
+          ),
+        );
+      }
+    }
+
+    final newLogistics = existingSched?.sessionLogistics ??
+        SessionLogisticsRecord(
+          deliveryMode: deliveryMode,
+          meetingPlatform: 'Google Meet',
+          meetingUrl: venueOrLink ?? 'https://meet.google.com/oum-session-${c.candidateId.toLowerCase()}',
+        );
+
+    final updatedSched = SessionSchedulingState(
+      id: existingSched?.id ?? 'SCHED-${c.id}',
+      caseId: c.id,
+      orbitCaseRef: c.orbitCaseRef,
+      applicationType: c.applicationType,
+      candidateId: c.candidateId,
+      candidateName: c.candidateName,
+      awardTier: DoctoralProgrammeRegistry.resolveAwardTier(programme: c.programme) ?? DoctoralAwardTier.phd,
+      scheduledDate: scheduledDate,
+      scheduledTime: scheduledTime,
+      deliveryMode: deliveryMode,
+      venueOrLink: venueOrLink ?? newLogistics.meetingUrl,
+      status: SchedulingStatus.dateEstablished,
+      candidateAvailable: true,
+      memberAvailabilities: members,
+      chairpersonConfirmed: existingSched?.chairpersonConfirmed ?? false,
+      sessionLogistics: newLogistics,
+    );
+
+    // Transition panel nominee appointments from notReady -> readyToRelease
+    PanelExecutionTracking? updatedPanelTracking = c.panelTracking ?? handoff.panelTracking;
+    if (updatedPanelTracking == null) {
+      final memberRecords = c.paper.examinerNominees.map((nom) {
+        return MemberExecutionRecord(
+          nomineeId: nom.id ?? nom.name,
+          displayName: nom.name,
+          role: nom.role,
+          isExternal: nom.isExternal,
+          appointmentStatus: NomineeAppointmentStatus.readyToRelease,
+        );
+      }).toList();
+      updatedPanelTracking = PanelExecutionTracking(
+        members: memberRecords,
+      );
+    } else {
+      final updatedMembers = updatedPanelTracking.members.map((m) {
+        if (m.appointmentStatus == NomineeAppointmentStatus.notReady) {
+          return m.copyWith(appointmentStatus: NomineeAppointmentStatus.readyToRelease);
+        }
+        return m;
+      }).toList();
+      updatedPanelTracking = updatedPanelTracking.copyWith(members: updatedMembers);
+    }
+
+    final updatedHandoff = handoff.copyWith(
+      sessionScheduling: updatedSched,
+      sessionLogistics: newLogistics,
+      panelTracking: updatedPanelTracking,
+    );
+
+    _cases = _cases.map((existing) {
+      if (existing.id == caseId) {
+        return existing.copyWith(
+          sessionScheduling: updatedSched,
+          operationalHandoff: updatedHandoff,
+          panelTracking: updatedPanelTracking,
+        );
+      }
+      return existing;
+    }).toList();
+
+    _addTimelineEvent(
+      caseId: caseId,
+      title: 'Session Date Established: $scheduledDate at $scheduledTime',
+      description: 'Session date & time coordinated. Delivery format: ${deliveryMode == SessionDeliveryMode.online ? "Online (Google Meet)" : "In-Person"}. Panel availability confirmed.',
+      actor: actor,
+      eventType: 'session_date_established',
+      badgeVariant: OrbitBadgeVariant.success,
+    );
+
+    _syncOperationalTasks(caseId);
+    MockGovernanceRepository.persistCases(_cases);
+    notifyListeners();
+  }
+
+  /// Dynamically derives the accurate operational next action for a governance case,
+  /// supporting mixed per-member states for PGR12 cases.
+  static String deriveDynamicNextAction(GovernanceCase c) {
+    final handoff = c.operationalHandoff;
+    if (handoff == null) return 'Awaiting operational handoff generation';
+
+    final isPgr12 = c.applicationType.toUpperCase().contains('PGR12') ||
+        c.applicationType.toUpperCase().contains('PROPOSAL') ||
+        c.applicationType.toUpperCase().contains('VIVA') ||
+        c.applicationType.toUpperCase().contains('ASSESSOR') ||
+        c.applicationType.toUpperCase().contains('EXAMINER');
+
+    if (!isPgr12) {
+      return handoff.nextRequiredAction;
+    }
+
+    final isPgr1 = c.applicationType.contains('PGR12-1') || c.applicationType.toLowerCase().contains('proposal');
+    final roleLabel = isPgr1 ? 'Assessor' : 'Examiner';
+
+    if (c.hasMissingPanelNominees) {
+      return 'Action Required: Missing $roleLabel Nomination Records';
+    }
+
+    final panelTracking = handoff.panelTracking;
+    final members = panelTracking?.members ?? [];
+
+    if (members.isEmpty) {
+      return 'Action Required: Missing $roleLabel Nomination Records';
+    }
+
+    int replacementCount = 0;
+    int readingCount = 0;
+    int reportsReceivedCount = 0;
+    int readyForDispatchCount = 0;
+    int awaitingCoiCount = 0;
+    int awaitingAcceptanceCount = 0;
+    int notReleasedCount = 0;
+
+    for (final m in members) {
+      if (m.appointmentStatus == NomineeAppointmentStatus.declined ||
+          m.coiStatus == NomineeCoiStatus.conflictIdentified) {
+        replacementCount++;
+      } else if (m.isReportReceived) {
+        reportsReceivedCount++;
+      } else if (m.isDispatched) {
+        readingCount++;
+      } else if (m.isClearedForDispatch) {
+        readyForDispatchCount++;
+      } else if (m.isAppointmentAccepted && !m.isCoiClear) {
+        awaitingCoiCount++;
+      } else if (m.appointmentStatus == NomineeAppointmentStatus.released) {
+        awaitingAcceptanceCount++;
+      } else {
+        notReleasedCount++;
+      }
+    }
+
+    if (replacementCount > 0) {
+      return '$roleLabel REPLACEMENT REQUIRED ($replacementCount member${replacementCount > 1 ? "s" : ""})';
+    }
+
+    final sched = c.sessionScheduling ?? handoff.sessionScheduling;
+    final isChairReady = panelTracking?.isChairpersonReady == true && (sched?.chairpersonConfirmed == true);
+    final isLogisticsReady = (handoff.sessionLogistics?.isReady == true) || (sched?.isLogisticsReady == true);
+
+    // If all reports received
+    if (reportsReceivedCount == members.length) {
+      if (sched == null || !sched.isSessionDateEstablished) {
+        return 'Establish $roleLabel Session Date & Time';
+      }
+      if (!isChairReady) {
+        return 'Confirm Independent Chairperson (TASK-05)';
+      }
+      if (!isLogisticsReady) {
+        return 'Complete Session Logistics & Notice (TASK-06)';
+      }
+      return 'All Operational Tasks Complete — Ready for Session';
+    }
+
+    // Lane 1: Assessor Appointments & Dispatches
+    if (notReleasedCount > 0) {
+      return 'Release $roleLabel Appointment Packages ($notReleasedCount pending)';
+    }
+    if (awaitingAcceptanceCount > 0) {
+      return 'Awaiting $roleLabel Acceptance ($awaitingAcceptanceCount pending)';
+    }
+    if (awaitingCoiCount > 0) {
+      return 'Awaiting $roleLabel COI Declaration ($awaitingCoiCount pending)';
+    }
+    if (readyForDispatchCount > 0) {
+      return 'Dispatch Documents & Start 1-Month Reading Clock ($readyForDispatchCount ready)';
+    }
+
+    // Mixed panel operations summary
+    final List<String> parts = [];
+    if (reportsReceivedCount > 0) {
+      parts.add('$reportsReceivedCount Report${reportsReceivedCount > 1 ? "s" : ""} Received');
+    }
+    if (readingCount > 0) {
+      parts.add('$readingCount $roleLabel${readingCount > 1 ? "s" : ""} Reading');
+    }
+    if (readyForDispatchCount > 0) {
+      parts.add('$readyForDispatchCount Ready for Dispatch');
+    }
+
+    if (parts.isNotEmpty) {
+      return 'Panel Operations — ${parts.join("; ")}';
+    }
+
+    return 'Progress Panel Operations';
+  }
+
+  /// Synchronize operational parent tasks (TASK-01 through TASK-06) based on underlying operational state.
+  void syncOperationalTasks(String caseId) {
+    _syncOperationalTasks(caseId);
+    notifyListeners();
+  }
+
+  void _syncOperationalTasks(String caseId) {
+    final idx = _cases.indexWhere((x) => x.id == caseId);
+    if (idx == -1) return;
+
+    final c = _cases[idx];
+    final handoff = c.operationalHandoff;
+    if (handoff == null) return;
+
+    final schedState = c.sessionScheduling ?? handoff.sessionScheduling;
+    final panelTracking = c.effectivePanelTracking;
+
+    final isPgr12 = c.applicationType.toUpperCase().contains('PGR12') ||
+        c.applicationType.toUpperCase().contains('PROPOSAL') ||
+        c.applicationType.toUpperCase().contains('VIVA') ||
+        c.applicationType.toUpperCase().contains('ASSESSOR') ||
+        c.applicationType.toUpperCase().contains('EXAMINER');
+
+    final bool t01Complete;
+    final bool t02Complete;
+    final bool t03Complete;
+    final bool t04Complete;
+    final bool t05Complete;
+    final bool t06Complete;
+
+    if (isPgr12) {
+      // Revised PGR12-1 / PGR12-2 Parallel Dependency Workflow:
+      // T01: Verify Nominees & Issue Appointments
+      t01Complete = panelTracking.members.isNotEmpty &&
+          panelTracking.members.every((m) =>
+              m.appointmentStatus != NomineeAppointmentStatus.notReady &&
+              m.appointmentStatus != NomineeAppointmentStatus.readyToRelease);
+      // T02: Acceptance & COI Clearance
+      t02Complete = panelTracking.members.isNotEmpty &&
+          panelTracking.areAllAcceptancesComplete &&
+          panelTracking.areAllCoiClear;
+      // T03: Dispatch & Start Reading Period
+      t03Complete = panelTracking.members.isNotEmpty && panelTracking.areAllDispatchesComplete;
+      // T04: Receive Reports (Reading Period)
+      t04Complete = panelTracking.members.isNotEmpty && panelTracking.areAllReportsReceived;
+      // T05: Tentative Date & Independent Chairperson
+      t05Complete = schedState != null &&
+          schedState.isSessionDateEstablished &&
+          panelTracking.isChairpersonReady &&
+          (schedState.chairpersonConfirmed == true);
+      // T06: Availability Confirmation & Session Logistics
+      t06Complete = (handoff.sessionLogistics?.isReady == true || schedState?.isLogisticsReady == true) &&
+          (schedState?.memberAvailabilities.isNotEmpty == true &&
+              schedState!.memberAvailabilities.every((m) => m.isConfirmed));
+    } else {
+      t01Complete = schedState != null && schedState.isSessionDateEstablished && !schedState.hasHardConflicts;
+      t02Complete = panelTracking.areAllAcceptancesComplete && panelTracking.areAllCoiClear;
+      t03Complete = panelTracking.areAllDispatchesComplete;
+      t04Complete = panelTracking.areAllReportsReceived;
+      t05Complete = panelTracking.isChairpersonReady && (schedState?.chairpersonConfirmed == true);
+      t06Complete = (handoff.sessionLogistics?.isReady == true) || (schedState?.isLogisticsReady == true);
+    }
+
+    final updatedTasks = handoff.tasks.map((t) {
+      if (t.id.endsWith('-01')) {
+        return t.copyWith(
+          isCompleted: t01Complete,
+          completedAt: t01Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      } else if (t.id.endsWith('-02')) {
+        return t.copyWith(
+          isCompleted: t02Complete,
+          completedAt: t02Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      } else if (t.id.endsWith('-03')) {
+        return t.copyWith(
+          isCompleted: t03Complete,
+          completedAt: t03Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      } else if (t.id.endsWith('-04')) {
+        return t.copyWith(
+          isCompleted: t04Complete,
+          completedAt: t04Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      } else if (t.id.endsWith('-05')) {
+        return t.copyWith(
+          isCompleted: t05Complete,
+          completedAt: t05Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      } else if (t.id.endsWith('-06')) {
+        return t.copyWith(
+          isCompleted: t06Complete,
+          completedAt: t06Complete ? (t.completedAt ?? '25 Sep 2026') : null,
+        );
+      }
+      return t;
+    }).toList();
+
+    final dynamicNextAction = deriveDynamicNextAction(c);
+
+    final updatedHandoff = handoff.copyWith(
+      panelTracking: panelTracking,
+      tasks: updatedTasks,
+      nextRequiredAction: dynamicNextAction,
+      executionStatus: (t01Complete && t02Complete && t03Complete && t04Complete && t05Complete && t06Complete)
+          ? 'Final Session Ready'
+          : 'In Execution',
+    );
+
+    _cases[idx] = c.copyWith(
+      operationalHandoff: updatedHandoff,
+      panelTracking: panelTracking,
+    );
+
+    // Sync granular, dependency-aware execution tasks into MockWorkloadRepository
+    if (isPgr12) {
+      final isPgr1 = c.applicationType.contains('PGR12-1') || c.applicationType.toLowerCase().contains('proposal');
+      final roleLabel = isPgr1 ? 'Assessor' : 'Examiner';
+      final docTerminology = isPgr1 ? 'Proposal Documents' : 'Thesis Documents';
+      final primary = c.currentOwner.isNotEmpty ? c.currentOwner : 'Operational Lead';
+      final backup = c.backupOwner.isNotEmpty ? c.backupOwner : 'Assistant Registrar';
+
+      final syncedTasks = <TeamTask>[];
+
+      // TASK-01 Session Date
+      syncedTasks.add(
+        TeamTask(
+          id: 'TASK-${c.id}-T01',
+          title: 'Establish & Confirm Session Date — ${c.candidateName}',
+          category: 'Scheduling',
+          caseReference: '${c.orbitCaseRef} · ${c.candidateName} (${c.candidateId})',
+          primaryOwner: primary,
+          backupOwner: backup,
+          priority: TaskPriority.high,
+          dueDate: schedState?.scheduledDate ?? 'Tentative',
+          estimatedEffortHours: 1.5,
+          status: t01Complete ? TaskStatus.completed : TaskStatus.assigned,
+          isExecutionTask: true,
+          candidateId: c.candidateId,
+          governanceCaseId: c.id,
+          operationalHandoffId: handoff.id,
+          applicationType: c.applicationType,
+          completedAt: t01Complete ? (schedState?.scheduledDate ?? '2026-09-12') : null,
+        ),
+      );
+
+      // Per-member granular tasks
+      for (final m in panelTracking.members) {
+          final isDeclined = m.appointmentStatus == NomineeAppointmentStatus.declined;
+          final isConflict = m.coiStatus == NomineeCoiStatus.conflictIdentified;
+          final isApptDone = m.isAppointmentAccepted;
+          final isCoiDone = m.isCoiClear;
+          final isDispatchDone = m.isDispatched;
+          final isReportDone = m.isReportReceived;
+
+          if (isDeclined || isConflict) {
+            syncedTasks.add(
+              TeamTask(
+                id: 'TASK-${c.id}-REPLACE-${m.nomineeId}',
+                title: 'Arrange Replacement for ${m.displayName} (${m.role})',
+                category: 'Governance Exceptions',
+                caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+                primaryOwner: primary,
+                backupOwner: backup,
+                priority: TaskPriority.critical,
+                dueDate: 'Immediate',
+                estimatedEffortHours: 2.0,
+                status: TaskStatus.assigned,
+                isExecutionTask: true,
+                candidateId: c.candidateId,
+                governanceCaseId: c.id,
+                operationalHandoffId: handoff.id,
+                applicationType: c.applicationType,
+              ),
+            );
+          } else {
+            // Member Appt & COI task
+            syncedTasks.add(
+              TeamTask(
+                id: 'TASK-${c.id}-APPT-${m.nomineeId}',
+                title: 'Process $roleLabel Appointment & COI — ${m.displayName}',
+                category: 'Panel Operations',
+                caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+                primaryOwner: primary,
+                backupOwner: backup,
+                priority: TaskPriority.high,
+                dueDate: schedState?.scheduledDate ?? 'Pending',
+                estimatedEffortHours: 1.0,
+                status: (isApptDone && isCoiDone)
+                    ? TaskStatus.completed
+                    : (t01Complete ? TaskStatus.assigned : TaskStatus.awaitingExternal),
+                dependsOnTaskIds: ['TASK-${c.id}-T01'],
+                isExecutionTask: true,
+                candidateId: c.candidateId,
+                governanceCaseId: c.id,
+                operationalHandoffId: handoff.id,
+                applicationType: c.applicationType,
+                completedAt: (isApptDone && isCoiDone) ? (m.coiDeclaredAt ?? '2026-09-12') : null,
+              ),
+            );
+
+            // Member Dispatch task
+            syncedTasks.add(
+              TeamTask(
+                id: 'TASK-${c.id}-DISPATCH-${m.nomineeId}',
+                title: 'Dispatch $docTerminology — ${m.displayName}',
+                category: 'Document Dispatch',
+                caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+                primaryOwner: backup,
+                backupOwner: primary,
+                priority: TaskPriority.high,
+                dueDate: m.actualDispatchDate ?? 'Pending COI',
+                estimatedEffortHours: 1.0,
+                status: isDispatchDone
+                    ? TaskStatus.completed
+                    : ((isApptDone && isCoiDone) ? TaskStatus.assigned : TaskStatus.awaitingExternal),
+                dependsOnTaskIds: ['TASK-${c.id}-APPT-${m.nomineeId}'],
+                isExecutionTask: true,
+                candidateId: c.candidateId,
+                governanceCaseId: c.id,
+                operationalHandoffId: handoff.id,
+                applicationType: c.applicationType,
+                completedAt: isDispatchDone ? (m.actualDispatchDate ?? '2026-09-12') : null,
+              ),
+            );
+
+            final int readingMonths = Pgr12ReadingPeriodRule.getReadingPeriodMonths(c.applicationType);
+            final String defaultDue = '$readingMonths Month${readingMonths > 1 ? "s" : ""} from Dispatch';
+            final String reportPrefix = c.applicationType.contains('PGR12-2') ? 'Track Thesis Examination Report' : 'Track Assessment Report';
+            final String reportTitle = '$reportPrefix — ${m.displayName}';
+
+            // Member Report Tracking task
+            syncedTasks.add(
+              TeamTask(
+                id: 'TASK-${c.id}-REPORT-${m.nomineeId}',
+                title: reportTitle,
+                category: 'Report Tracking',
+                caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+                primaryOwner: primary,
+                backupOwner: backup,
+                priority: TaskPriority.high,
+                dueDate: m.readingDueDate ?? defaultDue,
+                estimatedEffortHours: 1.5,
+                status: isReportDone
+                    ? TaskStatus.completed
+                    : (isDispatchDone ? TaskStatus.inProgress : TaskStatus.awaitingExternal),
+                dependsOnTaskIds: ['TASK-${c.id}-DISPATCH-${m.nomineeId}'],
+                isExecutionTask: true,
+                candidateId: c.candidateId,
+                governanceCaseId: c.id,
+                operationalHandoffId: handoff.id,
+                applicationType: c.applicationType,
+                completedAt: isReportDone ? (m.reportReceivedAt ?? '2026-09-12') : null,
+              ),
+            );
+          }
+        }
+
+      // Chairperson Confirmation task
+      syncedTasks.add(
+        TeamTask(
+          id: 'TASK-${c.id}-T05',
+          title: 'Confirm Independent Chairperson — ${c.candidateName}',
+          category: 'Governance',
+          caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+          primaryOwner: primary,
+          backupOwner: backup,
+          priority: TaskPriority.medium,
+          dueDate: schedState?.scheduledDate ?? 'Pending',
+          estimatedEffortHours: 1.0,
+          status: t05Complete
+              ? TaskStatus.completed
+              : (t01Complete ? TaskStatus.assigned : TaskStatus.awaitingExternal),
+          dependsOnTaskIds: ['TASK-${c.id}-T01'],
+          isExecutionTask: true,
+          candidateId: c.candidateId,
+          governanceCaseId: c.id,
+          operationalHandoffId: handoff.id,
+          applicationType: c.applicationType,
+          completedAt: t05Complete ? '2026-09-12' : null,
+        ),
+      );
+
+      // Session Logistics task
+      syncedTasks.add(
+        TeamTask(
+          id: 'TASK-${c.id}-T06',
+          title: 'Configure Session Logistics & Notice — ${c.candidateName}',
+          category: 'Logistics',
+          caseReference: '${c.orbitCaseRef} · ${c.candidateName}',
+          primaryOwner: backup,
+          backupOwner: primary,
+          priority: TaskPriority.medium,
+          dueDate: schedState?.scheduledDate ?? 'Pending',
+          estimatedEffortHours: 1.0,
+          status: t06Complete
+              ? TaskStatus.completed
+              : (t05Complete ? TaskStatus.assigned : TaskStatus.awaitingExternal),
+          dependsOnTaskIds: ['TASK-${c.id}-T05'],
+          isExecutionTask: true,
+          candidateId: c.candidateId,
+          governanceCaseId: c.id,
+          operationalHandoffId: handoff.id,
+          applicationType: c.applicationType,
+          completedAt: t06Complete ? '2026-09-12' : null,
+        ),
+      );
+
+      MockWorkloadRepository.addExecutionTasks(syncedTasks);
+    }
+  }
 }
+
 

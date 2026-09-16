@@ -22,7 +22,7 @@ class GovernanceCommandOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 7-Stage Governance Lifecycle Pipeline Summary (Matches M01 100%)
         _buildLifecyclePipelineMatrix(context),

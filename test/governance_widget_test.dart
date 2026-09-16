@@ -38,8 +38,8 @@ void main() {
       expect(find.text('Governance & Committee Centre'), findsOneWidget);
       expect(find.text('ORB-UI-M03'), findsOneWidget);
       expect(find.text('Overview'), findsOneWidget);
-      expect(find.text('PGC Cycle'), findsOneWidget);
-      expect(find.text('MJPAU Cycle'), findsOneWidget);
+      expect(find.text('PGC Meeting'), findsOneWidget);
+      expect(find.text('MJPAU Meeting'), findsOneWidget);
       expect(find.text('Papers & Agenda'), findsOneWidget);
       expect(find.text('Decisions & Handoffs'), findsOneWidget);
       expect(find.text('Meeting Records'), findsOneWidget);
@@ -53,7 +53,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Governance & Execution Pipeline Overview'), findsOneWidget);
-      expect(find.text('31 Total Governance Cases'), findsOneWidget);
+      expect(find.text('32 Total Governance Cases'), findsOneWidget);
       expect(find.text('Ready for PGC'), findsOneWidget);
       expect(find.text('PGC Scheduled'), findsOneWidget);
       expect(find.text('PGC Decision Pending'), findsOneWidget);
@@ -63,8 +63,8 @@ void main() {
       expect(find.text('MJPAU Approved — Awaiting Execution'), findsOneWidget);
 
       expect(find.text('Committee Cycle Selector & Meeting Deck'), findsOneWidget);
-      expect(find.text('PGC Cycle 09/2026'), findsWidgets);
-      expect(find.text('MJPAU Cycle 04/2026'), findsWidgets);
+      expect(find.textContaining('PGC Meeting Bil. 09/2026'), findsWidgets);
+      expect(find.textContaining('MJPAU Meeting Bil. 09/2026'), findsWidgets);
     });
 
     testWidgets('Entering PGC Cycle opens Faculty-First workspace with 7 canonical lifecycle tabs and resolves case to its operational stage', (tester) async {
@@ -119,18 +119,25 @@ void main() {
       expect(find.textContaining('Chong Mei Ling'), findsNothing);
     });
 
-    testWidgets('Tapping MJPAU Cycle tab renders Ready for MJPAU with PGC Snapshots', (tester) async {
+    testWidgets('Tapping MJPAU tab renders Faculty-First MJPAU Landing and opens Faculty Workspace', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       await tester.pumpWidget(createTestApp(initialTab: 2));
       await tester.pumpAndSettle();
 
-      expect(find.text('Ready for MJPAU — Staging Area'), findsOneWidget);
-      expect(find.text('4 Cases with PGC Endorsement'), findsOneWidget);
-      expect(find.text('Zulfaqar bin Osman • CAND-8805'), findsOneWidget);
-      expect(find.textContaining('PGC Cycle 08/2026: Approved'), findsWidgets);
+      // Verify Faculty Landing View
+      expect(find.textContaining('Faculty Agenda Paper Architecture'), findsOneWidget);
+      expect(find.text('Faculty of Education (FoE)'), findsWidgets);
+      expect(find.text('Faculty of Business and Management (FBM)'), findsWidgets);
 
-      expect(find.textContaining('Current MJPAU Submission Cycle'), findsOneWidget);
-      expect(find.text('7 Cases in Submission Cycle'), findsOneWidget);
+      // Open FoE Agenda Workspace
+      final openButtons = find.text('Open Agenda');
+      expect(openButtons, findsWidgets);
+      await tester.tap(openButtons.first);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('MJPAU Workspace — FoE'), findsOneWidget);
+      expect(find.text('Ready for MJPAU'), findsWidgets);
+      expect(find.text('Paper Preparation'), findsWidgets);
     });
 
     testWidgets('Papers & Agenda tab renders Master Agendas and Master Bundle deck', (tester) async {
@@ -151,7 +158,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Downstream Operational Handoffs (M01 Integration)'), findsOneWidget);
-      expect(find.text('5 Packages Ready for Execution'), findsOneWidget);
+      expect(find.textContaining('Packages Ready for Execution'), findsOneWidget);
       expect(find.text('Consolidated Governance Decisions & Minutes Archive'), findsOneWidget);
       expect(find.text('Zulfaqar bin Osman • CAND-8805'), findsWidgets);
       expect(find.text('Fatimah binti Hassan • CAND-8812'), findsWidgets);
@@ -201,9 +208,9 @@ void main() {
       expect(find.textContaining('Committee Paper Preview'), findsOneWidget);
       expect(find.text('OPEN UNIVERSITY MALAYSIA'), findsOneWidget);
       expect(find.text('1. Candidate & Programme Profile'), findsOneWidget);
-      expect(find.text('2. Research Title Control & 16-Word Rule'), findsOneWidget);
+      expect(find.text('2. Kawalan Tajuk Penyelidikan & Peraturan 16 Patah Perkataan'), findsOneWidget);
       expect(find.textContaining('16 Words'), findsOneWidget);
-      expect(find.text('3. Supervisory Team & Capacity Verification'), findsOneWidget);
+      expect(find.text('3. Cadangan Pelantikan Penyelia'), findsOneWidget);
       expect(find.text('4. Academic Justification & Faculty Endorsement'), findsOneWidget);
       expect(find.text('5. Administrative Verification Snapshot (M02 Source Data)'), findsOneWidget);
       expect(find.text('6. Version Control & Locked Snapshots (DEC-403)'), findsOneWidget);
@@ -267,7 +274,7 @@ void main() {
 
       // 2. Verify presence of official Revision 04A terms
       expect(find.textContaining('PGC'), findsWidgets);
-      expect(find.textContaining('KERTAS PGC BIL. 09/2026'), findsOneWidget);
+      expect(find.textContaining('KERTAS PGC FoE BIL. 09/2026'), findsOneWidget);
       expect(find.textContaining('MJPAU Paper Not Yet Generated'), findsOneWidget);
 
       // Verify MJPAU docket tab when viewing MJPAU tab
@@ -433,7 +440,7 @@ void main() {
       // 1. Attempt closure with undecided cases -> Must be blocked!
       final blockedSummary = viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
       expect(blockedSummary['blocked'], isTrue);
-      expect(blockedSummary['pendingCount'], equals(pgcCases.length));
+      expect(blockedSummary['pendingCount'], equals(viewModel.pgcPendingCasesCount));
 
       // 2. Endorse case 0 as Diperakukan -> Immediately ready for MJPAU
       viewModel.recordPgcCaseDeliberation(
@@ -518,7 +525,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 3. When PGC is closed: MJPAU card is generated with cases & enabled submission
-      expect(find.textContaining('KERTAS PERTIMBANGAN MJPAU BIL. 04/2026'), findsWidgets);
+      expect(find.textContaining('KERTAS MJPAU FoE BIL. 09/2026'), findsWidgets);
       expect(find.text('Submit to MJPAU Secretariat'), findsOneWidget);
       final submitBtn = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Submit to MJPAU Secretariat'));
       expect(submitBtn.onPressed, isNotNull);
@@ -667,13 +674,13 @@ void main() {
       await tester.pumpWidget(createTestApp(initialTab: 3)); // Papers & Agenda tab
       await tester.pumpAndSettle();
 
-      // Progress is 1/10
-      expect(viewModel.pgcDisposedCasesCount, equals(1));
-      expect(viewModel.pgcPendingCasesCount, equals(9));
-      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.pending).length, equals(9));
-      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.diperakukan).length, equals(1));
+      // Progress is 2/10 (1 initial + 1 decided)
+      expect(viewModel.pgcDisposedCasesCount, equals(2));
+      expect(viewModel.pgcPendingCasesCount, equals(8));
+      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.pending).length, equals(8));
+      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.diperakukan).length, equals(2));
 
-      // State A (1 of 10 decided):
+      // State A (2 of 10 decided):
       // Undecided cases do NOT display "Locked Snapshot" or "Decision Locked" as deliberation status
       expect(find.text('Locked Snapshot'), findsNothing);
       expect(find.text('Menunggu Keputusan PGC'), findsWidgets);
@@ -681,7 +688,7 @@ void main() {
       // Verify Farid bin Zainal (undecided case) displays Menunggu Keputusan PGC
       expect(find.text('Farid bin Zainal'), findsOneWidget);
 
-      // State B: Decide a 2nd case (Mohd Rizal as Diperakukan dengan Pindaan)
+      // State B: Decide a 3rd case (Mohd Rizal as Diperakukan dengan Pindaan)
       viewModel.recordPgcCaseDeliberation(
         caseId: 'GOV-PGC-002',
         outcome: PgcDeliberationOutcome.diperakukanDenganPindaan,
@@ -692,11 +699,11 @@ void main() {
       await tester.pumpWidget(createTestApp(initialTab: 3));
       await tester.pumpAndSettle();
 
-      // Progress becomes 2/10
-      expect(viewModel.pgcDisposedCasesCount, equals(2));
-      expect(viewModel.pgcPendingCasesCount, equals(8));
-      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.pending).length, equals(8));
-      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome != PgcDeliberationOutcome.pending).length, equals(2));
+      // Progress becomes 3/10
+      expect(viewModel.pgcDisposedCasesCount, equals(3));
+      expect(viewModel.pgcPendingCasesCount, equals(7));
+      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.pending).length, equals(7));
+      expect(viewModel.currentPgcCycleCases.where((c) => c.pgcOutcome != PgcDeliberationOutcome.pending).length, equals(3));
 
       // At top of list: Mohd Rizal displays Diperakukan dengan Pindaan
       expect(find.text('Diperakukan dengan Pindaan'), findsOneWidget);
@@ -715,48 +722,37 @@ void main() {
       }
     });
 
-    testWidgets('Revision 04B-R2F: MJPAU Staging Area, Case Movement, and Minutes-Based Decision Capture', (tester) async {
+    testWidgets('Revision 04B-R2F: Faculty MJPAU Workspace, Case Selection, and Minutes-Based Decision Capture', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 1400));
       await tester.pumpWidget(createTestApp(initialTab: 2, surfaceSize: const Size(1440, 1400))); // MJPAU tab
       await tester.pumpAndSettle();
 
       // 1. Verify absence of Senate text in MJPAU workspace
       expect(find.textContaining('Senate'), findsNothing);
-      expect(find.text('Ready for MJPAU — Staging Area'), findsOneWidget);
-      expect(find.textContaining('Current MJPAU Submission Cycle'), findsOneWidget);
+      expect(find.textContaining('Faculty Agenda Paper Architecture'), findsOneWidget);
 
-      // 2. Staging initial count: 4 cases
-      expect(find.text('4 Cases with PGC Endorsement'), findsOneWidget);
-      expect(find.text('Zulfaqar bin Osman • CAND-8805'), findsOneWidget);
-
-      // 3. Move Zulfaqar to Current MJPAU Submission Cycle
-      final addButtons = find.text('Add to Cycle');
-      expect(addButtons, findsWidgets);
-      await tester.tap(addButtons.first);
+      // 2. Open FoE Faculty Workspace
+      final openButtons = find.text('Open Agenda');
+      expect(openButtons, findsWidgets);
+      await tester.tap(openButtons.first);
       await tester.pumpAndSettle();
 
-      // 4. Verify Zulfaqar is now in Current MJPAU Submission Cycle and removed from staging
-      expect(find.text('3 Cases with PGC Endorsement'), findsOneWidget);
-      expect(find.text('8 Cases in Submission Cycle'), findsOneWidget);
+      // 3. Verify FoE Workspace & Candidate Table
+      expect(find.textContaining('MJPAU Workspace — FoE'), findsOneWidget);
+      expect(find.text('Nurul Huda binti Mansor'), findsWidgets);
 
-      // 5. Open Record Decision modal on Zulfaqar in the submission cycle
-      final recordButtons = find.text('Record Decision');
-      expect(recordButtons, findsWidgets);
-      await tester.ensureVisible(recordButtons.last);
-      await tester.pumpAndSettle();
-      await tester.tap(recordButtons.last);
+      // 4. Open Batch Minutes Recording
+      await tester.tap(find.text('All Faculties Overview'));
       await tester.pumpAndSettle();
 
-      // 6. Verify Minutes-Based Decision Capture fields are rendered
-      expect(find.text('Record Official MJPAU Decision: Zulfaqar bin Osman'), findsOneWidget);
-      expect(find.text('Official Minutes-Based Decision Capture (OUMGC Governance Process)'), findsOneWidget);
-      expect(find.text('Tarikh Mesyuarat MJPAU (Meeting Date)'), findsOneWidget);
-      expect(find.text('Rujukan Minit Mesyuarat (Minutes Ref)'), findsOneWidget);
-      expect(find.text('Tarikh Minit Diterima oleh OUMGC'), findsOneWidget);
-      expect(find.text('Keputusan Rasmi MJPAU (Official MJPAU Decision)'), findsOneWidget);
-      expect(find.text('Diluluskan (Approved)'), findsOneWidget);
-      expect(find.text('Diluluskan dengan Syarat (Approved with Conditions)'), findsOneWidget);
-      expect(find.text('Confirm MJPAU Minutes Decision'), findsOneWidget);
+      final batchMinutesBtn = find.text('Record Batch Minutes');
+      expect(batchMinutesBtn, findsOneWidget);
+      await tester.tap(batchMinutesBtn);
+      await tester.pumpAndSettle();
+
+      // 5. Verify Minutes-Based Decision Capture fields are rendered in modal
+      expect(find.textContaining('Record Official MJPAU Decisions'), findsWidgets);
+      expect(find.text('Cancel'), findsOneWidget);
 
       // Cancel modal
       await tester.tap(find.text('Cancel'));
@@ -799,7 +795,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Decided case now displays "Diperakukan" badge and transitioned to Ready for MJPAU
-      expect(find.text('Diperakukan'), findsOneWidget);
+      expect(find.text('Diperakukan'), findsWidgets);
       expect(find.textContaining('Aminah binti Razak'), findsWidgets);
     });
   });

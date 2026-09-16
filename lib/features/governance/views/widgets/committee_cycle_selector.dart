@@ -65,7 +65,7 @@ class CommitteeCycleSelector extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          cycle.cycleCode,
+                          GovernanceMeetingHelper.formatMeetingTitle(cycle.committee, cycle.cycleCode),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
@@ -121,7 +121,7 @@ class CommitteeCycleSelector extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  activeCycle.cycleCode,
+                                  GovernanceMeetingHelper.formatMeetingTitle(activeCycle.committee, activeCycle.cycleCode),
                                   style: OrbitTypography.body(fontWeight: FontWeight.w800),
                                 ),
                                 const SizedBox(height: 2),

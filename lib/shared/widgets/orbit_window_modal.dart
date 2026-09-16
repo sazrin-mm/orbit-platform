@@ -32,6 +32,7 @@ class OrbitWindowModal extends StatefulWidget {
     this.onWindowStateChanged,
     this.normalMaxWidth = 940,
     this.normalMaxHeight = 820,
+    this.widthRatio,
     this.initialState = OrbitWindowState.normal,
   });
 
@@ -48,6 +49,7 @@ class OrbitWindowModal extends StatefulWidget {
   final ValueChanged<OrbitWindowState>? onWindowStateChanged;
   final double normalMaxWidth;
   final double normalMaxHeight;
+  final double? widthRatio;
   final OrbitWindowState initialState;
 
   @override
@@ -165,7 +167,13 @@ class _OrbitWindowModalState extends State<OrbitWindowModal> {
 
     // Normal or Maximised Mode
     final isMaximised = _windowState == OrbitWindowState.maximised;
-    final dialogWidth = isMaximised ? screenSize.width * 0.96 : widget.normalMaxWidth;
+    final double targetNormalWidth = widget.widthRatio != null
+        ? (screenSize.width * widget.widthRatio!).clamp(
+            screenSize.width < 900 ? screenSize.width * 0.94 : 760.0,
+            widget.normalMaxWidth,
+          )
+        : widget.normalMaxWidth;
+    final dialogWidth = isMaximised ? screenSize.width * 0.96 : targetNormalWidth;
     final dialogHeight = isMaximised ? screenSize.height * 0.94 : widget.normalMaxHeight;
 
     return Dialog(
@@ -312,7 +320,9 @@ class _OrbitWindowModalState extends State<OrbitWindowModal> {
 
             // Modal Body
             Expanded(
-              child: widget.body,
+              child: SelectionArea(
+                child: widget.body,
+              ),
             ),
 
             // Modal Footer (if provided)

@@ -7,6 +7,7 @@ import '../../../../shared/widgets/orbit_card.dart';
 import '../../models/governance_models.dart';
 import '../../view_models/governance_view_model.dart';
 import 'committee_paper_preview_modal.dart';
+import 'pgr12/pgr12_operational_workspace_modal.dart';
 import 'record_mjpau_outcome_modal.dart';
 
 /// Decisions & Handoffs View: Consolidated decisions archive and downstream operational handoffs to M01.
@@ -26,6 +27,8 @@ class DecisionsAndHandoffsView extends StatefulWidget {
 
 class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
   String _selectedCommitteeFilter = 'All';
+  String _selectedExecutionFilter = 'All';
+  final Set<String> _expandedHandoffCases = {};
 
   @override
   Widget build(BuildContext context) {
@@ -35,10 +38,23 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
       return true;
     }).toList();
 
-    final handoffCases = widget.viewModel.cases.where((c) => c.operationalHandoff != null).toList();
+    final handoffCases = widget.viewModel.cases.where((c) {
+      if (c.operationalHandoff == null) return false;
+      if (_selectedExecutionFilter == 'All') return true;
+      if (_selectedExecutionFilter == 'Pending') {
+        return c.operationalHandoff!.executionStatus.toLowerCase().contains('pending') ||
+            c.operationalHandoff!.completedTasksCount < c.operationalHandoff!.totalTasksCount;
+      }
+      if (_selectedExecutionFilter == 'Completed') {
+        return c.operationalHandoff!.executionStatus.toLowerCase().contains('completed') ||
+            (c.operationalHandoff!.totalTasksCount > 0 &&
+                c.operationalHandoff!.completedTasksCount == c.operationalHandoff!.totalTasksCount);
+      }
+      return true;
+    }).toList();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // SECTION 1: Downstream Operational Handoffs (M01 Integration)
         _buildDownstreamHandoffsSection(context, handoffCases),
@@ -56,8 +72,10 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
       title: 'Consolidated Governance Decisions & Minutes Archive',
       subtitle: 'Authoritative register of all formal committee outcomes across PGC and MJPAU cycles',
       titleIcon: Icons.menu_book_rounded,
-      headerAction: Row(
-        mainAxisSize: MainAxisSize.min,
+      headerAction: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           ElevatedButton.icon(
             onPressed: () {
@@ -76,21 +94,19 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
             icon: const Icon(Icons.note_add_rounded, size: 13),
             label: const Text('Record MJPAU Outcome', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
           ChoiceChip(
             label: const Text('All Committees', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
             selected: _selectedCommitteeFilter == 'All',
             onSelected: (_) => setState(() => _selectedCommitteeFilter = 'All'),
             visualDensity: VisualDensity.compact,
           ),
-          const SizedBox(width: 4),
           ChoiceChip(
             label: const Text('PGC Decisions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
             selected: _selectedCommitteeFilter == 'PGC',
             onSelected: (_) => setState(() => _selectedCommitteeFilter = 'PGC'),
             visualDensity: VisualDensity.compact,
           ),
-          const SizedBox(width: 4),
           ChoiceChip(
             label: const Text('MJPAU Decisions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
             selected: _selectedCommitteeFilter == 'MJPAU',
@@ -279,9 +295,35 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
       title: 'Downstream Operational Handoffs (M01 Integration)',
       subtitle: 'Cases approved by MJPAU routed automatically to Manager Command Centre execution queue with 4-Tier ownership',
       titleIcon: Icons.forward_to_inbox_rounded,
-      headerAction: OrbitBadge(
-        label: '${handoffCases.length} Packages Ready for Execution',
-        variant: OrbitBadgeVariant.success,
+      headerAction: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          ChoiceChip(
+            label: const Text('All Handoffs', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            selected: _selectedExecutionFilter == 'All',
+            onSelected: (_) => setState(() => _selectedExecutionFilter = 'All'),
+            visualDensity: VisualDensity.compact,
+          ),
+          ChoiceChip(
+            label: const Text('Pending Tasks', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            selected: _selectedExecutionFilter == 'Pending',
+            onSelected: (_) => setState(() => _selectedExecutionFilter = 'Pending'),
+            visualDensity: VisualDensity.compact,
+          ),
+          ChoiceChip(
+            label: const Text('Fully Executed', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            selected: _selectedExecutionFilter == 'Completed',
+            onSelected: (_) => setState(() => _selectedExecutionFilter = 'Completed'),
+            visualDensity: VisualDensity.compact,
+          ),
+          const SizedBox(width: 4),
+          OrbitBadge(
+            label: '${handoffCases.length} Packages Ready for Execution',
+            variant: OrbitBadgeVariant.success,
+          ),
+        ],
       ),
       padding: const EdgeInsets.all(OrbitSpacing.md),
       child: Column(
@@ -321,119 +363,360 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
 
           const SizedBox(height: OrbitSpacing.md),
 
-          // Handoffs list
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: handoffCases.length,
-            separatorBuilder: (_, _) => const SizedBox(height: OrbitSpacing.sm),
-            itemBuilder: (context, index) {
-              final c = handoffCases[index];
-              final handoff = c.operationalHandoff!;
-
-              return Container(
-                padding: const EdgeInsets.all(OrbitSpacing.md),
-                decoration: BoxDecoration(
-                  color: OrbitColors.surface,
-                  borderRadius: OrbitSpacing.borderRadiusMd,
-                  border: Border.all(color: OrbitColors.border),
-                ),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isDesktop = constraints.maxWidth >= 950;
-
-                    final iconWidget = const Icon(Icons.check_circle_outline_rounded, size: 16, color: OrbitColors.success);
-
-                    final candidateWidget = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${handoff.candidateName} • ${handoff.candidateId}',
-                          style: OrbitTypography.bodySmall(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          '${handoff.applicationType} • Approved: ${handoff.approvalDate}',
-                          style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted),
-                        ),
-                      ],
-                    );
-
-                    final actionDetailsWidget = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Next Action: ${handoff.nextRequiredAction}',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: OrbitColors.textPrimary),
-                        ),
-                        Text(
-                          'Team: ${handoff.operationalTeam} • Primary: ${handoff.primaryOwner}',
-                          style: const TextStyle(fontSize: 10.5, color: OrbitColors.textSecondary),
-                        ),
-                      ],
-                    );
-
-                    final statusWidget = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        OrbitBadge(label: handoff.executionStatus, variant: OrbitBadgeVariant.warning),
-                        const SizedBox(height: 2),
-                        Text('Handoff: ${handoff.handoffDate}', style: const TextStyle(fontSize: 10, color: OrbitColors.textMuted)),
-                      ],
-                    );
-
-                    final viewButton = TextButton(
-                      onPressed: () {
-                        CommitteePaperPreviewModal.show(
-                          context,
-                          governanceCase: c,
-                          viewModel: widget.viewModel,
-                          onFinalisePaper: (_) {},
-                        );
-                      },
-                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: OrbitColors.blueHorizon),
-                      child: const Text('View Record', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                    );
-
-                    if (isDesktop) {
-                      return Row(
-                        children: [
-                          iconWidget,
-                          const SizedBox(width: 8),
-                          Expanded(flex: 3, child: candidateWidget),
-                          Expanded(flex: 4, child: actionDetailsWidget),
-                          Expanded(flex: 2, child: statusWidget),
-                          viewButton,
-                        ],
-                      );
-                    } else {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              iconWidget,
-                              const SizedBox(width: 8),
-                              Expanded(child: candidateWidget),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          actionDetailsWidget,
-                          const SizedBox(height: 4),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              statusWidget,
-                              viewButton,
-                            ],
-                          ),
-                        ],
-                      );
-                    }
-                  },
+          // Desktop column alignment header
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 950) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: OrbitSpacing.md, vertical: 4),
+                child: Row(
+                  children: const [
+                    SizedBox(width: 24), // icon offset
+                    Expanded(
+                      flex: 30,
+                      child: Text(
+                        'CASE',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
+                      ),
+                    ),
+                    SizedBox(width: OrbitSpacing.md),
+                    Expanded(
+                      flex: 36,
+                      child: Text(
+                        'NEXT ACTION / OWNERSHIP',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
+                      ),
+                    ),
+                    SizedBox(width: OrbitSpacing.md),
+                    SizedBox(
+                      width: 145,
+                      child: Text(
+                        'STATUS / HANDOFF DATE',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
+                      ),
+                    ),
+                    SizedBox(width: OrbitSpacing.sm),
+                    SizedBox(
+                      width: 250,
+                      child: Text(
+                        'ACTIONS',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
+                      ),
+                    ),
+                  ],
                 ),
               );
             },
           ),
+          const SizedBox(height: 4),
+
+          // Handoffs list
+          if (handoffCases.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(OrbitSpacing.xl),
+              alignment: Alignment.center,
+              child: const Text('No operational handoffs matching current filter.', style: TextStyle(fontSize: 12, color: OrbitColors.textMuted)),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: handoffCases.length,
+              separatorBuilder: (_, _) => const SizedBox(height: OrbitSpacing.sm),
+              itemBuilder: (context, index) {
+                final c = handoffCases[index];
+                final handoff = c.operationalHandoff!;
+                final isExpanded = _expandedHandoffCases.contains(c.id);
+
+                return Container(
+                  padding: const EdgeInsets.all(OrbitSpacing.md),
+                  decoration: BoxDecoration(
+                    color: OrbitColors.surface,
+                    borderRadius: OrbitSpacing.borderRadiusMd,
+                    border: Border.all(color: isExpanded ? OrbitColors.blueHorizon.withValues(alpha: 0.5) : OrbitColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isDesktop = constraints.maxWidth >= 950;
+
+                          final iconWidget = const Icon(Icons.check_circle_outline_rounded, size: 16, color: OrbitColors.success);
+
+                          final candidateWidget = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${handoff.candidateName} • ${handoff.candidateId}',
+                                style: OrbitTypography.bodySmall(fontWeight: FontWeight.w700),
+                              ),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 2,
+                                children: [
+                                  Text(
+                                    '${handoff.applicationType} • Approved: ${handoff.approvalDate}',
+                                    style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted),
+                                  ),
+                                  if (handoff.minutesReference != null)
+                                    OrbitBadge(label: handoff.minutesReference!, variant: OrbitBadgeVariant.secondary),
+                                ],
+                              ),
+                            ],
+                          );
+
+                          final actionDetailsWidget = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Next Action: ${GovernanceViewModel.deriveDynamicNextAction(c)}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: OrbitColors.textPrimary),
+                              ),
+                              Text(
+                                'Team: ${handoff.operationalTeam} • Primary: ${handoff.primaryOwner}',
+                                style: const TextStyle(fontSize: 10.5, color: OrbitColors.textSecondary),
+                              ),
+                              if (handoff.tasks.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(2),
+                                        child: LinearProgressIndicator(
+                                          value: handoff.taskProgressRatio,
+                                          minHeight: 4,
+                                          backgroundColor: OrbitColors.border,
+                                          valueColor: AlwaysStoppedAnimation<Color>(
+                                            handoff.taskProgressRatio == 1.0 ? OrbitColors.success : OrbitColors.blueHorizon,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${handoff.completedTasksCount}/${handoff.totalTasksCount} tasks',
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: OrbitColors.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          );
+
+                          final statusWidget = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              OrbitBadge(
+                                label: handoff.executionStatus,
+                                variant: handoff.executionStatus.toLowerCase().contains('completed')
+                                    ? OrbitBadgeVariant.success
+                                    : OrbitBadgeVariant.warning,
+                              ),
+                              const SizedBox(height: 2),
+                              Text('Handoff: ${handoff.handoffDate}', style: const TextStyle(fontSize: 10, color: OrbitColors.textMuted)),
+                            ],
+                          );
+
+                          final isPgr12 = c.applicationType.contains('PGR12') ||
+                              c.applicationType.toLowerCase().contains('proposal') ||
+                              c.applicationType.toLowerCase().contains('viva');
+
+                          final actionButtons = Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (isPgr12)
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Pgr12OperationalWorkspaceModal.show(
+                                      context,
+                                      governanceCase: c,
+                                      viewModel: widget.viewModel,
+                                    );
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: OrbitColors.blueHorizon,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  icon: const Icon(Icons.assignment_turned_in_rounded, size: 12),
+                                  label: const Text('Open Workspace', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+                                ),
+                              if (handoff.tasks.isNotEmpty)
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    setState(() {
+                                      if (isExpanded) {
+                                        _expandedHandoffCases.remove(c.id);
+                                      } else {
+                                        _expandedHandoffCases.add(c.id);
+                                      }
+                                    });
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: Icon(
+                                    isExpanded ? Icons.expand_less_rounded : Icons.checklist_rounded,
+                                    size: 12,
+                                  ),
+                                  label: Text(
+                                    isExpanded ? 'Hide Checklist' : 'Tasks (${handoff.completedTasksCount}/${handoff.totalTasksCount})',
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              TextButton(
+                                onPressed: () {
+                                  CommitteePaperPreviewModal.show(
+                                    context,
+                                    governanceCase: c,
+                                    viewModel: widget.viewModel,
+                                    onFinalisePaper: (_) {},
+                                  );
+                                },
+                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: OrbitColors.blueHorizon),
+                                child: const Text('View Record', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          );
+
+                          if (isDesktop) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                iconWidget,
+                                const SizedBox(width: 8),
+                                Expanded(flex: 30, child: candidateWidget),
+                                const SizedBox(width: OrbitSpacing.md),
+                                Expanded(flex: 36, child: actionDetailsWidget),
+                                const SizedBox(width: OrbitSpacing.md),
+                                SizedBox(width: 145, child: statusWidget),
+                                const SizedBox(width: OrbitSpacing.sm),
+                                SizedBox(
+                                  width: 250,
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: actionButtons,
+                                  ),
+                                ),
+                              ],
+                            );
+                          } else {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    iconWidget,
+                                    const SizedBox(width: 8),
+                                    Expanded(child: candidateWidget),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                actionDetailsWidget,
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    statusWidget,
+                                    actionButtons,
+                                  ],
+                                ),
+                              ],
+                            );
+                          }
+                        },
+                      ),
+                      if (isExpanded && handoff.tasks.isNotEmpty) ...[
+                        const SizedBox(height: OrbitSpacing.sm),
+                        const Divider(height: 1),
+                        const SizedBox(height: OrbitSpacing.xs),
+                        Container(
+                          padding: const EdgeInsets.all(OrbitSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: OrbitColors.surfaceSubdued.withValues(alpha: 0.5),
+                            borderRadius: OrbitSpacing.borderRadiusSm,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.assignment_turned_in_rounded, size: 14, color: OrbitColors.blueHorizon),
+                                  const SizedBox(width: 6),
+                                  const Text('Downstream Execution Checklist', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                  const Spacer(),
+                                  Text(
+                                    '${(handoff.taskProgressRatio * 100).toInt()}% Completed',
+                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              ...handoff.tasks.map((task) {
+                                return InkWell(
+                                  onTap: () {
+                                    widget.viewModel.updateHandoffTaskStatus(
+                                      caseId: c.id,
+                                      taskId: task.id,
+                                      isCompleted: !task.isCompleted,
+                                      actor: 'Manager Command Centre',
+                                    );
+                                    setState(() {});
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 3),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          task.isCompleted ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                                          size: 15,
+                                          color: task.isCompleted ? OrbitColors.success : OrbitColors.textMuted,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            task.title,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              decoration: task.isCompleted ? TextDecoration.lineThrough : null,
+                                              color: task.isCompleted ? OrbitColors.textMuted : OrbitColors.textPrimary,
+                                              fontWeight: task.isCompleted ? FontWeight.normal : FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: OrbitColors.surface,
+                                            borderRadius: BorderRadius.circular(3),
+                                            border: Border.all(color: OrbitColors.border),
+                                          ),
+                                          child: Text(
+                                            task.owner,
+                                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: OrbitColors.textSecondary),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );

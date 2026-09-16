@@ -3,6 +3,7 @@ import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
+import '../models/governance_models.dart';
 import '../view_models/governance_view_model.dart';
 import 'widgets/decisions_and_handoffs_view.dart';
 import 'widgets/governance_command_overview.dart';
@@ -36,8 +37,8 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
 
   static const List<String> _tabLabels = [
     'Overview',
-    'PGC Cycle',
-    'MJPAU Cycle',
+    'PGC Meeting',
+    'MJPAU Meeting',
     'Papers & Agenda',
     'Decisions & Handoffs',
     'Meeting Records',
@@ -59,7 +60,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
       });
     }
     _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
+      if (_tabController.index != widget.viewModel.selectedTabIndex) {
         widget.viewModel.selectTab(_tabController.index);
       }
     });
@@ -93,7 +94,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(OrbitSpacing.xl),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Header & Breadcrumbs
                 _buildHeader(context),
@@ -117,6 +118,11 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
 
   Widget _buildHeader(BuildContext context) {
     final activeCycle = widget.viewModel.activeCycle;
+    final isMjpau = widget.viewModel.selectedTabIndex == 2 || _tabController.index == 2;
+    final activeMjpauCycle = widget.viewModel.cycles.firstWhere(
+      (c) => c.committee == CommitteeType.mjpau,
+      orElse: () => widget.viewModel.cycles.last,
+    );
 
     return Container(
       padding: const EdgeInsets.all(OrbitSpacing.lg),
@@ -163,8 +169,12 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
                         variant: OrbitBadgeVariant.primary,
                       ),
                       OrbitBadge(
-                        label: activeCycle?.cycleCode ?? 'PGC Cycle 09/2026',
-                        variant: OrbitBadgeVariant.info,
+                        label: isMjpau
+                            ? GovernanceMeetingHelper.formatMeetingTitle(CommitteeType.mjpau, activeMjpauCycle.cycleCode)
+                            : (activeCycle != null
+                                ? GovernanceMeetingHelper.formatMeetingTitle(activeCycle.committee, activeCycle.cycleCode)
+                                : 'PGC Meeting Bil. 09/2026'),
+                        variant: isMjpau ? OrbitBadgeVariant.violet : OrbitBadgeVariant.info,
                       ),
                     ],
                   ),
@@ -248,6 +258,9 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
       ),
       child: TabBar(
         controller: _tabController,
+        onTap: (index) {
+          widget.viewModel.selectTab(index);
+        },
         isScrollable: true,
         tabAlignment: TabAlignment.start,
         labelColor: OrbitColors.blueHorizon,
@@ -263,7 +276,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('PGC Cycle'),
+                const Text('PGC Meeting'),
                 const SizedBox(width: 6),
                 _buildTabBadge(widget.viewModel.countReadyForPgc + widget.viewModel.countPgcScheduled),
               ],
@@ -273,7 +286,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('MJPAU Cycle'),
+                const Text('MJPAU Meeting'),
                 const SizedBox(width: 6),
                 _buildTabBadge(widget.viewModel.countReadyForMjpau + widget.viewModel.countMjpauScheduled),
               ],

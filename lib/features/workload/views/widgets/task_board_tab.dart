@@ -8,8 +8,11 @@ import '../../models/workload_data.dart';
 import '../../view_models/workload_view_model.dart';
 import 'assign_task_modal.dart';
 
-/// Tab 2: Task Board & Operational Docket
-class TaskBoardTab extends StatelessWidget {
+import '../../../../config/institution_config.dart';
+
+/// Tab 2: Task Board & Operational Docket with Simple-First Consolidated Case Work Packages
+/// and Role-Based Officer ("My Work") vs Manager View.
+class TaskBoardTab extends StatefulWidget {
   const TaskBoardTab({
     super.key,
     required this.viewModel,
@@ -28,9 +31,425 @@ class TaskBoardTab extends StatelessWidget {
   ];
 
   @override
+  State<TaskBoardTab> createState() => _TaskBoardTabState();
+}
+
+class _TaskBoardTabState extends State<TaskBoardTab> {
+  bool _forceManagerView = false;
+
+  @override
   Widget build(BuildContext context) {
-    final tasks = viewModel.filteredTasks;
-    final staffList = viewModel.staffWorkloads;
+    return ValueListenableBuilder<OrbitUserProfile>(
+      valueListenable: InstitutionConfig.activeProfileNotifier,
+      builder: (context, activeProfile, _) {
+        final tasks = widget.viewModel.filteredTasks;
+        final staffList = widget.viewModel.staffWorkloads;
+
+        if (activeProfile.isOfficer && !_forceManagerView) {
+          return _buildOfficerMyWorkView(context, activeProfile);
+        }
+
+        return _buildManagerView(context, activeProfile, tasks, staffList);
+      },
+    );
+  }
+
+  // ===========================================================================
+  // OFFICER VIEW ("MY WORK" - SIMPLE-FIRST ACTION-CENTRIC EXPERIENCE)
+  // ===========================================================================
+
+  Widget _buildOfficerMyWorkView(BuildContext context, OrbitUserProfile activeProfile) {
+    final myTasks = widget.viewModel.myTasks;
+
+    // Group execution tasks by governanceCaseId for this officer
+    final Map<String, List<TeamTask>> myCaseGroups = {};
+    final List<TeamTask> myStandaloneTasks = [];
+
+    for (final task in myTasks) {
+      if (task.governanceCaseId != null && task.governanceCaseId!.isNotEmpty) {
+        myCaseGroups.putIfAbsent(task.governanceCaseId!, () => []).add(task);
+      } else {
+        myStandaloneTasks.add(task);
+      }
+    }
+
+    final int totalCases = myCaseGroups.length;
+    final int actionRequiredCount = myTasks.where((t) => t.status == TaskStatus.assigned || t.status == TaskStatus.dueSoon || t.status == TaskStatus.overdue).length;
+    final int awaitingCount = myTasks.where((t) => t.status == TaskStatus.awaitingExternal || t.status == TaskStatus.inProgress).length;
+    final int completedCount = myTasks.where((t) => t.status == TaskStatus.completed).length;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(OrbitSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. Officer Header Banner with View Switcher
+          Container(
+            padding: const EdgeInsets.all(OrbitSpacing.lg),
+            decoration: BoxDecoration(
+              color: OrbitColors.surface,
+              borderRadius: OrbitSpacing.borderRadiusMd,
+              border: Border.all(color: OrbitColors.border),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: OrbitColors.blueHorizon.withValues(alpha: 0.12),
+                  child: const Icon(Icons.person_pin_rounded, color: OrbitColors.blueHorizon, size: 24),
+                ),
+                const SizedBox(width: OrbitSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'My Work Queue — ${activeProfile.name}',
+                            style: OrbitTypography.sectionTitle(),
+                          ),
+                          const SizedBox(width: 8),
+                          OrbitBadge(
+                            label: activeProfile.title,
+                            variant: OrbitBadgeVariant.primary,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Operational tasks and case packages directly assigned to you. Complete actions to progress candidature.',
+                        style: TextStyle(fontSize: 12, color: OrbitColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() => _forceManagerView = true),
+                  icon: const Icon(Icons.table_chart_outlined, size: 16),
+                  label: const Text('View Full Team Docket'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: OrbitSpacing.lg),
+
+          // 2. Quick Stat Metrics Bar
+          Row(
+            children: [
+              Expanded(
+                child: _buildOfficerStatCard(
+                  title: 'Assigned Cases',
+                  value: '$totalCases',
+                  subtitle: 'Active candidate work packages',
+                  icon: Icons.folder_shared_outlined,
+                  color: OrbitColors.blueHorizon,
+                ),
+              ),
+              const SizedBox(width: OrbitSpacing.md),
+              Expanded(
+                child: _buildOfficerStatCard(
+                  title: 'Action Required',
+                  value: '$actionRequiredCount',
+                  subtitle: 'Pending your direct execution',
+                  icon: Icons.notification_important_outlined,
+                  color: actionRequiredCount > 0 ? OrbitColors.critical : OrbitColors.success,
+                ),
+              ),
+              const SizedBox(width: OrbitSpacing.md),
+              Expanded(
+                child: _buildOfficerStatCard(
+                  title: 'Reading / External',
+                  value: '$awaitingCount',
+                  subtitle: 'Active reading clock / reports',
+                  icon: Icons.hourglass_top_rounded,
+                  color: OrbitColors.muniraViolet,
+                ),
+              ),
+              const SizedBox(width: OrbitSpacing.md),
+              Expanded(
+                child: _buildOfficerStatCard(
+                  title: 'Completed Milestones',
+                  value: '$completedCount',
+                  subtitle: 'Executed governance tasks',
+                  icon: Icons.task_alt_rounded,
+                  color: OrbitColors.success,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: OrbitSpacing.xl),
+
+          // 3. Section Title
+          Text(
+            'ASSIGNED CANDIDATE WORK PACKAGES',
+            style: OrbitTypography.tableHeader(color: OrbitColors.textMuted),
+          ),
+          const SizedBox(height: OrbitSpacing.sm),
+
+          // 4. Action Cards List
+          if (myCaseGroups.isEmpty && myStandaloneTasks.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(OrbitSpacing.xxl),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: OrbitColors.surface,
+                borderRadius: OrbitSpacing.borderRadiusMd,
+                border: Border.all(color: OrbitColors.border),
+              ),
+              child: Column(
+                children: [
+                  const Icon(Icons.check_circle_outline_rounded, size: 48, color: OrbitColors.success),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No active tasks assigned to ${activeProfile.name}',
+                    style: OrbitTypography.subsectionTitle(),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Your work queue is all clear. Use the profile switcher or toggle "Full Team Docket" to inspect all tasks.',
+                    style: TextStyle(fontSize: 12, color: OrbitColors.textSecondary),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            ...myCaseGroups.entries.map((entry) {
+              return _buildOfficerCaseCard(context, entry.key, entry.value);
+            }),
+            if (myStandaloneTasks.isNotEmpty) ...[
+              const SizedBox(height: OrbitSpacing.lg),
+              Text('STANDALONE TASKS', style: OrbitTypography.tableHeader(color: OrbitColors.textMuted)),
+              const SizedBox(height: OrbitSpacing.sm),
+              ...myStandaloneTasks.map((t) => _TaskRow(task: t, viewModel: widget.viewModel)),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfficerStatCard({
+    required String title,
+    required String value,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(OrbitSpacing.md),
+      decoration: BoxDecoration(
+        color: OrbitColors.surface,
+        borderRadius: OrbitSpacing.borderRadiusMd,
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: OrbitSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color),
+                ),
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(fontSize: 10, color: OrbitColors.textSecondary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfficerCaseCard(BuildContext context, String caseId, List<TeamTask> tasks) {
+    final first = tasks.first;
+    final String candidateName = first.caseReference?.split('·').last.trim() ?? first.candidateId ?? caseId;
+    final String caseRef = first.caseReference?.split('·').first.trim() ?? caseId;
+    final String appType = first.applicationType ?? 'PGR12';
+    final int doneCount = tasks.where((t) => t.isCompleted).length;
+    final int totalCount = tasks.length;
+    final bool allDone = doneCount == totalCount;
+
+    // Find the current active task that needs action
+    final nextTask = tasks.where((t) => !t.isCompleted).firstOrNull ?? tasks.first;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: OrbitSpacing.md),
+      decoration: BoxDecoration(
+        color: OrbitColors.surface,
+        borderRadius: OrbitSpacing.borderRadiusMd,
+        border: Border.all(
+          color: allDone ? OrbitColors.success.withValues(alpha: 0.5) : OrbitColors.border,
+          width: allDone ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Case Header
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: OrbitSpacing.lg, vertical: OrbitSpacing.md),
+            decoration: BoxDecoration(
+              color: OrbitColors.surfaceSubdued.withValues(alpha: 0.5),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.school_rounded, size: 18, color: OrbitColors.blueHorizon),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            candidateName,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: OrbitColors.textPrimary),
+                          ),
+                          const SizedBox(width: 8),
+                          OrbitBadge(
+                            label: appType,
+                            variant: OrbitBadgeVariant.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '• $caseRef',
+                            style: const TextStyle(fontSize: 11.5, color: OrbitColors.textMuted, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                OrbitBadge(
+                  label: allDone ? 'ALL COMPLETED ($doneCount/$totalCount)' : '$doneCount/$totalCount COMPLETED',
+                  variant: allDone ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
+                ),
+              ],
+            ),
+          ),
+
+          // Next Required Action Box
+          Padding(
+            padding: const EdgeInsets.all(OrbitSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(OrbitSpacing.sm + 2),
+                  decoration: BoxDecoration(
+                    color: allDone
+                        ? OrbitColors.success.withValues(alpha: 0.08)
+                        : OrbitColors.blueHorizon.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: allDone
+                          ? OrbitColors.success.withValues(alpha: 0.3)
+                          : OrbitColors.blueHorizon.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        allDone ? Icons.check_circle_rounded : Icons.play_circle_fill_rounded,
+                        size: 18,
+                        color: allDone ? OrbitColors.success : OrbitColors.blueHorizon,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              allDone ? 'All Operational Milestones Completed' : 'CURRENT REQUIRED ACTION',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: allDone ? OrbitColors.success : OrbitColors.blueHorizon,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              allDone ? 'Candidature is fully ready for session execution.' : nextTask.title,
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!allDone) ...[
+                        const SizedBox(width: 8),
+                        OrbitBadge(
+                          label: 'Due: ${nextTask.dueDate}',
+                          variant: OrbitBadgeVariant.warning,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: OrbitSpacing.md),
+
+                // Task Sub-list with Expandable Details
+                _CaseWorkPackageRow(
+                  caseId: caseId,
+                  tasks: tasks,
+                  viewModel: widget.viewModel,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // MANAGER VIEW (CONSOLIDATED TEAM DOCKET & WORKLOAD ALLOCATION)
+  // ===========================================================================
+
+  Widget _buildManagerView(
+    BuildContext context,
+    OrbitUserProfile activeProfile,
+    List<TeamTask> tasks,
+    List<StaffWorkload> staffList,
+  ) {
+    // Simple-First Grouping: Group execution tasks by governanceCaseId to prevent manager clutter
+    final Map<String, List<TeamTask>> caseGroups = {};
+    final List<TeamTask> standaloneTasks = [];
+
+    for (final task in tasks) {
+      if (task.governanceCaseId != null && task.governanceCaseId!.isNotEmpty) {
+        caseGroups.putIfAbsent(task.governanceCaseId!, () => []).add(task);
+      } else {
+        standaloneTasks.add(task);
+      }
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(OrbitSpacing.xl),
@@ -41,21 +460,39 @@ class TaskBoardTab extends StatelessWidget {
           OrbitCard(
             title: 'Task Assignment Board & Operational Docket',
             subtitle:
-                'Monitor case progression, 4-tier task ownership, and pending operational actions',
+                'Consolidated case work packages and operational tasks across team members',
             titleIcon: Icons.view_kanban_outlined,
-            headerAction: ElevatedButton.icon(
-              onPressed: () => AssignTaskModal.show(context, viewModel),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('+ Assign Task'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: OrbitColors.blueHorizon,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: OrbitSpacing.md,
-                  vertical: OrbitSpacing.xs + 2,
+            headerAction: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (activeProfile.isOfficer)
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _forceManagerView = false),
+                    icon: const Icon(Icons.person_pin_rounded, size: 16),
+                    label: const Text('Back to My Work View'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OrbitSpacing.md,
+                        vertical: OrbitSpacing.xs + 2,
+                      ),
+                    ),
+                  ),
+                if (activeProfile.isOfficer) const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: () => AssignTaskModal.show(context, widget.viewModel),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('+ Assign Task'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: OrbitColors.blueHorizon,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OrbitSpacing.md,
+                      vertical: OrbitSpacing.xs + 2,
+                    ),
+                    elevation: 0,
+                  ),
                 ),
-                elevation: 0,
-              ),
+              ],
             ),
             padding: EdgeInsets.zero,
             child: Column(
@@ -76,9 +513,9 @@ class TaskBoardTab extends StatelessWidget {
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            children: statusFilters.map((filter) {
+                            children: TaskBoardTab.statusFilters.map((filter) {
                               final isSelected =
-                                  viewModel.taskStatusFilter == filter;
+                                  widget.viewModel.taskStatusFilter == filter;
 
                               return Padding(
                                 padding: const EdgeInsets.only(
@@ -109,7 +546,7 @@ class TaskBoardTab extends StatelessWidget {
                                     ),
                                   ),
                                   onSelected: (_) =>
-                                      viewModel.setTaskStatusFilter(filter),
+                                      widget.viewModel.setTaskStatusFilter(filter),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 4,
                                     vertical: 0,
@@ -135,7 +572,7 @@ class TaskBoardTab extends StatelessWidget {
                               Border.all(color: OrbitColors.border, width: 1),
                         ),
                         child: DropdownButton<String>(
-                          value: viewModel.staffFilter ?? 'All',
+                          value: widget.viewModel.staffFilter ?? 'All',
                           underline: const SizedBox(),
                           icon: const Icon(Icons.arrow_drop_down_rounded,
                               size: 18),
@@ -156,7 +593,7 @@ class TaskBoardTab extends StatelessWidget {
                             }),
                           ],
                           onChanged: (v) {
-                            viewModel
+                            widget.viewModel
                                 .setStaffFilter(v == 'All' ? null : v);
                           },
                         ),
@@ -192,7 +629,7 @@ class TaskBoardTab extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     flex: 26,
-                                    child: Text('TASK / CASE DOCKET',
+                                    child: Text('CASE WORK PACKAGE / TASK',
                                         style: OrbitTypography.tableHeader()),
                                   ),
                                   Expanded(
@@ -222,7 +659,7 @@ class TaskBoardTab extends StatelessWidget {
                                   ),
                                   Expanded(
                                     flex: 18,
-                                    child: Text('STATUS',
+                                    child: Text('STATUS / READINESS',
                                         style: OrbitTypography.tableHeader()),
                                   ),
                                   const SizedBox(width: 40),
@@ -244,11 +681,19 @@ class TaskBoardTab extends StatelessWidget {
                                   ),
                                 ),
                               )
-                            else
-                              ...tasks.map((task) => _TaskRow(
-                                    task: task,
-                                    viewModel: viewModel,
+                            else ...[
+                              // 1. Consolidated Case Work Packages
+                              ...caseGroups.entries.map((entry) => _CaseWorkPackageRow(
+                                    caseId: entry.key,
+                                    tasks: entry.value,
+                                    viewModel: widget.viewModel,
                                   )),
+                              // 2. Standalone Tasks
+                              ...standaloneTasks.map((task) => _TaskRow(
+                                    task: task,
+                                    viewModel: widget.viewModel,
+                                  )),
+                            ],
                           ],
                         ),
                       ),
@@ -264,14 +709,389 @@ class TaskBoardTab extends StatelessWidget {
   }
 }
 
+/// Consolidated Single-Row Work Package for Governance Cases with 1-click drill-down.
+class _CaseWorkPackageRow extends StatefulWidget {
+  const _CaseWorkPackageRow({
+    required this.caseId,
+    required this.tasks,
+    required this.viewModel,
+  });
+
+  final String caseId;
+  final List<TeamTask> tasks;
+  final WorkloadViewModel viewModel;
+
+  @override
+  State<_CaseWorkPackageRow> createState() => _CaseWorkPackageRowState();
+}
+
+class _CaseWorkPackageRowState extends State<_CaseWorkPackageRow> {
+  bool _isExpanded = false;
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final firstTask = widget.tasks.first;
+    final int completedCount = widget.tasks.where((t) => t.isCompleted).length;
+    final int totalCount = widget.tasks.length;
+    final bool allDone = completedCount == totalCount && totalCount > 0;
+
+    // Aggregate estimated and actual hours
+    final double totalEst = widget.tasks.fold(0.0, (acc, t) => acc + t.estimatedEffortHours);
+    final double totalAct = widget.tasks.fold(0.0, (acc, t) => acc + t.actualEffortHours);
+
+    // Extract clean candidate name and case reference
+    final String caseRef = firstTask.caseReference ?? widget.caseId;
+    final String category = firstTask.category;
+    final String primaryOwner = firstTask.primaryOwner;
+    final String backupOwner = firstTask.backupOwner;
+
+    return Column(
+      children: [
+        MouseRegion(
+          onEnter: (_) => setState(() => _isHovered = true),
+          onExit: (_) => setState(() => _isHovered = false),
+          child: Container(
+            decoration: BoxDecoration(
+              color: _isHovered
+                  ? OrbitColors.surfaceHover
+                  : (_isExpanded
+                      ? OrbitColors.surfaceSubdued.withValues(alpha: 0.5)
+                      : Colors.transparent),
+              border: const Border(
+                bottom: BorderSide(color: OrbitColors.border, width: 1),
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: OrbitSpacing.lg,
+              vertical: OrbitSpacing.md - 2,
+            ),
+            child: Row(
+              children: [
+                // Title & Case Reference with Package Badge
+                Expanded(
+                  flex: 26,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(
+                          _isExpanded
+                              ? Icons.keyboard_arrow_down_rounded
+                              : Icons.keyboard_arrow_right_rounded,
+                          size: 20,
+                          color: OrbitColors.blueHorizon,
+                        ),
+                        splashRadius: 16,
+                        onPressed: () => setState(() => _isExpanded = !_isExpanded),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '$caseRef — $category Operations',
+                                    style: OrbitTypography.tableCell(isBold: true),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Case Work Package • $totalCount Operational Steps',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: OrbitColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Category
+                Expanded(
+                  flex: 16,
+                  child: Text(
+                    category,
+                    style: OrbitTypography.tableCell(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Ownership (Primary / Backup)
+                Expanded(
+                  flex: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            'P: ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: OrbitColors.blueHorizon,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              primaryOwner,
+                              style: OrbitTypography.tableCell(isBold: true),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          const Text(
+                            'B: ',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: OrbitColors.textMuted,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              backupOwner,
+                              style: OrbitTypography.bodySmall(
+                                color: OrbitColors.textMuted,
+                              ).copyWith(fontSize: 11),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Priority
+                Expanded(
+                  flex: 9,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OrbitBadge(
+                      label: firstTask.priorityLabel,
+                      variant: firstTask.priorityVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Due Date
+                Expanded(
+                  flex: 10,
+                  child: Text(
+                    firstTask.dueDate,
+                    style: OrbitTypography.tableCell(),
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Hours (Est / Act Total)
+                Expanded(
+                  flex: 10,
+                  child: Text(
+                    '${totalEst.toStringAsFixed(1)}h / ${totalAct.toStringAsFixed(1)}h',
+                    style: OrbitTypography.tableCell(isBold: true),
+                  ),
+                ),
+                const SizedBox(width: OrbitSpacing.sm),
+
+                // Status / Readiness Badge
+                Expanded(
+                  flex: 18,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OrbitBadge(
+                      label: allDone
+                          ? 'ALL READY ($completedCount/$totalCount)'
+                          : '$completedCount/$totalCount COMPLETED',
+                      variant: allDone ? OrbitBadgeVariant.success : OrbitBadgeVariant.primary,
+                      showDot: true,
+                      maxLines: 1,
+                    ),
+                  ),
+                ),
+
+                // Quick Reassign Action for Whole Case
+                SizedBox(
+                  width: 40,
+                  child: IconButton(
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                    tooltip: 'Reassign case work package',
+                    splashRadius: 16,
+                    onPressed: () => _showCaseReassignDialog(context, firstTask),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Child Task Rows when expanded
+        if (_isExpanded)
+          Container(
+            color: OrbitColors.surfaceSubdued.withValues(alpha: 0.3),
+            padding: const EdgeInsets.only(left: OrbitSpacing.lg),
+            child: Column(
+              children: widget.tasks.map((t) => _TaskRow(task: t, viewModel: widget.viewModel, isNested: true)).toList(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _showCaseReassignDialog(BuildContext context, TeamTask sampleTask) {
+    String newPrimary = sampleTask.primaryOwner;
+    String newBackup = sampleTask.backupOwner;
+    final reasonController = TextEditingController(
+      text: 'Case work package reallocation across team capacity',
+    );
+
+    final staffList = widget.viewModel.staffWorkloads;
+
+    final primaryOptions = <String>{
+      newPrimary,
+      ...staffList.map((s) => s.name),
+    }.toList();
+
+    final backupOptions = <String>{
+      newBackup,
+      ...staffList.map((s) => s.name),
+    }.toList();
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Reassign Case Work Package'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Case: ${sampleTask.caseReference ?? widget.caseId}',
+                    style: OrbitTypography.bodySmall(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: OrbitSpacing.md),
+                  Text('NEW PRIMARY OWNER', style: OrbitTypography.tableHeader()),
+                  const SizedBox(height: OrbitSpacing.xs),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: newPrimary,
+                    items: primaryOptions.map((name) {
+                      final s = staffList.cast<StaffWorkload?>().firstWhere(
+                            (x) => x?.name == name,
+                            orElse: () => null,
+                          );
+                      final loadText = s != null ? ' (${s.capacityPercentage}% load)' : '';
+                      return DropdownMenuItem(
+                        value: name,
+                        child: Text(
+                          '$name$loadText',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => newPrimary = v);
+                    },
+                  ),
+                  const SizedBox(height: OrbitSpacing.md),
+                  Text('NEW BACKUP OWNER', style: OrbitTypography.tableHeader()),
+                  const SizedBox(height: OrbitSpacing.xs),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: newBackup,
+                    items: backupOptions.map((name) {
+                      return DropdownMenuItem(
+                        value: name,
+                        child: Text(
+                          name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => newBackup = v);
+                    },
+                  ),
+                  const SizedBox(height: OrbitSpacing.md),
+                  Text('REASSIGNMENT REASON', style: OrbitTypography.tableHeader()),
+                  const SizedBox(height: OrbitSpacing.xs),
+                  TextField(
+                    controller: reasonController,
+                    decoration: const InputDecoration(
+                      hintText: 'Reason for audit trail...',
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    for (final task in widget.tasks) {
+                      widget.viewModel.reassignTask(
+                        taskId: task.id,
+                        newPrimaryOwner: newPrimary,
+                        newBackupOwner: newBackup,
+                        reason: reasonController.text.trim(),
+                      );
+                    }
+                    Navigator.of(ctx).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Case reassigned to $newPrimary (Backup: $newBackup)',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Confirm Reassignment'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 class _TaskRow extends StatefulWidget {
   const _TaskRow({
     required this.task,
     required this.viewModel,
+    this.isNested = false,
   });
 
   final TeamTask task;
   final WorkloadViewModel viewModel;
+  final bool isNested;
 
   @override
   State<_TaskRow> createState() => _TaskRowState();
@@ -294,8 +1114,8 @@ class _TaskRowState extends State<_TaskRow> {
             bottom: BorderSide(color: OrbitColors.border, width: 1),
           ),
         ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: OrbitSpacing.lg,
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.isNested ? OrbitSpacing.md : OrbitSpacing.lg,
           vertical: OrbitSpacing.md - 2,
         ),
         child: Row(
@@ -306,11 +1126,21 @@ class _TaskRowState extends State<_TaskRow> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    task.title,
-                    style: OrbitTypography.tableCell(isBold: true),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    children: [
+                      if (widget.isNested) ...[
+                        const Icon(Icons.subdirectory_arrow_right_rounded, size: 14, color: OrbitColors.blueHorizon),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          task.title,
+                          style: OrbitTypography.tableCell(isBold: !widget.isNested),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Row(
@@ -473,6 +1303,17 @@ class _TaskRowState extends State<_TaskRow> {
 
     final staffList = widget.viewModel.staffWorkloads;
 
+    // Build deduplicated dropdown options guaranteed to contain newPrimary and newBackup
+    final primaryOptions = <String>{
+      newPrimary,
+      ...staffList.map((s) => s.name),
+    }.toList();
+
+    final backupOptions = <String>{
+      newBackup,
+      ...staffList.map((s) => s.name),
+    }.toList();
+
     showDialog(
       context: context,
       builder: (ctx) {
@@ -492,11 +1333,20 @@ class _TaskRowState extends State<_TaskRow> {
                   Text('NEW PRIMARY OWNER', style: OrbitTypography.tableHeader()),
                   const SizedBox(height: OrbitSpacing.xs),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: newPrimary,
-                    items: staffList.map((s) {
+                    items: primaryOptions.map((name) {
+                      final s = staffList.cast<StaffWorkload?>().firstWhere(
+                            (x) => x?.name == name,
+                            orElse: () => null,
+                          );
+                      final loadText = s != null ? ' (${s.capacityPercentage}% load)' : '';
                       return DropdownMenuItem(
-                        value: s.name,
-                        child: Text('${s.name} (${s.capacityPercentage}% load)'),
+                        value: name,
+                        child: Text(
+                          '$name$loadText',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       );
                     }).toList(),
                     onChanged: (v) {
@@ -507,11 +1357,15 @@ class _TaskRowState extends State<_TaskRow> {
                   Text('NEW BACKUP OWNER', style: OrbitTypography.tableHeader()),
                   const SizedBox(height: OrbitSpacing.xs),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: newBackup,
-                    items: staffList.map((s) {
+                    items: backupOptions.map((name) {
                       return DropdownMenuItem(
-                        value: s.name,
-                        child: Text(s.name),
+                        value: name,
+                        child: Text(
+                          name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       );
                     }).toList(),
                     onChanged: (v) {

@@ -19,9 +19,9 @@ void main() {
     });
 
     test('Initial prototype baseline cases and faculty standardization', () {
-      expect(viewModel.totalCasesCount, 31);
-      expect(viewModel.countReadyForPgc, 7);
-      expect(viewModel.countPgcScheduled, 12);
+      expect(viewModel.totalCasesCount, 32);
+      expect(viewModel.countReadyForPgc, 8);
+      expect(viewModel.countPgcScheduled, 11);
       expect(viewModel.countReadyForMjpau, 4);
 
       // Verify Faculty of Education standardized to FoE
@@ -124,7 +124,7 @@ void main() {
       expect(initialStagingCount, greaterThan(0));
 
       final caseIdToMove = viewModel.readyForMjpauCases.first.id;
-      viewModel.addCasesToMjpauCycle([caseIdToMove], 'MJPAU Cycle 04/2026');
+      viewModel.addCasesToMjpauCycle([caseIdToMove], 'MJPAU Cycle 09/2026');
 
       // Verify case moved out of staging
       expect(viewModel.readyForMjpauCases.any((c) => c.id == caseIdToMove), isFalse);
@@ -139,9 +139,9 @@ void main() {
       final targetCase = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-001');
       viewModel.recordMjpauMinutesDecision(
         caseId: targetCase.id,
-        cycleCode: 'MJPAU Cycle 04/2026',
+        cycleCode: 'MJPAU Cycle 09/2026',
         meetingDate: '15 Oct 2026',
-        minutesReference: 'MJPAU/04/2026/MIN.12.4',
+        minutesReference: 'MJPAU/09/2026/MIN.12.4',
         dateReceived: '18 Oct 2026',
         officialDecision: 'Diluluskan',
         remarksConditions: 'Diluluskan tanpa pindaan oleh pihak MJPAU.',
@@ -153,7 +153,7 @@ void main() {
       expect(updated.stage, GovernanceStage.mjpauApprovedAwaitingExecution);
       expect(updated.readiness, 'MJPAU Approved — Handoff Ready');
       expect(updated.mjpauMinutesRecord, isNotNull);
-      expect(updated.mjpauMinutesRecord!.minutesReference, 'MJPAU/04/2026/MIN.12.4');
+      expect(updated.mjpauMinutesRecord!.minutesReference, 'MJPAU/09/2026/MIN.12.4');
       expect(updated.mjpauMinutesRecord!.dateReceived, '18 Oct 2026');
       expect(updated.operationalHandoff, isNotNull);
     });
@@ -161,18 +161,6 @@ void main() {
     group('Revision 04B-R2 Strict Governance Gates & Failure Paths', () {
       test('1/10 cases completed blocks PGC closure, MJPAU generation, and submission to Secretariat', () {
         expect(viewModel.pgcTotalScheduledCases, 10);
-        expect(viewModel.pgcDisposedCasesCount, 0);
-        expect(viewModel.pgcPendingCasesCount, 10);
-        expect(viewModel.isPgcClosurePermitted, isFalse);
-
-        // 1 case completed (1/10)
-        final pgcCases = viewModel.currentPgcCycleCases;
-        viewModel.recordPgcCaseDeliberation(
-          caseId: pgcCases[0].id,
-          outcome: PgcDeliberationOutcome.diperakukan,
-          recordedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
-        );
-
         expect(viewModel.pgcDisposedCasesCount, 1);
         expect(viewModel.pgcPendingCasesCount, 9);
         expect(viewModel.isPgcClosurePermitted, isFalse);
@@ -188,14 +176,14 @@ void main() {
 
         // C. Submission to MJPAU Secretariat is BLOCKED
         expect(viewModel.canSubmitToMjpauSecretariat, isFalse);
-        final submitResult = viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        final submitResult = viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
         expect(submitResult, isFalse);
         expect(viewModel.lastSavedStatus, contains('Submission blocked: PGC deliberation session is not closed'));
 
         // D. Recording MJPAU Outcome is BLOCKED (requires prior submission)
         expect(viewModel.canRecordMjpauOutcome, isFalse);
         final recordResult = viewModel.recordMjpauOutcome(
-          cycleCode: 'MJPAU Cycle 04/2026',
+          cycleCode: 'MJPAU Cycle 09/2026',
           minutesRef: 'MIN-01',
           meetingDate: '28 Sep 2026',
           outcome: 'Diluluskan',
@@ -291,19 +279,19 @@ void main() {
         expect(viewModel.canSubmitToMjpauSecretariat, isTrue);
         expect(viewModel.canRecordMjpauOutcome, isFalse); // Cannot record outcome until submitted
 
-        final submitSuccess = viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        final submitSuccess = viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
         expect(submitSuccess, isTrue);
-        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 04/2026'), isTrue);
+        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 09/2026'), isTrue);
 
         // 5. Verify Record MJPAU Outcome is now unblocked
         expect(viewModel.canRecordMjpauOutcome, isTrue);
 
         final recordSuccess = viewModel.recordMjpauOutcome(
-          cycleCode: 'MJPAU Cycle 04/2026',
-          minutesRef: 'MIN-MJPAU-2026/04-ITEM-6.2',
+          cycleCode: 'MJPAU Cycle 09/2026',
+          minutesRef: 'MIN-MJPAU-2026/09-ITEM-6.2',
           meetingDate: '15 Oktober 2026',
           outcome: 'Approved (Diluluskan Tanpa Pindaan)',
-          remarks: 'Mesyuarat MJPAU Bil. 04/2026 telah meluluskan perakuan 7 kes FoE.',
+          remarks: 'Mesyuarat MJPAU Bil. 09/2026 telah meluluskan perakuan 7 kes FoE.',
           recordedBy: 'Encik Hafiz bin Yusof',
         );
         expect(recordSuccess, isTrue);
@@ -318,13 +306,13 @@ void main() {
       });
 
       test('Revision 04B-R2A: 11 Governance checks including cross-state elimination and controlled version governance', () {
-        // 1. Initial State: Authoritative 7 cases bound to MJPAU Cycle 04/2026
+        // 1. Initial State: Unassigned cycle has 0 in-cycle cases prior to staging/deliberation closure
         expect(viewModel.isPgcDeliberationClosed, isFalse);
         expect(viewModel.hasGeneratedMjpauDraft, isFalse);
-        expect(viewModel.currentMjpauCycleCases.length, 7);
-        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 04/2026'), isFalse);
+        expect(viewModel.currentMjpauCycleCases.length, 0);
+        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 09/2026'), isFalse);
 
-        // 2. 1/10 progress
+        // 2. 2/10 progress (1 initial + 1 deliberated)
         final pgcCases = viewModel.currentPgcCycleCases;
         expect(pgcCases.length, 10);
         viewModel.recordPgcCaseDeliberation(
@@ -332,24 +320,24 @@ void main() {
           outcome: PgcDeliberationOutcome.diperakukan,
           recordedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
         );
-        expect(viewModel.pgcDisposedCasesCount, 1);
-        expect(viewModel.pgcPendingCasesCount, 9);
+        expect(viewModel.pgcDisposedCasesCount, 2);
+        expect(viewModel.pgcPendingCasesCount, 8);
 
-        // 3. 1/10 -> PGC status Deliberation In Progress & Working PGC Paper
+        // 3. Deliberation in progress -> PGC status Deliberation In Progress & Working PGC Paper
         final workingPgcPaper = viewModel.getMasterPaper(CommitteeType.pgc);
         expect(workingPgcPaper.isLocked, isFalse);
         expect(workingPgcPaper.status, 'Working PGC Paper');
 
-        // 4. 1/10 -> Close PGC blocked
+        // 4. Incomplete -> Close PGC blocked
         final closeAttempt = viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
         expect(closeAttempt['blocked'], isTrue);
-        expect(closeAttempt['pendingCount'], 9);
+        expect(closeAttempt['pendingCount'], 8);
 
-        // 5. 1/10 -> Generate MJPAU Paper unavailable & blocked
+        // 5. Incomplete -> Generate MJPAU Paper unavailable & blocked
         final genAttempt = viewModel.generateMjpauPaper(pgcCycleCode: 'PGC Cycle 09/2026');
         expect(genAttempt['blocked'], isTrue);
 
-        // 6. 1/10 -> Submit to MJPAU Secretariat unavailable
+        // 6. Incomplete -> Submit to MJPAU Secretariat unavailable
         expect(viewModel.canSubmitToMjpauSecretariat, isFalse);
 
         // 7. Dispose all 10 cases (10/10)
@@ -384,7 +372,7 @@ void main() {
         // 9. Separate MJPAU staging area populated with eligible cases and added to MJPAU Cycle
         final stagingCases = viewModel.readyForMjpauCases.where((c) => c.assignedCycleCode == 'PGC Cycle 09/2026').toList();
         expect(stagingCases.length, 10);
-        viewModel.addCasesToMjpauCycle(stagingCases.map((c) => c.id).toList(), 'MJPAU Cycle 04/2026');
+        viewModel.addCasesToMjpauCycle(stagingCases.map((c) => c.id).toList(), 'MJPAU Cycle 09/2026');
         expect(viewModel.currentMjpauCycleCases.length, 10);
 
         final mjpauDraft = viewModel.getMasterPaper(CommitteeType.mjpau);
@@ -393,9 +381,9 @@ void main() {
 
         // 10. Only MJPAU Draft exposes Submit to Secretariat
         expect(viewModel.canSubmitToMjpauSecretariat, isTrue);
-        final submitRes = viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        final submitRes = viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
         expect(submitRes, isTrue);
-        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 04/2026'), isTrue);
+        expect(viewModel.isMjpauSubmitted(cycleCode: 'MJPAU Cycle 09/2026'), isTrue);
 
         // 11. Version Governance (V01 -> V02 requires explicit reason and preserves V01 intact)
         final versionAttemptWithoutReason = viewModel.generateNewMasterPaperVersion(
@@ -469,13 +457,9 @@ void main() {
         // Pending outcome label check
         expect(PgcDeliberationOutcome.pending.label, equals('Menunggu Keputusan PGC'));
 
-        // Initially 0 of 10 decided
-        expect(viewModel.pgcDisposedCasesCount, equals(0));
-        expect(viewModel.pgcPendingCasesCount, equals(10));
-        for (final c in viewModel.currentPgcCycleCases) {
-          expect(c.pgcOutcome.label, equals('Menunggu Keputusan PGC'));
-          expect(c.paper.version, equals('V01')); // Document versioning preserved independently
-        }
+        // Initially 1 of 10 decided (Nurul Huda GOV-PGC-008 is Diperakukan)
+        expect(viewModel.pgcDisposedCasesCount, equals(1));
+        expect(viewModel.pgcPendingCasesCount, equals(9));
 
         // 1. Record decision Diperakukan on GOV-PGC-006 (Kavitha)
         viewModel.recordPgcCaseDeliberation(
@@ -485,16 +469,12 @@ void main() {
           decisionMethod: 'Konsensus',
         );
 
-        // Verify counts with 1 of 10 decided
-        expect(viewModel.pgcDisposedCasesCount, equals(1));
-        expect(viewModel.pgcPendingCasesCount, equals(9));
+        // Verify counts with 2 of 10 decided
+        expect(viewModel.pgcDisposedCasesCount, equals(2));
+        expect(viewModel.pgcPendingCasesCount, equals(8));
         final kavitha = viewModel.currentPgcCycleCases.firstWhere((c) => c.id == 'GOV-PGC-006');
         expect(kavitha.pgcOutcome.label, equals('Diperakukan'));
         expect(kavitha.paper.isLocked, isTrue);
-        final undecidedCases = viewModel.currentPgcCycleCases.where((c) => c.id != 'GOV-PGC-006');
-        for (final c in undecidedCases) {
-          expect(c.pgcOutcome.label, equals('Menunggu Keputusan PGC'));
-        }
 
         // 2. Record 2nd decision on GOV-PGC-002 (Mohd Rizal)
         viewModel.recordPgcCaseDeliberation(
@@ -504,18 +484,18 @@ void main() {
           amendments: 'Lampirkan sijil metodologi',
         );
 
-        // Verify counts with 2 of 10 decided
-        expect(viewModel.pgcDisposedCasesCount, equals(2));
-        expect(viewModel.pgcPendingCasesCount, equals(8));
+        // Verify counts with 3 of 10 decided
+        expect(viewModel.pgcDisposedCasesCount, equals(3));
+        expect(viewModel.pgcPendingCasesCount, equals(7));
         final rizal = viewModel.currentPgcCycleCases.firstWhere((c) => c.id == 'GOV-PGC-002');
         expect(rizal.pgcOutcome.label, equals('Diperakukan dengan Pindaan'));
       });
 
       test('Revision 04B-R2H: Authoritative PGC Cycle Deliberation State Machine (Reproducing PO Video Flow)', () {
-        // Initial state: 0 / 10 decisions recorded
-        expect(viewModel.pgcDisposedCasesCount, equals(0));
-        expect(viewModel.pgcPendingCasesCount, equals(10));
-        expect(viewModel.pgcDeliberationProgressRatio, equals(0.0));
+        // Initial state: 1 / 10 decisions recorded (Nurul Huda GOV-PGC-008)
+        expect(viewModel.pgcDisposedCasesCount, equals(1));
+        expect(viewModel.pgcPendingCasesCount, equals(9));
+        expect(viewModel.pgcDeliberationProgressRatio, equals(0.1));
 
         final initialPgcCycle = viewModel.cycles.firstWhere((c) => c.cycleCode == 'PGC Cycle 09/2026');
         expect(initialPgcCycle.decisionCompletionStatus, equals('0 / 10 Decisions Recorded'));
@@ -528,10 +508,10 @@ void main() {
           decisionMethod: 'Konsensus',
         );
 
-        // Verification 1: Progress is now 1 / 10
-        expect(viewModel.pgcDisposedCasesCount, equals(1));
-        expect(viewModel.pgcPendingCasesCount, equals(9));
-        expect(viewModel.pgcDeliberationProgressRatio, equals(0.1));
+        // Verification 1: Progress is now 2 / 10
+        expect(viewModel.pgcDisposedCasesCount, equals(2));
+        expect(viewModel.pgcPendingCasesCount, equals(8));
+        expect(viewModel.pgcDeliberationProgressRatio, equals(0.2));
 
         final aminah = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-001');
         expect(aminah.pgcOutcome, equals(PgcDeliberationOutcome.diperakukan));
@@ -541,7 +521,7 @@ void main() {
         expect(aminah.paper.isLocked, isTrue);
 
         final pgcCycleAfterAminah = viewModel.cycles.firstWhere((c) => c.cycleCode == 'PGC Cycle 09/2026');
-        expect(pgcCycleAfterAminah.decisionCompletionStatus, equals('1 / 10 Decisions Recorded'));
+        expect(pgcCycleAfterAminah.decisionCompletionStatus, equals('2 / 10 Decisions Recorded'));
 
         // Check Master Paper table live sync
         final masterPaper1 = viewModel.getMasterPaper(CommitteeType.pgc);
@@ -551,9 +531,9 @@ void main() {
         expect(aminahInMaster.pgcOutcome, equals(PgcDeliberationOutcome.diperakukan));
 
         // Step 2: Open next candidate (Mohd Rizal - GOV-PGC-002)
-        // Counter MUST STILL BE 1 / 10 across all accesses (Fixing PO video defect)
-        expect(viewModel.pgcDisposedCasesCount, equals(1));
-        expect(viewModel.pgcPendingCasesCount, equals(9));
+        // Counter MUST STILL BE 2 / 10 across all accesses (Fixing PO video defect)
+        expect(viewModel.pgcDisposedCasesCount, equals(2));
+        expect(viewModel.pgcPendingCasesCount, equals(8));
         final rizal = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-002');
         expect(rizal.pgcOutcome, equals(PgcDeliberationOutcome.pending));
 
@@ -565,17 +545,17 @@ void main() {
           decisionMethod: 'Konsensus',
         );
 
-        // Verification 2: Progress is now 2 / 10
-        expect(viewModel.pgcDisposedCasesCount, equals(2));
-        expect(viewModel.pgcPendingCasesCount, equals(8));
-        expect(viewModel.pgcDeliberationProgressRatio, equals(0.2));
+        // Verification 2: Progress is now 3 / 10
+        expect(viewModel.pgcDisposedCasesCount, equals(3));
+        expect(viewModel.pgcPendingCasesCount, equals(7));
+        expect(viewModel.pgcDeliberationProgressRatio, equals(0.3));
 
         final rizalUpdated = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-002');
         expect(rizalUpdated.pgcOutcome, equals(PgcDeliberationOutcome.diperakukan));
         expect(rizalUpdated.stage, equals(GovernanceStage.readyForMjpau));
 
         final pgcCycleAfterRizal = viewModel.cycles.firstWhere((c) => c.cycleCode == 'PGC Cycle 09/2026');
-        expect(pgcCycleAfterRizal.decisionCompletionStatus, equals('2 / 10 Decisions Recorded'));
+        expect(pgcCycleAfterRizal.decisionCompletionStatus, equals('3 / 10 Decisions Recorded'));
 
         // Step 4: Return to Master Agenda and check Candidate 3 (Siti Fatimah - GOV-PGC-003)
         final masterPaper2 = viewModel.getMasterPaper(CommitteeType.pgc);
@@ -584,15 +564,15 @@ void main() {
         expect(rizalInMaster.pgcDecisionStatus, equals('Diperakukan'));
 
         expect(viewModel.pgcTotalScheduledCases, equals(10));
-        expect(viewModel.pgcDisposedCasesCount, equals(2));
-        expect(viewModel.pgcPendingCasesCount, equals(8));
+        expect(viewModel.pgcDisposedCasesCount, equals(3));
+        expect(viewModel.pgcPendingCasesCount, equals(7));
 
-        // Step 5: Open Candidate 3 (Siti Fatimah) - verify progress is STILL 2/10 and total is STILL 10
+        // Step 5: Open Candidate 3 (Siti Fatimah) - verify progress is STILL 3/10 and total is STILL 10
         final fatimah = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-003');
         expect(fatimah.pgcOutcome, equals(PgcDeliberationOutcome.pending));
         expect(viewModel.pgcTotalScheduledCases, equals(10));
-        expect(viewModel.pgcDisposedCasesCount, equals(2));
-        expect(viewModel.pgcPendingCasesCount, equals(8));
+        expect(viewModel.pgcDisposedCasesCount, equals(3));
+        expect(viewModel.pgcPendingCasesCount, equals(7));
       });
     });
 
@@ -600,8 +580,8 @@ void main() {
       test('Test 1 — PGC Immutable Docket: 10 cases invariant, progress 0/10 to 10/10, denominator is always 10', () {
         expect(viewModel.currentPgcCycleCases.length, 10);
         expect(viewModel.pgcTotalScheduledCases, 10);
-        expect(viewModel.pgcDisposedCasesCount, 0);
-        expect(viewModel.pgcDeliberationProgressRatio, 0.0);
+        expect(viewModel.pgcDisposedCasesCount, 1);
+        expect(viewModel.pgcDeliberationProgressRatio, 0.1);
 
         // Decide Case 1
         viewModel.recordPgcCaseDeliberation(
@@ -612,14 +592,14 @@ void main() {
         );
 
         expect(viewModel.pgcTotalScheduledCases, 10);
-        expect(viewModel.pgcDisposedCasesCount, 1);
-        expect(viewModel.pgcPendingCasesCount, 9);
-        expect(viewModel.pgcDeliberationProgressRatio, 0.1);
+        expect(viewModel.pgcDisposedCasesCount, 2);
+        expect(viewModel.pgcPendingCasesCount, 8);
+        expect(viewModel.pgcDeliberationProgressRatio, 0.2);
 
-        // Decide remaining 9 cases
+        // Decide remaining 8 cases (excluding GOV-PGC-008 which is already decided)
         final remainingIds = [
           'GOV-PGC-002', 'GOV-PGC-003', 'GOV-PGC-004', 'GOV-PGC-005',
-          'GOV-PGC-006', 'GOV-PGC-007', 'GOV-PGC-008', 'GOV-PGC-009', 'GOV-PGC-010',
+          'GOV-PGC-006', 'GOV-PGC-007', 'GOV-PGC-009', 'GOV-PGC-010',
         ];
         for (final id in remainingIds) {
           viewModel.recordPgcCaseDeliberation(
@@ -678,7 +658,7 @@ void main() {
         expect(viewModel.canSubmitToMjpauSecretariat, isTrue);
 
         // Step 3: Explicit Submission to MJPAU Secretariat
-        final submitSuccess = viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        final submitSuccess = viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
         expect(submitSuccess, isTrue);
         expect(viewModel.isMjpauSubmitted(), isTrue);
         expect(viewModel.canSubmitToMjpauSecretariat, isFalse);
@@ -686,11 +666,11 @@ void main() {
 
         // Step 4: Record Official Minutes Outcomes
         final header = const MjpauMinutesHeader(
-          mjpauCycle: 'MJPAU Cycle 04/2026',
+          mjpauCycle: 'MJPAU Cycle 09/2026',
           meetingDate: '15 Oktober 2026',
-          minutesReference: 'MIN-MJPAU-2026/04-ITEM-6.2',
+          minutesReference: 'MIN-MJPAU-2026/09-ITEM-6.2',
           dateReceived: '18 Oktober 2026',
-          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
           recordedBy: 'Encik Hafiz bin Yusof',
           verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
         );
@@ -723,14 +703,14 @@ void main() {
           );
         }
         viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
-        viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
 
         final header = const MjpauMinutesHeader(
-          mjpauCycle: 'MJPAU Cycle 04/2026',
+          mjpauCycle: 'MJPAU Cycle 09/2026',
           meetingDate: '15 Oktober 2026',
-          minutesReference: 'MIN-MJPAU-2026/04-ITEM-6.2',
+          minutesReference: 'MIN-MJPAU-2026/09-ITEM-6.2',
           dateReceived: '18 Oktober 2026',
-          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
           recordedBy: 'Encik Hafiz bin Yusof',
           verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
         );
@@ -776,9 +756,9 @@ void main() {
         expect(case2.operationalHandoff!.finalGovernanceStatus, contains('Syarat'));
         expect(case2.operationalHandoff!.nextRequiredAction, contains('surat persetujuan majikan'));
 
-        // Case 3: Ditangguhkan -> No execution handoff
+        // Case 3: Ditangguhkan -> No execution handoff, transitions to remediation
         final case3 = viewModel.cases.firstWhere((c) => c.id == 'GOV-PGC-003');
-        expect(case3.stage, GovernanceStage.readyForMjpau);
+        expect(case3.stage, GovernanceStage.mjpauDeferredRemediation);
         expect(case3.operationalHandoff, isNull);
         expect(case3.mjpauSubmissionStatus, 'Ditangguhkan');
 
@@ -803,7 +783,7 @@ void main() {
         viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
 
         final mjpauPaper = viewModel.getMasterPaper(CommitteeType.mjpau);
-        expect(mjpauPaper.paperReference, 'KERTAS PERTIMBANGAN MJPAU BIL. 04/2026');
+        expect(mjpauPaper.paperReference, 'KERTAS MJPAU FoE BIL. 09/2026');
 
         // Verify all supporting evidence items have CV Verified
         final evidenceItems = viewModel.supportingEvidenceItems;
@@ -846,14 +826,14 @@ void main() {
           );
         }
         viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
-        viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
 
         final header = const MjpauMinutesHeader(
-          mjpauCycle: 'MJPAU Cycle 04/2026',
+          mjpauCycle: 'MJPAU Cycle 09/2026',
           meetingDate: '15 Oktober 2026',
-          minutesReference: 'MIN-MJPAU-2026/04-ITEM-6.2',
+          minutesReference: 'MIN-MJPAU-2026/09-ITEM-6.2',
           dateReceived: '18 Oktober 2026',
-          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
           recordedBy: 'Encik Hafiz bin Yusof',
           verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
         );
@@ -903,14 +883,14 @@ void main() {
           );
         }
         viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
-        viewModel.submitToMjpauSecretariat('MJPAU Cycle 04/2026');
+        viewModel.submitToMjpauSecretariat('MJPAU Cycle 09/2026');
 
         final header = const MjpauMinutesHeader(
-          mjpauCycle: 'MJPAU Cycle 04/2026',
+          mjpauCycle: 'MJPAU Cycle 09/2026',
           meetingDate: '15 Oktober 2026',
-          minutesReference: 'MIN-MJPAU-2026/04-ITEM-6.2',
+          minutesReference: 'MIN-MJPAU-2026/09-ITEM-6.2',
           dateReceived: '18 Oktober 2026',
-          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf',
+          sourceMinutesLink: 'https://orbit.oum.edu.my/minutes/mjpau_09_2026.pdf',
           recordedBy: 'Encik Hafiz bin Yusof',
           verifiedBy: 'Prof. Dato’ Dr. Mansor Fadzil',
         );
@@ -938,7 +918,7 @@ void main() {
         final approvedTask = execTasks.firstWhere((t) => t.governanceCaseId == 'GOV-PGC-001');
         expect(approvedTask.isExecutionTask, isTrue);
         expect(approvedTask.operationalHandoffId, isNotNull);
-        expect(approvedTask.committeeCycle, 'MJPAU Cycle 04/2026');
+        expect(approvedTask.committeeCycle, 'MJPAU Cycle 09/2026');
         expect(approvedTask.applicationType, 'PGR01');
         expect(approvedTask.status, TaskStatus.assigned);
         expect(approvedTask.statusLabel, 'Awaiting Execution');
@@ -968,10 +948,30 @@ void main() {
         expect(workloadVm.myTasks.any((t) => t.id == approvedTask.id), isFalse);
       });
 
-      test('MJPAU Cycle 04/2026 Authoritative Docket strictly returns 7 eligible cases', () {
+      test('MJPAU Cycle 09/2026 Authoritative Docket strictly returns 7 eligible cases', () {
         final viewModel = GovernanceViewModel();
         
-        // Initial state before PGC closed
+        // Initial state before PGC closed: 0 cases in cycle
+        expect(viewModel.currentMjpauCycleCases.length, 0);
+
+        // Deliberate 10 PGC cases: 7 Diperakukan, 3 Non-approved/Conditional
+        final pgcIds = [
+          'GOV-PGC-001', 'GOV-PGC-002', 'GOV-PGC-003', 'GOV-PGC-004',
+          'GOV-PGC-005', 'GOV-PGC-006', 'GOV-PGC-007', 'GOV-PGC-008',
+          'GOV-PGC-009', 'GOV-PGC-010',
+        ];
+        for (int i = 0; i < pgcIds.length; i++) {
+          final outcome = i < 7 ? PgcDeliberationOutcome.diperakukan : PgcDeliberationOutcome.ditangguhkan;
+          viewModel.recordPgcCaseDeliberation(
+            caseId: pgcIds[i],
+            outcome: outcome,
+            recordedBy: 'Prof. Dr. Ahmad Zakaria',
+            decisionMethod: 'Konsensus',
+          );
+        }
+        viewModel.closePgcDeliberation(cycleCode: 'PGC Cycle 09/2026');
+
+        // Once PGC deliberation is completed and closed, 7 eligible cases are routed to MJPAU
         final mjpauCases = viewModel.currentMjpauCycleCases;
         expect(mjpauCases.length, 7);
         final caseIds = mjpauCases.map((c) => c.id).toList();
@@ -986,16 +986,16 @@ void main() {
         ]);
 
         // Verify Master Paper for MJPAU compiles the authoritative 7 cases
-        final mjpauPaper = viewModel.getMasterPaper(CommitteeType.mjpau, cycleCode: 'MJPAU Cycle 04/2026');
+        final mjpauPaper = viewModel.getMasterPaper(CommitteeType.mjpau, cycleCode: 'MJPAU Cycle 09/2026');
         expect(mjpauPaper.totalCases, 7);
 
         // Individual recordMjpauMinutesDecision creates execution task in MockWorkloadRepository
         MockWorkloadRepository.resetForTesting();
         viewModel.recordMjpauMinutesDecision(
           caseId: 'GOV-PGC-001',
-          cycleCode: 'MJPAU Cycle 04/2026',
+          cycleCode: 'MJPAU Cycle 09/2026',
           meetingDate: '15 Oct 2026',
-          minutesReference: 'MIN-04/2026',
+          minutesReference: 'MIN-09/2026',
           dateReceived: '18 Oct 2026',
           officialDecision: 'Diluluskan',
           recordedBy: 'Encik Hafiz',

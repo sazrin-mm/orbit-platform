@@ -50,22 +50,32 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
   @override
   void initState() {
     super.initState();
+    final c = widget.governanceCase;
     _items = OumgcVerificationFrameworkHelper.getVerificationItems(
-      widget.governanceCase,
+      c,
       configuredSupervisorCapacityLimit: widget.viewModel.configuredSupervisorCapacityLimit,
     );
 
-    final existing = widget.governanceCase.oumgcVerification;
+    final existing = c.oumgcVerification;
     if (existing != null) {
       if (existing.notes != null) _notesController.text = existing.notes!;
       if (existing.verifierName.isNotEmpty) _verifierController.text = existing.verifierName;
     }
 
+    final completeness = GovernanceGatekeeper.validateApplicationCompleteness(c);
+
     for (final item in _items) {
       if (existing != null && existing.checksCompleted.containsKey(item.key)) {
         _checks[item.key] = existing.checksCompleted[item.key]!;
       } else {
-        _checks[item.key] = true;
+        // Evaluate initial check based on actual case data
+        if (item.key == 'supervisoryLoad' || item.key == 'continuityCheck') {
+          _checks[item.key] = !completeness.blockers.any((b) => b.toLowerCase().contains('supervisor'));
+        } else if (item.key == 'dataCompleteness') {
+          _checks[item.key] = completeness.isValid;
+        } else {
+          _checks[item.key] = true;
+        }
       }
     }
   }
@@ -84,6 +94,18 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
         const SnackBar(
           content: Text('Hard Gate: Program Director Endorsement must be completed before marking Ready for PGC.'),
           backgroundColor: OrbitColors.critical,
+        ),
+      );
+      return;
+    }
+
+    final completeness = GovernanceGatekeeper.validateApplicationCompleteness(c);
+    if (!completeness.isValid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('APPLICATION INCOMPLETE — CANNOT VERIFY:\n• ${completeness.blockers.join("\n• ")}'),
+          backgroundColor: OrbitColors.critical,
+          duration: const Duration(seconds: 4),
         ),
       );
       return;
@@ -138,6 +160,9 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
     final c = widget.governanceCase;
     final pdEndorsement = c.pdEndorsement;
     final isPdEndorsed = c.isPdEndorsed;
+
+    final completeness = GovernanceGatekeeper.validateApplicationCompleteness(c);
+    final canVerify = isPdEndorsed && completeness.isValid;
 
     return Dialog(
       backgroundColor: OrbitColors.surface,
@@ -245,6 +270,66 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
                           ],
                         ),
                       ),
+
+                      if (completeness.hasBlockers) ...[
+                        const SizedBox(height: OrbitSpacing.md),
+                        Container(
+                          padding: const EdgeInsets.all(OrbitSpacing.md),
+                          decoration: BoxDecoration(
+                            color: OrbitColors.critical.withValues(alpha: 0.08),
+                            borderRadius: OrbitSpacing.borderRadiusMd,
+                            border: Border.all(
+                              color: OrbitColors.critical.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.error_outline, color: OrbitColors.critical, size: 22),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'APPLICATION INCOMPLETE — CANNOT VERIFY',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: OrbitColors.critical,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Mandatory governance dataset is missing. This application cannot be verified or staged for PGC deliberation until the following blockers are resolved:',
+                                style: TextStyle(fontSize: 12, color: OrbitColors.textPrimary),
+                              ),
+                              const SizedBox(height: 6),
+                              ...completeness.blockers.map((b) => Padding(
+                                padding: const EdgeInsets.only(left: 8.0, top: 2.0, bottom: 2.0),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('• ', style: TextStyle(color: OrbitColors.critical, fontWeight: FontWeight.bold)),
+                                    Expanded(
+                                      child: Text(
+                                        b,
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: OrbitColors.critical),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Please link or record the missing source data in the candidate application before completing verification.',
+                                style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: OrbitColors.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
 
                       const SizedBox(height: OrbitSpacing.md),
 
@@ -379,12 +464,12 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
                       const SizedBox(width: 8),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: OrbitColors.success,
+                          backgroundColor: canVerify ? OrbitColors.success : OrbitColors.border,
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: isPdEndorsed ? _markReady : null,
-                        icon: const Icon(Icons.verified, size: 16),
-                        label: const Text('Mark Ready for PGC'),
+                        onPressed: canVerify ? _markReady : null,
+                        icon: Icon(canVerify ? Icons.verified : Icons.lock_outline, size: 16),
+                        label: Text(canVerify ? 'Verify Application' : 'Verify Application (Blocked)'),
                       ),
                     ],
                   ),

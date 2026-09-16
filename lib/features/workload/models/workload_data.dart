@@ -83,6 +83,12 @@ class TeamTask {
     this.isExecutionTask = false,
     this.executionStatusLabel,
     this.conditionsText,
+    this.dependsOnTaskIds = const [],
+    this.evidenceReference,
+    this.evidenceUrl,
+    this.evidenceCapturedAt,
+    this.evidenceCapturedBy,
+    this.completedAt,
   });
 
   final String id;
@@ -108,6 +114,32 @@ class TeamTask {
   final bool isExecutionTask;
   final String? executionStatusLabel;
   final String? conditionsText;
+  final List<String> dependsOnTaskIds;
+  final String? evidenceReference;
+  final String? evidenceUrl;
+  final String? evidenceCapturedAt;
+  final String? evidenceCapturedBy;
+  final String? completedAt;
+
+  bool get isCompleted => status == TaskStatus.completed;
+
+  /// Evaluates whether this task is blocked by one or more incomplete prerequisite tasks.
+  bool isBlockedByDependencies(Iterable<TeamTask> allTasks) {
+    if (dependsOnTaskIds.isEmpty) return false;
+    final taskMap = {for (final t in allTasks) t.id: t};
+    for (final depId in dependsOnTaskIds) {
+      final depTask = taskMap[depId];
+      if (depTask == null || !depTask.isCompleted) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Evaluates whether all prerequisites are met and task can be executed.
+  bool isActionable(Iterable<TeamTask> allTasks) {
+    return !isCompleted && !isBlockedByDependencies(allTasks);
+  }
 
   TeamTask copyWith({
     String? title,
@@ -132,6 +164,12 @@ class TeamTask {
     bool? isExecutionTask,
     String? executionStatusLabel,
     String? conditionsText,
+    List<String>? dependsOnTaskIds,
+    String? evidenceReference,
+    String? evidenceUrl,
+    String? evidenceCapturedAt,
+    String? evidenceCapturedBy,
+    String? completedAt,
   }) {
     return TeamTask(
       id: id,
@@ -157,6 +195,12 @@ class TeamTask {
       isExecutionTask: isExecutionTask ?? this.isExecutionTask,
       executionStatusLabel: executionStatusLabel ?? this.executionStatusLabel,
       conditionsText: conditionsText ?? this.conditionsText,
+      dependsOnTaskIds: dependsOnTaskIds ?? this.dependsOnTaskIds,
+      evidenceReference: evidenceReference ?? this.evidenceReference,
+      evidenceUrl: evidenceUrl ?? this.evidenceUrl,
+      evidenceCapturedAt: evidenceCapturedAt ?? this.evidenceCapturedAt,
+      evidenceCapturedBy: evidenceCapturedBy ?? this.evidenceCapturedBy,
+      completedAt: completedAt ?? this.completedAt,
     );
   }
 
@@ -324,3 +368,277 @@ class WorkloadSummaryMetrics {
   /// Compatibility alias
   int get staffAtHighCapacity => staffNearOverCapacity;
 }
+
+/// Exception thrown when a circular dependency is detected in the DAG.
+class DependencyCycleException implements Exception {
+  const DependencyCycleException(this.cyclePath, [this.message = 'Circular dependency detected in task graph']);
+  final List<String> cyclePath;
+  final String message;
+  @override
+  String toString() => '$message: ${cyclePath.join(" -> ")}';
+}
+
+/// Exception thrown when a task references a non-existent predecessor ID.
+class MissingDependencyException implements Exception {
+  const MissingDependencyException(this.taskId, this.missingDependencyId);
+  final String taskId;
+  final String missingDependencyId;
+  @override
+  String toString() => 'Task $taskId references non-existent predecessor dependency $missingDependencyId';
+}
+
+/// Validation result for dependency graph integrity check.
+class DependencyValidationResult {
+  const DependencyValidationResult({
+    required this.isValid,
+    this.cycle,
+    this.missingDependencies = const [],
+    this.errorMessage,
+  });
+
+  final bool isValid;
+  final List<String>? cycle;
+  final List<String> missingDependencies;
+  final String? errorMessage;
+}
+
+/// Generic Directed Acyclic Graph (DAG) Dependency Evaluation Engine for ORBIT.
+class TaskDependencyEngine {
+  const TaskDependencyEngine();
+
+  /// Validates dependency graph integrity across all tasks.
+  /// Checks for:
+  /// 1. Missing dependency IDs.
+  /// 2. Cycles / Deadlocks using Depth-First Search (DFS) graph traversal.
+  static DependencyValidationResult validateGraph(Iterable<TeamTask> tasks) {
+    final taskMap = {for (final t in tasks) t.id: t};
+    final missing = <String>[];
+
+    // 1. Check for missing references
+    for (final task in tasks) {
+      for (final depId in task.dependsOnTaskIds) {
+        if (!taskMap.containsKey(depId)) {
+          missing.add('${task.id} -> $depId');
+        }
+      }
+    }
+
+    if (missing.isNotEmpty) {
+      return DependencyValidationResult(
+        isValid: false,
+        missingDependencies: missing,
+        errorMessage: 'Graph contains missing predecessor dependencies: ${missing.join(", ")}',
+      );
+    }
+
+    // 2. Cycle detection via 3-color DFS (0 = unvisited, 1 = visiting, 2 = visited)
+    final state = <String, int>{};
+    List<String>? detectedCycle;
+
+    bool hasCycle(String current, List<String> path) {
+      state[current] = 1; // Visiting
+      path.add(current);
+      final task = taskMap[current];
+      if (task != null) {
+        for (final depId in task.dependsOnTaskIds) {
+          if (state[depId] == 1) {
+            // Cycle detected!
+            final cycleStartIndex = path.indexOf(depId);
+            if (cycleStartIndex != -1) {
+              detectedCycle = List.of(path.sublist(cycleStartIndex))..add(depId);
+            } else {
+              detectedCycle = [depId, current, depId];
+            }
+            return true;
+          }
+          if (state[depId] == null || state[depId] == 0) {
+            if (hasCycle(depId, path)) return true;
+          }
+        }
+      }
+      path.removeLast();
+      state[current] = 2; // Visited
+      return false;
+    }
+
+    for (final task in tasks) {
+      if (state[task.id] == null || state[task.id] == 0) {
+        if (hasCycle(task.id, [])) {
+          return DependencyValidationResult(
+            isValid: false,
+            cycle: detectedCycle,
+            errorMessage: 'Circular dependency detected: ${detectedCycle?.join(" -> ")}',
+          );
+        }
+      }
+    }
+
+    return const DependencyValidationResult(isValid: true);
+  }
+
+  /// Determines if a specific task is blocked by incomplete predecessors.
+  static bool isTaskBlocked(TeamTask task, Iterable<TeamTask> allTasks) {
+    return task.isBlockedByDependencies(allTasks);
+  }
+
+  /// Returns list of unsatisfied dependency task IDs for a given task.
+  static List<String> getUnmetDependencies(TeamTask task, Iterable<TeamTask> allTasks) {
+    if (task.dependsOnTaskIds.isEmpty) return const [];
+    final taskMap = {for (final t in allTasks) t.id: t};
+    final unmet = <String>[];
+    for (final depId in task.dependsOnTaskIds) {
+      final dep = taskMap[depId];
+      if (dep == null || !dep.isCompleted) {
+        unmet.add(depId);
+      }
+    }
+    return unmet;
+  }
+}
+
+/// Helper for calculating exact calendar months according to postgraduate examination regulations.
+class CalendarMonthHelper {
+  const CalendarMonthHelper();
+
+  /// Calculates the number of days in a given month of a given year (accounts for leap years).
+  static int getDaysInMonth(int year, int month) {
+    if (month == 2) {
+      final isLeap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+      return isLeap ? 29 : 28;
+    }
+    const days = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return days[month];
+  }
+
+  /// Adds N calendar months to the base date, handling month-end clamping and leap years.
+  /// Example:
+  ///   31 Aug 2026 + 1 month -> 30 Sep 2026
+  ///   31 Jan 2026 + 1 month -> 28 Feb 2026
+  ///   15 Dec 2026 + 1 month -> 15 Jan 2027
+  static DateTime addCalendarMonths(DateTime baseDate, int monthsToAdd) {
+    int newYear = baseDate.year;
+    int newMonth = baseDate.month + monthsToAdd;
+    while (newMonth > 12) {
+      newYear += 1;
+      newMonth -= 12;
+    }
+    final daysInNewMonth = getDaysInMonth(newYear, newMonth);
+    final newDay = baseDate.day > daysInNewMonth ? daysInNewMonth : baseDate.day;
+    return DateTime(newYear, newMonth, newDay, baseDate.hour, baseDate.minute, baseDate.second, baseDate.millisecond);
+  }
+
+  /// Adds exactly 1 calendar month to the base date (used for PGR12-1 Proposal Defence and PGR12-2 Viva Voce).
+  static DateTime addOneCalendarMonth(DateTime baseDate) => addCalendarMonths(baseDate, 1);
+
+  /// Formats date to YYYY-MM-DD
+  static String formatIsoDate(DateTime date) {
+    return '${date.year.toString().padLeft(4, "0")}-${date.month.toString().padLeft(2, "0")}-${date.day.toString().padLeft(2, "0")}';
+  }
+
+  /// Parses YYYY-MM-DD or standard ISO string safely
+  static DateTime? tryParseDate(String dateStr) {
+    return DateTime.tryParse(dateStr);
+  }
+}
+
+/// Authoritative Business Rules for PGR12 Reading Periods.
+///
+/// - PGR12-1 (Proposal Defence): Assessor reading period = 1 CALENDAR MONTH from the ACTUAL proposal dispatch date.
+/// - PGR12-2 (Viva Voce): Examiner reading period = 1 CALENDAR MONTH from the ACTUAL thesis dispatch date.
+///
+/// Rescheduling a session MUST NOT reset either reading-period clock.
+class Pgr12ReadingPeriodRule {
+  const Pgr12ReadingPeriodRule();
+
+  /// Assessor reading period for PGR12-1 Proposal Defence: 1 calendar month.
+  static const int pgr12_1ReadingMonths = 1;
+
+  /// Examiner reading period for PGR12-2 Viva Voce: 1 calendar month.
+  static const int pgr12_2ReadingMonths = 1;
+
+  /// Resolves the mandatory reading period in calendar months for the given application type.
+  static int getReadingPeriodMonths(String? applicationType) {
+    if (applicationType == null) return pgr12_1ReadingMonths;
+    final upper = applicationType.toUpperCase();
+    if (upper.contains('PGR12-2') || upper.contains('VIVA') || upper.contains('EXAMINER')) {
+      return pgr12_2ReadingMonths;
+    }
+    return pgr12_1ReadingMonths;
+  }
+
+  /// Computes the authoritative report reading due date from the actual dispatch date.
+  static DateTime computeReadingDueDate(DateTime actualDispatchDate, String? applicationType) {
+    final months = getReadingPeriodMonths(applicationType);
+    return CalendarMonthHelper.addCalendarMonths(actualDispatchDate, months);
+  }
+
+  /// Computes the authoritative report reading due date string (YYYY-MM-DD) from the actual dispatch date.
+  static String computeReadingDueDateString(DateTime actualDispatchDate, String? applicationType) {
+    final dueDate = computeReadingDueDate(actualDispatchDate, applicationType);
+    return CalendarMonthHelper.formatIsoDate(dueDate);
+  }
+}
+
+/// Result of evaluating timeline conflict between reading due date and scheduled session date.
+class TimelineGuardResult {
+  const TimelineGuardResult({
+    required this.hasConflict,
+    required this.dispatchDate,
+    required this.readingDueDate,
+    required this.scheduledSessionDate,
+    required this.statusLabel,
+    this.conflictMessage,
+  });
+
+  final bool hasConflict;
+  final DateTime dispatchDate;
+  final DateTime readingDueDate;
+  final DateTime scheduledSessionDate;
+  final String statusLabel;
+  final String? conflictMessage;
+
+  bool get isValid => !hasConflict;
+}
+
+/// Timeline Guard to protect the mandatory reading period (1 mo for PD, 1 mo for Viva).
+class TimelineGuard {
+  const TimelineGuard();
+
+  /// Validates that the scheduled session date is on or after the mandatory reading due date.
+  /// Rule:
+  ///   - PGR12-1 (PD): Reading Due Date = Dispatch Date + 1 Calendar Month
+  ///   - PGR12-2 (Viva): Reading Due Date = Dispatch Date + 1 Calendar Month
+  static TimelineGuardResult validate({
+    required DateTime actualDispatchDate,
+    required DateTime scheduledSessionDate,
+    int? readingPeriodMonths,
+    String? applicationType,
+  }) {
+    final effectiveMonths = readingPeriodMonths ?? Pgr12ReadingPeriodRule.getReadingPeriodMonths(applicationType);
+    final readingDueDate = CalendarMonthHelper.addCalendarMonths(actualDispatchDate, effectiveMonths);
+    final hasConflict = readingDueDate.isAfter(scheduledSessionDate);
+
+    if (hasConflict) {
+      final dispatchFormatted = CalendarMonthHelper.formatIsoDate(actualDispatchDate);
+      final dueFormatted = CalendarMonthHelper.formatIsoDate(readingDueDate);
+      final sessionFormatted = CalendarMonthHelper.formatIsoDate(scheduledSessionDate);
+      return TimelineGuardResult(
+        hasConflict: true,
+        dispatchDate: actualDispatchDate,
+        readingDueDate: readingDueDate,
+        scheduledSessionDate: scheduledSessionDate,
+        statusLabel: 'TIMELINE CONFLICT / REVIEW REQUIRED',
+        conflictMessage: 'Scheduled session date ($sessionFormatted) occurs before the mandatory $effectiveMonths-calendar-month reading due date ($dueFormatted) computed from actual dispatch date ($dispatchFormatted). Review required.',
+      );
+    }
+
+    return TimelineGuardResult(
+      hasConflict: false,
+      dispatchDate: actualDispatchDate,
+      readingDueDate: readingDueDate,
+      scheduledSessionDate: scheduledSessionDate,
+      statusLabel: 'TIMELINE VALID',
+    );
+  }
+}
+

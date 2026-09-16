@@ -53,7 +53,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
     final isPgcClosed = widget.viewModel.isPgcDeliberationClosed;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // SECTION 1: Consolidated Master Paper Bundles (PGC & MJPAU)
         _buildMasterPaperBundleSection(context, pgcMasterPaper, mjpauMasterPaper),
@@ -96,7 +96,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                         const Icon(Icons.gavel_rounded, size: 14),
                         const SizedBox(width: 6),
                         Text(
-                          isPgcClosed ? 'MJPAU Submission Paper (Cycle 04/2026)' : 'MJPAU Paper (Pending PGC Closure)',
+                          isPgcClosed ? 'MJPAU Submission Paper (${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)})' : 'MJPAU Paper (Pending PGC Closure)',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(width: 6),
@@ -560,14 +560,14 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                     ],
                   ),
                   const SizedBox(height: 8),
-                  const Wrap(
+                  Wrap(
                     spacing: 12,
                     runSpacing: 6,
                     children: [
-                      Text('Minit Ref: Minit MJPAU Bil. 04/2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF14532D))),
-                      Text('Tarikh Mesyuarat: 15 Okt 2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
-                      Text('Tarikh Diterima: 18 Okt 2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
-                      Text('Disahkan Oleh: Prof. Dato’ Dr. Mansor Fadzil (Chair)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
+                      Text('Minit Ref: Minit MJPAU ${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF14532D))),
+                      const Text('Tarikh Mesyuarat: 15 Okt 2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
+                      const Text('Tarikh Diterima: 18 Okt 2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
+                      const Text('Disahkan Oleh: Prof. Dato’ Dr. Mansor Fadzil (Chair)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -700,7 +700,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                     else
                       ElevatedButton.icon(
                         onPressed: () {
-                          widget.viewModel.generateMjpauPaper(pgcCycleCode: paper.cycleCode, mjpauCycleCode: 'MJPAU Cycle 04/2026');
+                          widget.viewModel.generateMjpauPaper(pgcCycleCode: paper.cycleCode, mjpauCycleCode: widget.viewModel.activeMjpauCycleCode);
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Kertas MJPAU Draft V01 berjaya dijana dengan kes-kes yang layak.'),

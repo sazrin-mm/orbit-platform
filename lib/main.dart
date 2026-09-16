@@ -7,7 +7,9 @@ import 'features/applications/views/applications_centre_view.dart';
 import 'features/dashboard/view_models/dashboard_view_model.dart';
 import 'features/dashboard/views/dashboard_view.dart';
 import 'features/workload/view_models/workload_view_model.dart';
+import 'features/workload/views/my_tasks_view.dart';
 import 'features/workload/views/workload_centre_view.dart';
+import 'features/schedule_deadlines/views/schedule_deadlines_view.dart';
 import 'features/governance/view_models/governance_view_model.dart';
 import 'features/governance/views/governance_centre_view.dart';
 import 'features/governance/views/presentation/orbit_presentation_view.dart';
@@ -120,6 +122,24 @@ class _OrbitAppState extends State<OrbitApp> {
     }
   }
 
+  int _getInitialScheduleDeadlinesTabForRoute(String route) {
+    switch (route) {
+      case 'schedule_deadlines_calendar':
+        return 0;
+      case 'upcoming_events':
+      case 'schedule_deadlines_upcoming':
+        return 1;
+      case 'deadlines':
+      case 'schedule_deadlines_due_soon':
+        return 2;
+      case 'schedule_deadlines_overdue':
+        return 3;
+      case 'schedule_deadlines':
+      default:
+        return 0;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const config = InstitutionConfig.current;
@@ -136,14 +156,16 @@ class _OrbitAppState extends State<OrbitApp> {
         title: '${config.institutionShortName} | Presentation Mode',
         debugShowCheckedModeBanner: false,
         theme: OrbitTheme.lightTheme,
-        home: OrbitPresentationView(
-          key: const ValueKey('orbit_presentation_view'),
-          viewModel: _governanceViewModel,
-          documentType: docType,
-          documentId: docId,
-          version: version,
-          cycleCode: cycleCode,
-          onClose: () => setState(() => _currentRoute = 'governance'),
+        home: SelectionArea(
+          child: OrbitPresentationView(
+            key: const ValueKey('orbit_presentation_view'),
+            viewModel: _governanceViewModel,
+            documentType: docType,
+            documentId: docId,
+            version: version,
+            cycleCode: cycleCode,
+            onClose: () => setState(() => _currentRoute = 'governance'),
+          ),
         ),
       );
     }
@@ -152,11 +174,12 @@ class _OrbitAppState extends State<OrbitApp> {
     switch (_currentRoute) {
       case 'my_tasks':
         _workloadViewModel.reloadTasks();
-        body = WorkloadCentreView(
-          key: const ValueKey('workload_centre_view_my_tasks'),
+        body = MyTasksView(
+          key: const ValueKey('my_tasks_view'),
           viewModel: _workloadViewModel,
-          initialTab: 1, // Task Board
+          governanceViewModel: _governanceViewModel,
           onNavigateBack: () => setState(() => _currentRoute = 'home'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
         );
         break;
       case 'team_workload':
@@ -166,6 +189,20 @@ class _OrbitAppState extends State<OrbitApp> {
           viewModel: _workloadViewModel,
           initialTab: 0, // Overview
           onNavigateBack: () => setState(() => _currentRoute = 'home'),
+        );
+        break;
+      case 'schedule_deadlines':
+      case 'schedule_deadlines_calendar':
+      case 'upcoming_events':
+      case 'schedule_deadlines_upcoming':
+      case 'deadlines':
+      case 'schedule_deadlines_due_soon':
+      case 'schedule_deadlines_overdue':
+        body = ScheduleDeadlinesView(
+          key: ValueKey('schedule_deadlines_$_currentRoute'),
+          initialTab: _getInitialScheduleDeadlinesTabForRoute(_currentRoute),
+          onNavigateBack: () => setState(() => _currentRoute = 'home'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
         );
         break;
       case 'pgc':
@@ -222,10 +259,12 @@ class _OrbitAppState extends State<OrbitApp> {
       title: '${config.institutionShortName} | ${config.platformName}',
       debugShowCheckedModeBanner: false,
       theme: OrbitTheme.lightTheme,
-      home: OrbitShell(
-        selectedRoute: _currentRoute,
-        onRouteSelected: (route) => setState(() => _currentRoute = route),
-        body: body,
+      home: SelectionArea(
+        child: OrbitShell(
+          selectedRoute: _currentRoute,
+          onRouteSelected: (route) => setState(() => _currentRoute = route),
+          body: body,
+        ),
       ),
     );
   }

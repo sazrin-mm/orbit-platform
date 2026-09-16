@@ -215,7 +215,7 @@ class MasterCommitteePaper {
     this.facultyName = 'Faculty of Education (FoE)',
     this.pgcCycleCode = 'PGC Cycle 09/2026',
     this.pgcMeetingDate = '28 September 2026',
-    this.mjpauCycleCode = 'MJPAU Cycle 04/2026',
+    this.mjpauCycleCode = 'MJPAU Cycle 09/2026',
     this.mjpauMeetingDate = '15 Oktober 2026',
     this.presentMembers = const [],
     this.absentMembers = const [],
@@ -260,12 +260,15 @@ class MasterCommitteePaper {
 
   /// Official Header title matching institutional MJPAU template
   String get headerMjpauText {
-    final clean = mjpauCycleCode.toUpperCase().replaceAll('MJPAU CYCLE ', '').replaceAll('BIL. ', '').trim();
-    return 'MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI (BIL. $clean)';
+    final clean = GovernanceMeetingHelper.formatMeetingNumber(mjpauCycleCode).toUpperCase();
+    return 'MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI ($clean)';
   }
 
   /// Official running footer matching institutional pattern
-  String get runningFooterText => 'Mesyuarat Jawatankuasa Pengurusan Akademik Universiti Bil. 04/2026 (15 Oktober 2026)';
+  String get runningFooterText {
+    final num = GovernanceMeetingHelper.formatMeetingNumber(mjpauCycleCode);
+    return 'Mesyuarat Jawatankuasa Pengurusan Akademik Universiti $num ($mjpauMeetingDate)';
+  }
 
   List<MasterPaperCategorySummary> get categorySummaries {
     return sections.where((s) => s.caseCount > 0).map((sec) {
@@ -445,10 +448,14 @@ class MasterCommitteePaper {
     ];
 
     final isPgc = committee == CommitteeType.pgc;
-    final paperRef = isPgc ? 'KERTAS PGC BIL. 09/2026' : 'KERTAS PERTIMBANGAN MJPAU BIL. 04/2026';
-    final pgcCycleStr = 'Bil. 09/2026';
+    final shortFaculty = OrbitFaculty.shortName(facultyName);
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(cycleCode);
+    final paperRef = isPgc
+        ? GovernanceMeetingHelper.formatPgcPaperReference(cycleCode, facultyCode: shortFaculty)
+        : GovernanceMeetingHelper.formatFacultyPaperReference(cycleCode, facultyCode: shortFaculty);
+    final pgcCycleStr = isPgc ? meetingNum : 'Bil. 09/2026';
     final pgcMeetingDateStr = '28 September 2026';
-    final mjpauCycleStr = 'Bil. 04/2026';
+    final mjpauCycleStr = isPgc ? 'Bil. 09/2026' : meetingNum;
     final mjpauMeetingDateStr = '15 Oktober 2026';
 
     // Unique programme list from active cases (e.g. Doctor of Education and Doctor of Philosophy (Education))
@@ -498,7 +505,7 @@ class MasterCommitteePaper {
         ];
 
     return MasterCommitteePaper(
-      id: '${committee.name}_master_${cycleCode.replaceAll(RegExp(r"[^a-zA-Z0-9]"), "_").toLowerCase()}',
+      id: '${committee.name}_${facultyName.replaceAll(RegExp(r"[^a-zA-Z0-9]"), "_").toLowerCase()}_${cycleCode.replaceAll(RegExp(r"[^a-zA-Z0-9]"), "_").toLowerCase()}',
       committee: committee,
       cycleCode: cycleCode,
       paperReference: paperRef,

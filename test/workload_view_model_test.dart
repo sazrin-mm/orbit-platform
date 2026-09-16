@@ -13,8 +13,8 @@ void main() {
       );
     });
 
-    test('Initializes with 4 fictional staff members', () {
-      expect(viewModel.staffWorkloads.length, equals(4));
+    test('Initializes with fictional staff members including Prototype Staff and Officers', () {
+      expect(viewModel.staffWorkloads.length, equals(8));
       expect(viewModel.staffWorkloads[0].name, equals('Prototype Staff A'));
       expect(viewModel.staffWorkloads[0].capacityPercentage, equals(84));
       expect(viewModel.staffWorkloads[1].name, equals('Prototype Staff B'));

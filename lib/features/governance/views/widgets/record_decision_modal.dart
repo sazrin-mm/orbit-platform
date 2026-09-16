@@ -60,16 +60,24 @@ class _RecordDecisionModalState extends State<RecordDecisionModal> {
   // MJPAU Minutes-Based Capture Fields
   String _mjpauSelectedOutcome = 'Diluluskan';
   final TextEditingController _mjpauMeetingDateController = TextEditingController(text: '15 Oct 2026');
-  final TextEditingController _mjpauMinutesRefController = TextEditingController(text: 'MJPAU/BIL.04/2026/MIN.12.4');
+  late final TextEditingController _mjpauMinutesRefController;
   final TextEditingController _mjpauDateReceivedController = TextEditingController(text: '18 Oct 2026');
   final TextEditingController _mjpauRemarksConditionsController = TextEditingController();
-  final TextEditingController _mjpauEvidenceLinkController = TextEditingController(text: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf');
+  late final TextEditingController _mjpauEvidenceLinkController;
   final TextEditingController _mjpauRecorderController = TextEditingController(text: 'Puan Roslina binti Mansor (Senior Governance Officer)');
   final TextEditingController _mjpauVerifierController = TextEditingController(text: 'Prof. Dato’ Dr. Mansor Fadzil (Deputy Vice-Chancellor / Chair)');
 
   @override
   void initState() {
     super.initState();
+    final mjpauNum = widget.governanceCase.mjpauMeetingRef ??
+        GovernanceMeetingHelper.formatMeetingNumber(widget.cycleCode);
+    final numClean = mjpauNum.replaceAll(RegExp(r'[^0-9/]'), '');
+    _mjpauMinutesRefController = TextEditingController(text: 'MJPAU/$mjpauNum/MIN.12.4');
+    _mjpauEvidenceLinkController = TextEditingController(
+      text: 'https://orbit.oum.edu.my/minutes/mjpau_${numClean.replaceAll('/', '_')}.pdf',
+    );
+
     if (widget.committee == CommitteeType.pgc) {
       final snap = widget.governanceCase.pgcDecisionSnapshot;
       _recorder = snap?.recordedBy ?? 'Encik Hafiz bin Yusof (PGC Secretariat Officer)';
@@ -85,7 +93,7 @@ class _RecordDecisionModalState extends State<RecordDecisionModal> {
       final snap = widget.governanceCase.mjpauDecisionSnapshot;
       _recorder = snap?.recordedBy ?? 'Puan Roslina binti Mansor (Senior Governance Officer)';
       _verifier = snap?.verifiedBy ?? 'Prof. Dato’ Dr. Mansor Fadzil (Deputy Vice-Chancellor / Chair)';
-      _mjpauRemarksConditionsController.text = snap?.decisionNotes ?? 'Minit Mesyuarat MJPAU Bil. 04/2026 meluluskan permohonan seperti yang diperakukan oleh PGC.';
+      _mjpauRemarksConditionsController.text = snap?.decisionNotes ?? 'Minit Mesyuarat MJPAU $mjpauNum meluluskan permohonan seperti yang diperakukan oleh PGC.';
       if (snap?.decision != null && snap!.decision.isNotEmpty) {
         _mjpauSelectedOutcome = snap.decision;
       }

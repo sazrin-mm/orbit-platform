@@ -66,6 +66,24 @@ class _DashboardViewState extends State<DashboardView> {
     }
   }
 
+  void _handleAttentionItemTap(AttentionItem item) {
+    widget.viewModel.selectAttentionItem(item.id);
+    if (item.id.contains('overdue') || item.title.toLowerCase().contains('overdue')) {
+      _handleNavigate('schedule_deadlines_overdue');
+    } else if (item.id.contains('deadline') ||
+        item.id.contains('due') ||
+        item.title.toLowerCase().contains('due') ||
+        item.title.toLowerCase().contains('clearing')) {
+      _handleNavigate('schedule_deadlines_due_soon');
+    } else if (item.id.contains('escalat') ||
+        item.id.contains('unassigned') ||
+        item.title.toLowerCase().contains('unassigned')) {
+      _handleNavigate('my_tasks');
+    } else {
+      _handleNavigate('schedule_deadlines');
+    }
+  }
+
   void _showM03HandoffDialog() {
     showDialog(
       context: context,
@@ -443,7 +461,7 @@ class _DashboardViewState extends State<DashboardView> {
                                   sessions: widget.viewModel.filteredUpcomingSessions,
                                   activeFilter: widget.viewModel.sessionFilter,
                                   onFilterChanged: widget.viewModel.setSessionFilter,
-                                  onOpenCalendar: () => OrbitCalendarModal.show(context),
+                                  onOpenCalendar: () => _handleNavigate('schedule_deadlines_calendar'),
                                   onLaunchSessionWorkspace: (session) => _handleNavigate('session_scheduling'),
                                 ),
                                 const SizedBox(height: OrbitSpacing.xl),
@@ -559,7 +577,7 @@ class _DashboardViewState extends State<DashboardView> {
                                 AttentionSection(
                                   items: widget.viewModel.attentionItems,
                                   reminderStreams: widget.viewModel.reminderStreams,
-                                  onItemTap: (item) => widget.viewModel.selectAttentionItem(item.id),
+                                  onItemTap: _handleAttentionItemTap,
                                   onInterveneStream: (stream) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
@@ -601,14 +619,14 @@ class _DashboardViewState extends State<DashboardView> {
                         AttentionSection(
                           items: widget.viewModel.attentionItems,
                           reminderStreams: widget.viewModel.reminderStreams,
-                          onItemTap: (item) => widget.viewModel.selectAttentionItem(item.id),
+                          onItemTap: _handleAttentionItemTap,
                         ),
                         const SizedBox(height: OrbitSpacing.xl),
                         UpcomingSessionsTable(
                           sessions: widget.viewModel.filteredUpcomingSessions,
                           activeFilter: widget.viewModel.sessionFilter,
                           onFilterChanged: widget.viewModel.setSessionFilter,
-                          onOpenCalendar: () => OrbitCalendarModal.show(context),
+                          onOpenCalendar: () => _handleNavigate('schedule_deadlines_calendar'),
                           onLaunchSessionWorkspace: (session) => _handleNavigate('session_scheduling'),
                         ),
                         const SizedBox(height: OrbitSpacing.xl),

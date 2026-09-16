@@ -10,18 +10,18 @@ class RecordMjpauOutcomeModal extends StatefulWidget {
   const RecordMjpauOutcomeModal({
     super.key,
     required this.viewModel,
-    this.initialCycleCode = 'MJPAU Cycle 04/2026',
+    this.initialCycleCode,
     this.onRecorded,
   });
 
   final GovernanceViewModel viewModel;
-  final String initialCycleCode;
+  final String? initialCycleCode;
   final VoidCallback? onRecorded;
 
   static Future<void> show(
     BuildContext context, {
     required GovernanceViewModel viewModel,
-    String initialCycleCode = 'MJPAU Cycle 04/2026',
+    String? initialCycleCode,
     VoidCallback? onRecorded,
   }) {
     return showDialog(
@@ -66,11 +66,16 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
   @override
   void initState() {
     super.initState();
-    _cycleController = TextEditingController(text: widget.initialCycleCode);
+    final effectiveCycle = widget.initialCycleCode ?? widget.viewModel.activeMjpauCycleCode;
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(effectiveCycle);
+    final numClean = meetingNum.replaceAll(RegExp(r'[^0-9/]'), '');
+    final numUnderscore = numClean.replaceAll('/', '_');
+
+    _cycleController = TextEditingController(text: effectiveCycle);
     _dateController = TextEditingController(text: '15 Oktober 2026');
-    _minutesRefController = TextEditingController(text: 'MIN-MJPAU-2026/04-ITEM-6.2');
+    _minutesRefController = TextEditingController(text: 'MIN-MJPAU-2026/${numClean.split('/').first}-ITEM-6.2');
     _dateReceivedController = TextEditingController(text: '18 Oktober 2026');
-    _linkController = TextEditingController(text: 'https://orbit.oum.edu.my/minutes/mjpau_04_2026.pdf');
+    _linkController = TextEditingController(text: 'https://orbit.oum.edu.my/minutes/mjpau_$numUnderscore.pdf');
     _recordedByController = TextEditingController(text: 'Encik Hafiz bin Yusof (Pegawai Urus Setia Pascasiswazah)');
     _verifiedByController = TextEditingController(text: 'Prof. Dato’ Dr. Mansor Fadzil (Chair, MJPAU)');
 
@@ -78,7 +83,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
     for (final c in cases) {
       _caseOutcomes[c.id] = 'Diluluskan';
       _caseRemarksControllers[c.id] = TextEditingController(
-        text: 'Diluluskan oleh MJPAU Bil. 04/2026 mengikut syor PGC FoE.',
+        text: 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC FoE.',
       );
     }
   }
@@ -99,6 +104,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
   }
 
   void _applyBatchDecision() {
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(_cycleController.text);
     setState(() {
       for (final key in _caseOutcomes.keys) {
         _caseOutcomes[key] = _batchDecision;
@@ -109,7 +115,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
         } else if (_batchDecision == 'Tidak Diluluskan / Ditolak') {
           _caseRemarksControllers[key]?.text = 'Tidak diluluskan oleh jawatankuasa.';
         } else {
-          _caseRemarksControllers[key]?.text = 'Diluluskan oleh MJPAU Bil. 04/2026 mengikut syor PGC FoE.';
+          _caseRemarksControllers[key]?.text = 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC FoE.';
         }
       }
     });
@@ -263,7 +269,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
                                   child: _buildTextField(
                                     controller: _cycleController,
                                     label: 'MJPAU Meeting Cycle',
-                                    hint: 'e.g. MJPAU Cycle 04/2026',
+                                    hint: 'e.g. MJPAU Cycle 09/2026',
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -336,10 +342,14 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
                       const SizedBox(height: 16),
 
                       // SECTION B: BATCH TOOLBAR & PER-CASE DECISION TABLE
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
                           const Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.checklist_rounded, size: 16, color: OrbitColors.blueHorizon),
                               SizedBox(width: 6),
@@ -350,7 +360,9 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
                             ],
                           ),
                           // Batch Convenience
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               const Text('Apply Decision to All:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF475569))),
                               const SizedBox(width: 8),

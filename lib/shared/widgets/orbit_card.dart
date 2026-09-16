@@ -19,6 +19,7 @@ class OrbitCard extends StatefulWidget {
     this.onTap,
     this.elevation = 0,
     this.backgroundColor = OrbitColors.surface,
+    this.width,
   });
 
   final Widget child;
@@ -33,6 +34,7 @@ class OrbitCard extends StatefulWidget {
   final VoidCallback? onTap;
   final double elevation;
   final Color backgroundColor;
+  final double? width;
 
   @override
   State<OrbitCard> createState() => _OrbitCardState();
@@ -48,7 +50,7 @@ class _OrbitCardState extends State<OrbitCard> {
         widget.headerAction != null;
 
     final cardContent = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (hasHeader) ...[
@@ -62,7 +64,7 @@ class _OrbitCardState extends State<OrbitCard> {
                 ),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isNarrow = constraints.maxWidth < 680;
+                final isNarrow = constraints.maxWidth < 960;
 
                 final titleBlock = Expanded(
                   child: Column(
@@ -156,6 +158,7 @@ class _OrbitCardState extends State<OrbitCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeInOut,
+          width: widget.width,
           decoration: BoxDecoration(
             color: widget.backgroundColor,
             borderRadius: OrbitSpacing.borderRadiusLg,

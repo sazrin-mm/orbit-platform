@@ -340,12 +340,20 @@ class _AssignTaskModalState extends State<AssignTaskModal> {
                               DropdownButtonFormField<String>(
                                 isExpanded: true,
                                 initialValue: _primaryOwner,
-                                items: staffList.map((s) {
-                                  final isOverloaded = s.capacityPercentage >= 90;
+                                items: <String>{
+                                  _primaryOwner,
+                                  ...staffList.map((s) => s.name),
+                                }.map((name) {
+                                  final s = staffList.cast<StaffWorkload?>().firstWhere(
+                                    (x) => x?.name == name,
+                                    orElse: () => null,
+                                  );
+                                  final isOverloaded = (s?.capacityPercentage ?? 0) >= 90;
+                                  final loadLabel = s != null ? ' (${s.capacityPercentage}% load)' : '';
                                   return DropdownMenuItem(
-                                    value: s.name,
+                                    value: name,
                                     child: Text(
-                                      '${s.name} (${s.capacityPercentage}% load)${isOverloaded ? ' ⚠️' : ''}',
+                                      '$name$loadLabel${isOverloaded ? ' ⚠️' : ''}',
                                       style: TextStyle(
                                         color: isOverloaded
                                             ? OrbitColors.critical
@@ -380,11 +388,14 @@ class _AssignTaskModalState extends State<AssignTaskModal> {
                               DropdownButtonFormField<String>(
                                 isExpanded: true,
                                 initialValue: _backupOwner,
-                                items: staffList.map((s) {
+                                items: <String>{
+                                  _backupOwner,
+                                  ...staffList.map((s) => s.name),
+                                }.map((name) {
                                   return DropdownMenuItem(
-                                    value: s.name,
+                                    value: name,
                                     child: Text(
-                                      s.name,
+                                      name,
                                       style: const TextStyle(fontSize: 12.5),
                                       overflow: TextOverflow.ellipsis,
                                     ),

@@ -131,7 +131,7 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
     }
 
     return OrbitWindowModal(
-      title: '${_currentPaper.committee.shortLabel} Consolidated Master Committee Paper — ${_currentPaper.paperReference}',
+      title: '${_currentPaper.committee.shortLabel} Official Committee Paper — ${_currentPaper.paperReference}',
       subtitle: modalSubtitle,
       initialState: OrbitWindowState.normal,
       versionBadge: _currentPaper.version,

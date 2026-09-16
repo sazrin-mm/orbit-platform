@@ -110,13 +110,8 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
 
             const SizedBox(height: OrbitSpacing.md),
 
-            // Section 3: Supervisory Team & Capacity Verification
-            _buildSupervisorsSection(paper),
-
-            if (paper.examinerNominees.isNotEmpty) ...[
-              const SizedBox(height: OrbitSpacing.md),
-              _buildExaminersSection(paper),
-            ],
+            // Application-Aware Deliberation Subject (Section 3) & Supporting Context
+            ..._buildApplicationAwareDeliberationSections(c, paper),
 
             const SizedBox(height: OrbitSpacing.md),
 
@@ -167,7 +162,21 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Close'),
                 ),
-                if (paper.isLocked)
+                if (c.mjpauMinutesRecord != null ||
+                    c.mjpauDecisionSnapshot != null ||
+                    c.stage == GovernanceStage.mjpauApprovedAwaitingExecution ||
+                    c.stage == GovernanceStage.mjpauDeferredRemediation)
+                  OrbitBadge(
+                    label: c.stage == GovernanceStage.mjpauApprovedAwaitingExecution
+                        ? 'PAPER IMMUTABLE — MJPAU DILULUSKAN'
+                        : c.stage == GovernanceStage.mjpauDeferredRemediation
+                            ? 'PAPER IMMUTABLE — REMEDIATION ROUTE REQUIRED'
+                            : 'PAPER IMMUTABLE — DECISION RECORDED',
+                    variant: c.stage == GovernanceStage.mjpauApprovedAwaitingExecution
+                        ? OrbitBadgeVariant.success
+                        : OrbitBadgeVariant.warning,
+                  )
+                else if (paper.isLocked)
                   ElevatedButton.icon(
                     onPressed: () {
                       _showRevisionReasonDialog(context, c);
@@ -268,15 +277,72 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
     return _buildPaperSectionCard(
       title: '1. Candidate & Programme Profile',
       icon: Icons.person_outline_rounded,
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildDetailBox('Full Name', c.candidateName, minWidth: 180),
-          _buildDetailBox('Matriculation ID', c.candidateId, minWidth: 140),
-          _buildDetailBox('Programme', '${c.programmeShortForm} (${c.programme})', minWidth: 200),
-          _buildDetailBox('Intake & Cohort', 'INTAKE: ${c.formattedIntake}${c.isRepeatExam ? " • ${c.repeatExamIndicator}" : ""}', minWidth: 160),
-          _buildDetailBox('Faculty', c.faculty, minWidth: 200),
+          Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              _buildDetailBox('Full Name', c.candidateName, minWidth: 180),
+              _buildDetailBox('Matriculation ID', c.candidateId, minWidth: 140),
+              _buildDetailBox('Programme', '${c.programmeShortForm} (${c.programme})', minWidth: 200),
+              _buildDetailBox('Intake & Cohort', 'INTAKE: ${c.formattedIntake}${c.isRepeatExam ? " • ${c.repeatExamIndicator}" : ""}', minWidth: 160),
+              _buildDetailBox('Faculty', c.faculty, minWidth: 200),
+            ],
+          ),
+          if (c.isProposalDefense || c.isViva) ...[
+            const SizedBox(height: OrbitSpacing.md),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(OrbitSpacing.sm),
+              decoration: BoxDecoration(
+                color: OrbitColors.surfaceSubdued,
+                borderRadius: OrbitSpacing.borderRadiusSm,
+                border: Border.all(color: OrbitColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: const [
+                      Icon(Icons.school_outlined, size: 14, color: OrbitColors.blueHorizon),
+                      SizedBox(width: 6),
+                      Text(
+                        '1.1 Maklumat Penyeliaan Calon',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: OrbitColors.blueHorizon,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (c.paper.supervisors.isEmpty)
+                    _buildIncompleteDataBox(
+                      'Rekod Penyeliaan Sedia Ada Belum Dipautkan',
+                      'Tiada rekod penyeliaan sedia ada dipautkan kepada rekod kes ini dalam ORBIT.',
+                      isContextualNotice: true,
+                    )
+                  else
+                    ...c.paper.supervisors.asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final s = entry.value;
+                      final isMain = c.paper.isSupervisorMain(s, idx);
+                      final roleMalay = c.paper.resolveSupervisorMalayRole(s, idx);
+                      return _buildSupervisorCard(
+                        supervisor: s,
+                        roleLabel: roleMalay,
+                        isMain: isMain,
+                        isContextual: true,
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -287,7 +353,7 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
     final isWithinLimit = wordCount <= 16;
 
     return _buildPaperSectionCard(
-      title: '2. Research Title Control & 16-Word Rule',
+      title: '2. Kawalan Tajuk Penyelidikan & Peraturan 16 Patah Perkataan',
       icon: Icons.title_rounded,
       headerAction: Row(
         mainAxisSize: MainAxisSize.min,
@@ -356,110 +422,482 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
     );
   }
 
-  Widget _buildSupervisorsSection(CommitteePaper paper) {
+  List<Widget> _buildApplicationAwareDeliberationSections(GovernanceCase c, CommitteePaper paper) {
+    if (c.isPgr01) {
+      return [_buildPgr01SupervisorAppointmentSection(c, paper)];
+    } else if (c.isPgr02) {
+      return [_buildPgr02SupervisorChangeSection(c, paper)];
+    } else if (c.isProposalDefense) {
+      return [
+        _buildPgr12_1PdAssessorSection(c, paper),
+      ];
+    } else if (c.isViva) {
+      return [
+        _buildPgr12_2VivaExaminerSection(c, paper),
+      ];
+    } else {
+      // General fallback
+      return [
+        _buildPgr01SupervisorAppointmentSection(c, paper),
+        if (paper.examinerNominees.isNotEmpty) ...[
+          const SizedBox(height: OrbitSpacing.md),
+          _buildPgr12_2VivaExaminerSection(c, paper),
+        ],
+      ];
+    }
+  }
+
+  // --- PGR01: SUPERVISOR APPOINTMENT (PELANTIKAN PENYELIA) ---
+  Widget _buildPgr01SupervisorAppointmentSection(GovernanceCase c, CommitteePaper paper) {
     return _buildPaperSectionCard(
-      title: '3. Supervisory Team & Capacity Verification',
+      title: '3. Cadangan Pelantikan Penyelia',
       icon: Icons.school_outlined,
       headerAction: OrbitBadge(
-        label: '${paper.supervisors.length} Appointed Supervisors',
+        label: paper.supervisors.isEmpty
+            ? 'Tiada Rekod'
+            : '${paper.supervisors.length} Appointed Supervisors',
+        variant: paper.supervisors.isEmpty ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary,
+      ),
+      child: paper.supervisors.isEmpty
+          ? _buildIncompleteDataBox(
+              'Maklumat Pelantikan Penyelia Belum Direkodkan',
+              'Tiada rekod cadangan pelantikan penyelia dijumpai dalam draf kertas permohonan ini. (Proposed Supervisory Appointment data not available).',
+            )
+          : Column(
+              children: paper.supervisors.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final s = entry.value;
+                final isMain = paper.isSupervisorMain(s, idx);
+                final roleMalay = paper.resolveSupervisorMalayRole(s, idx);
+                final isPgcAdded = s.appointmentSource == 'PENAMBAHAN PGC' ||
+                    (paper.originalSupervisors != null && !paper.originalSupervisors!.contains(s));
+                return _buildSupervisorCard(
+                  supervisor: s,
+                  roleLabel: roleMalay,
+                  isMain: isMain,
+                  isPgcAdded: isPgcAdded,
+                );
+              }).toList(),
+            ),
+    );
+  }
+
+  // --- PGR02: SUPERVISOR CHANGE / ADDITION (PERTUKARAN PENYELIA) ---
+  Widget _buildPgr02SupervisorChangeSection(GovernanceCase c, CommitteePaper paper) {
+    final prevSup = paper.previousSupervisor ?? c.previousSupervisor ?? 'Prof. Dr. Ismail bin Zakaria, OUM';
+    final prevRole = paper.previousSupervisorRole ?? c.previousSupervisorRole ?? 'Penyelia Utama (Terdahulu)';
+
+    return _buildPaperSectionCard(
+      title: '3. Cadangan Pertukaran / Penambahan Penyelia',
+      icon: Icons.swap_horiz_rounded,
+      headerAction: const OrbitBadge(
+        label: 'Pertukaran / Penambahan Penyelia',
         variant: OrbitBadgeVariant.primary,
       ),
       child: Column(
-        children: paper.supervisors.map((s) {
-          final inst = (s.affiliation == 'Internal OUM' || s.institutionName.contains('Open University Malaysia'))
-              ? 'OUM'
-              : s.institutionName;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 6),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: OrbitSpacing.sm),
             padding: const EdgeInsets.all(OrbitSpacing.sm),
             decoration: BoxDecoration(
               color: OrbitColors.surfaceSubdued,
               borderRadius: OrbitSpacing.borderRadiusSm,
               border: Border.all(color: OrbitColors.border),
             ),
-            child: Row(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${s.name}, $inst', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                      Text('${s.role} • Bidang: ${s.expertise}', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
-                    ],
-                  ),
+                Row(
+                  children: [
+                    const OrbitBadge(label: 'PENYELIA TERDAHULU', variant: OrbitBadgeVariant.secondary),
+                    const SizedBox(width: 8),
+                    Text(
+                      prevRole,
+                      style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Load: ${s.mainSupervisionCount} Main / ${s.coSupervisionCount} Co', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                      Text(s.capacityStatus, style: const TextStyle(fontSize: 10.5, color: OrbitColors.success)),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check_circle_rounded, size: 13, color: OrbitColors.success),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          s.coiStatus,
-                          style: const TextStyle(fontSize: 10.5, color: OrbitColors.success, fontWeight: FontWeight.w600),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 6),
+                Text(
+                  prevSup,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
                 ),
               ],
             ),
-          );
-        }).toList(),
+          ),
+          const SizedBox(height: OrbitSpacing.xs),
+          const Text(
+            'PENYELIA BAHARU DICADANGKAN:',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: OrbitColors.blueHorizon, letterSpacing: 0.3),
+          ),
+          const SizedBox(height: OrbitSpacing.xs),
+          if (paper.supervisors.isEmpty)
+            _buildIncompleteDataBox(
+              'Maklumat Penyelia Baharu Belum Direkodkan',
+              'Tiada rekod cadangan penyelia baharu dijumpai dalam draf permohonan ini.',
+            )
+          else
+            Column(
+              children: paper.supervisors.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final s = entry.value;
+                final isMain = paper.isSupervisorMain(s, idx);
+                final customRoleLabel = isMain ? 'PENYELIA UTAMA (BAHARU)' : 'PENYELIA BERSAMA';
+                return _buildSupervisorCard(
+                  supervisor: s,
+                  roleLabel: customRoleLabel,
+                  isMain: isMain,
+                );
+              }).toList(),
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildExaminersSection(CommitteePaper paper) {
+  // --- PGR12-1: PROPOSAL DEFENCE ASSESSOR PANEL (PELANTIKAN PENILAI PD) ---
+  Widget _buildPgr12_1PdAssessorSection(GovernanceCase c, CommitteePaper paper) {
+    final pool = paper.proposedExternalAssessors;
+    final internalAssessor = paper.pdInternalAssessor;
+    final hasAssessors = pool.isNotEmpty || internalAssessor != null;
+
     return _buildPaperSectionCard(
-      title: '3.1 Examiner / Assessor Panel Nominees',
+      title: '3. Cadangan Panel Penilai Proposal Defence',
       icon: Icons.groups_outlined,
-      child: Column(
-        children: paper.examinerNominees.map((ex) {
-          final inst = ex.institution.contains('Open University Malaysia') ? 'OUM' : ex.institution;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.all(OrbitSpacing.sm),
-            decoration: BoxDecoration(
-              color: OrbitColors.surfaceSubdued,
-              borderRadius: OrbitSpacing.borderRadiusSm,
-              border: Border.all(color: OrbitColors.border),
-            ),
-            child: Row(
+      headerAction: OrbitBadge(
+        label: !hasAssessors
+            ? 'Tiada Rekod'
+            : '${pool.length + (internalAssessor != null ? 1 : 0)} Calon Penilai',
+        variant: !hasAssessors ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary,
+      ),
+      child: !hasAssessors
+          ? _buildIncompleteDataBox(
+              'Maklumat Cadangan Panel Penilai Belum Direkodkan',
+              'Proposed Proposal Defence Assessor Panel data not available. Tiada rekod calon penilai luar atau penilai dalam dijumpai dalam draf permohonan ini.',
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${ex.name}, $inst', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                      Text('${ex.role} • Bidang: ${ex.expertise}', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
-                    ],
+                if (pool.isNotEmpty) ...[
+                  const Text(
+                    'CALON-CALON PENILAI LUAR (CADANGAN PENYELIA):',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: OrbitColors.blueHorizon, letterSpacing: 0.3),
                   ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Expertise: ${ex.expertiseArea}', style: const TextStyle(fontSize: 11)),
-                ),
-                OrbitBadge(label: ex.coiStatus, variant: OrbitBadgeVariant.success),
+                  const SizedBox(height: 6),
+                  ...pool.asMap().entries.map((entry) {
+                    final idx = entry.key + 1;
+                    final ex = entry.value;
+                    final isPgcRecommended = ex.nominationStatus == 'DIPERAKUKAN PGC';
+                    return _buildExaminerCard(
+                      examiner: ex,
+                      rolePrefix: 'Calon Penilai Luar $idx',
+                      statusBadge: isPgcRecommended ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA',
+                      statusBadgeVariant: isPgcRecommended ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
+                    );
+                  }),
+                ],
+                if (internalAssessor != null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'PENILAI DALAM (OUM):',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: OrbitColors.blueHorizon, letterSpacing: 0.3),
+                  ),
+                  const SizedBox(height: 6),
+                  _buildExaminerCard(
+                    examiner: internalAssessor,
+                    rolePrefix: 'Penilai Dalam',
+                  ),
+                ],
               ],
             ),
-          );
-        }).toList(),
+    );
+  }
+
+  // --- PGR12-2: VIVA VOCE EXAMINATION PANEL (PELANTIKAN PEMERIKSA VIVA) ---
+  Widget _buildPgr12_2VivaExaminerSection(GovernanceCase c, CommitteePaper paper) {
+    final activeExaminers = paper.activeExaminers;
+
+    return _buildPaperSectionCard(
+      title: '3. Cadangan Panel Pemeriksa Viva Voce',
+      icon: Icons.gavel_outlined,
+      headerAction: OrbitBadge(
+        label: activeExaminers.isEmpty
+            ? 'Tiada Rekod'
+            : '${activeExaminers.length} Calon Pemeriksa',
+        variant: activeExaminers.isEmpty ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary,
+      ),
+      child: activeExaminers.isEmpty
+          ? _buildIncompleteDataBox(
+              'Maklumat Cadangan Panel Pemeriksa Belum Direkodkan',
+              'Proposed Examination Panel data not available. Tiada rekod calon pemeriksa dalam atau pemeriksa luar dijumpai dalam draf permohonan ini.',
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...activeExaminers.map((ex) {
+                  final isContinuity = ex.isPdContinuity || ex.appointmentSource == 'LANTIKAN PD';
+                  final isReplaced = ex.isReplacedByPgc;
+                  final displayEx = ex.effectiveExaminer;
+
+                  return _buildExaminerCard(
+                    examiner: displayEx,
+                    rolePrefix: ex.roleLabel,
+                    provenanceBadge: isContinuity && !isReplaced ? 'Kontinuiti Lantikan PD' : null,
+                    isReplaced: isReplaced,
+                    replacementReason: ex.replacementReason,
+                  );
+                }),
+              ],
+            ),
+    );
+  }
+
+
+  // --- SUPERVISOR CARD COMPONENT ---
+  Widget _buildSupervisorCard({
+    required AcademicSupervisor supervisor,
+    required String roleLabel,
+    required bool isMain,
+    bool isPgcAdded = false,
+    bool isContextual = false,
+  }) {
+    final inst = (supervisor.affiliation == 'Internal OUM' || supervisor.institutionName.contains('Open University Malaysia'))
+        ? 'OUM'
+        : supervisor.institutionName;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(OrbitSpacing.sm),
+      decoration: BoxDecoration(
+        color: OrbitColors.surfaceSubdued,
+        borderRadius: OrbitSpacing.borderRadiusSm,
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${supervisor.name}, $inst', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    OrbitBadge(
+                      label: roleLabel,
+                      variant: isMain ? OrbitBadgeVariant.primary : OrbitBadgeVariant.secondary,
+                    ),
+                    if (isPgcAdded || supervisor.appointmentSource == 'PENAMBAHAN PGC')
+                      const OrbitBadge(label: 'Syor PGC', variant: OrbitBadgeVariant.info),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text('Bidang: ${supervisor.expertise}', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Load: ${supervisor.mainSupervisionCount} Main / ${supervisor.coSupervisionCount} Co',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                Text(supervisor.capacityStatus, style: const TextStyle(fontSize: 10.5, color: OrbitColors.success)),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded, size: 13, color: OrbitColors.success),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        supervisor.coiStatus,
+                        style: const TextStyle(fontSize: 10.5, color: OrbitColors.success, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                if (supervisor.cvUrl.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'CV: ${supervisor.cvVersion}',
+                    style: const TextStyle(fontSize: 10, color: OrbitColors.blueHorizon, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- EXAMINER / ASSESSOR CARD COMPONENT ---
+  Widget _buildExaminerCard({
+    required ExaminerNominee examiner,
+    String? rolePrefix,
+    String? statusBadge,
+    OrbitBadgeVariant statusBadgeVariant = OrbitBadgeVariant.secondary,
+    String? provenanceBadge,
+    bool isReplaced = false,
+    String? replacementReason,
+  }) {
+    final inst = examiner.institution.contains('Open University Malaysia') ? 'OUM' : examiner.institution;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(OrbitSpacing.sm),
+      decoration: BoxDecoration(
+        color: OrbitColors.surfaceSubdued,
+        borderRadius: OrbitSpacing.borderRadiusSm,
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('${examiner.name}, $inst', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        if (rolePrefix != null)
+                          OrbitBadge(
+                            label: rolePrefix,
+                            variant: examiner.isExternal ? OrbitBadgeVariant.warning : OrbitBadgeVariant.secondary,
+                          ),
+                        if (statusBadge != null)
+                          OrbitBadge(label: statusBadge, variant: statusBadgeVariant),
+                        if (provenanceBadge != null)
+                          OrbitBadge(label: provenanceBadge, variant: OrbitBadgeVariant.primary),
+                        if (isReplaced)
+                          const OrbitBadge(label: 'PENGGANTIAN PGC', variant: OrbitBadgeVariant.info),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text('${examiner.role} • Bidang: ${examiner.expertise}', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Load: ${examiner.activeEvaluationCount} tugasan', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    if (examiner.nearestDueDate.isNotEmpty)
+                      Text('Due: ${examiner.nearestDueDate}', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.check_circle_rounded, size: 13, color: OrbitColors.success),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            examiner.coiStatus,
+                            style: const TextStyle(fontSize: 10.5, color: OrbitColors.success, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (examiner.cvUrl.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'CV: ${examiner.cvVersion}',
+                        style: const TextStyle(fontSize: 10, color: OrbitColors.blueHorizon, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (isReplaced && replacementReason != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Sebab Penggantian: $replacementReason',
+              style: const TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: OrbitColors.warning),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --- NEUTRAL INCOMPLETE DATA BOX COMPONENT ---
+  Widget _buildIncompleteDataBox(String title, String description, {bool isContextualNotice = false}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(OrbitSpacing.md),
+      decoration: BoxDecoration(
+        color: isContextualNotice ? OrbitColors.surfaceSubdued : OrbitColors.warning.withValues(alpha: 0.08),
+        borderRadius: OrbitSpacing.borderRadiusSm,
+        border: Border.all(
+          color: isContextualNotice ? OrbitColors.border : OrbitColors.warning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isContextualNotice ? Icons.info_outline_rounded : Icons.warning_amber_rounded,
+            size: 18,
+            color: isContextualNotice ? OrbitColors.textSecondary : OrbitColors.warning,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isContextualNotice ? OrbitColors.textPrimary : const Color(0xFFB45309),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  description,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isContextualNotice ? OrbitColors.textSecondary : const Color(0xFF92400E),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -564,11 +1002,11 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
             spacing: 8,
             runSpacing: 4,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
                 children: [
                   Icon(icon, size: 14, color: OrbitColors.blueHorizon),
-                  const SizedBox(width: 6),
                   Text(title, style: OrbitTypography.bodySmall(fontWeight: FontWeight.w800)),
                 ],
               ),

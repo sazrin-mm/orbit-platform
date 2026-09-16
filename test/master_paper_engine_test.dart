@@ -15,11 +15,11 @@ void main() {
       final pgcPaper = viewModel.getMasterPaper(CommitteeType.pgc);
 
       expect(pgcPaper.facultyName, equals('Faculty of Education (FoE)'));
-      expect(pgcPaper.paperReference, equals('KERTAS PGC BIL. 09/2026'));
+      expect(pgcPaper.paperReference, equals('KERTAS PGC FoE BIL. 09/2026'));
       expect(pgcPaper.category, equals(MasterPaperCategory.keputusan));
 
       // Header expansion
-      expect(pgcPaper.headerMjpauText, contains('BIL. 04/2026'));
+      expect(pgcPaper.headerMjpauText, contains('BIL. 09/2026'));
       expect(pgcPaper.headerMjpauText, contains('MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI'));
 
       // Title must reflect dual programmes
@@ -52,7 +52,7 @@ void main() {
       );
 
       // Running footer format
-      expect(pgcPaper.runningFooterText, equals('Mesyuarat Jawatankuasa Pengurusan Akademik Universiti Bil. 04/2026 (15 Oktober 2026)'));
+      expect(pgcPaper.runningFooterText, equals('Mesyuarat Jawatankuasa Pengurusan Akademik Universiti Bil. 09/2026 (15 Oktober 2026)'));
 
       // Meeting venue
       expect(pgcPaper.meetingVenue, equals('Google Meet'));
@@ -164,7 +164,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Official MJPAU Header & Sections
-      expect(find.textContaining('MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI (BIL. 04/2026)'), findsOneWidget);
+      expect(find.textContaining('MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI (BIL. 09/2026)'), findsOneWidget);
       expect(find.text('1.0 OBJEKTIF'), findsOneWidget);
       expect(find.text('2.0 KANDUNGAN'), findsOneWidget);
       expect(find.text('3.0 PENUTUP'), findsOneWidget);

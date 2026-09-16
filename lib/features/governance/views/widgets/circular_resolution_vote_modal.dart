@@ -123,13 +123,15 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                     if (c.paper.hasTitleAmendment)
                       _buildInfoRow('Proposed Title (Amendment)', c.paper.proposedResearchTitle ?? '-', isHighlight: true),
                   ]),
+                  if ((c.isProposalDefense || c.isViva) && c.paper.supervisors.isNotEmpty) ...[
+                    const SizedBox(height: OrbitSpacing.xs),
+                    _buildSupervisoryContextBlock(c),
+                  ],
                   const SizedBox(height: OrbitSpacing.md),
 
-                  _buildSectionHeader('Supervisory Panel & Examiner/Assessor Nominees'),
+                  _buildSectionHeader(_getDeliberationSectionHeader(c)),
                   const SizedBox(height: OrbitSpacing.xs),
-                  _buildSupervisorsCard(c),
-                  const SizedBox(height: OrbitSpacing.xs),
-                  _buildExaminersCard(c),
+                  _buildDeliberationContent(c),
                   const SizedBox(height: OrbitSpacing.md),
 
                   _buildSectionHeader('Faculty Recommendation & Verification'),
@@ -163,11 +165,11 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                   if (isRecused)
                     _buildRecusalBanner(currentVote!)
                   else ...[
-                    _buildSectionHeader('Official Circular Vote Option'),
+                    _buildSectionHeader(_getVotingSectionHeader(c)),
                     const SizedBox(height: OrbitSpacing.xs),
-                    const Text(
-                      'Select one of the four official voting options approved under PGC Circular Governance:',
-                      style: TextStyle(fontSize: 12, color: OrbitColors.textSecondary),
+                    Text(
+                      _getVotingInstruction(c),
+                      style: const TextStyle(fontSize: 12, color: OrbitColors.textSecondary),
                     ),
                     const SizedBox(height: OrbitSpacing.sm),
                     _buildVotingOptionCards(hasExistingVote),
@@ -208,7 +210,7 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                           hintText: _selectedVoteOption == CircularVoteOption.agreeWithAmendment
                               ? 'e.g. Approved subject to external co-supervisor institutional consent letter...'
                               : (_selectedVoteOption == CircularVoteOption.disagree
-                                  ? 'e.g. Nominated examiner expertise does not sufficiently align with thesis domain...'
+                                  ? _getDisagreeHint(c)
                                   : 'Optional observations or comments...'),
                           hintStyle: const TextStyle(fontSize: 12, color: OrbitColors.textMuted),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -336,7 +338,57 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
     );
   }
 
-  Widget _buildSupervisorsCard(GovernanceCase c) {
+  String _getDeliberationSectionHeader(GovernanceCase c) {
+    if (c.isProposalDefense) {
+      return 'Proposed Proposal Defence Assessor(s) for PGC Endorsement';
+    } else if (c.isViva) {
+      return 'Proposed Viva Voce Examiner(s) for PGC Endorsement';
+    } else if (c.isPgr01) {
+      return 'Proposed Supervisory Panel for PGC Endorsement';
+    } else if (c.isPgr02) {
+      return 'Proposed Incoming Supervisor(s) for PGC Endorsement';
+    }
+    return 'Supervisory Panel & Examiner/Assessor Nominees';
+  }
+
+  String _getVotingSectionHeader(GovernanceCase c) {
+    if (c.isProposalDefense) {
+      return 'PGC Decision on Proposed Assessor Appointment(s)';
+    } else if (c.isViva) {
+      return 'PGC Decision on Proposed Viva Examiner Appointment(s)';
+    } else if (c.isPgr01) {
+      return 'PGC Decision on Proposed Supervisor Appointment';
+    } else if (c.isPgr02) {
+      return 'PGC Decision on Proposed Supervisor Change';
+    }
+    return 'Official Circular Vote Option';
+  }
+
+  String _getVotingInstruction(GovernanceCase c) {
+    if (c.isProposalDefense) {
+      return 'Please indicate your decision on the proposed assessor appointment(s) for this Proposal Defence application.';
+    } else if (c.isViva) {
+      return 'Please indicate your decision on the proposed examination panel for this Viva Voce application.';
+    } else if (c.isPgr01) {
+      return 'Please indicate your decision on the proposed supervisory appointment for this candidature.';
+    } else if (c.isPgr02) {
+      return 'Please indicate your decision on the proposed change of supervisor for this candidature.';
+    }
+    return 'Select one of the four official voting options approved under PGC Circular Governance:';
+  }
+
+  String _getDisagreeHint(GovernanceCase c) {
+    if (c.isProposalDefense) {
+      return 'e.g. Nominated assessor expertise does not sufficiently align with proposal scope...';
+    } else if (c.isViva) {
+      return 'e.g. Nominated examiner expertise does not sufficiently align with thesis domain...';
+    } else if (c.isPgr01 || c.isPgr02) {
+      return 'e.g. Nominated supervisor workload / domain alignment concern...';
+    }
+    return 'e.g. Detailed reason for disagreement with nomination...';
+  }
+
+  Widget _buildSupervisoryContextBlock(GovernanceCase c) {
     return Container(
       padding: const EdgeInsets.all(OrbitSpacing.sm),
       decoration: BoxDecoration(
@@ -347,7 +399,99 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            children: [
+              const Icon(Icons.school_outlined, size: 14, color: OrbitColors.blueHorizon),
+              const SizedBox(width: 6),
+              const Text(
+                'SUPERVISORY INFORMATION (EXISTING CONTEXT)',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: OrbitColors.blueHorizon,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
           for (int i = 0; i < c.paper.supervisors.length; i++) ...[
+            if (i > 0) const Divider(height: 10, color: OrbitColors.border),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                OrbitBadge(
+                  label: i == 0 ? 'Main Supervisor' : 'Co-Supervisor',
+                  variant: i == 0 ? OrbitBadgeVariant.primary : OrbitBadgeVariant.neutral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.paper.supervisors[i].name,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        '${c.paper.supervisors[i].institutionName} (${c.paper.supervisors[i].affiliation}) • ${c.paper.supervisors[i].qualification}',
+                        style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary),
+                      ),
+                      if (c.paper.supervisors[i].expertise.isNotEmpty)
+                        Text(
+                          'Expertise: ${c.paper.supervisors[i].expertise}',
+                          style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeliberationContent(GovernanceCase c) {
+    if (c.isProposalDefense) {
+      return _buildPdAssessorsCard(c);
+    } else if (c.isViva) {
+      return _buildVivaExaminersCard(c);
+    } else if (c.isPgr02) {
+      return _buildPgr02SupervisorsCard(c);
+    }
+    return _buildSupervisorsCard(c);
+  }
+
+  Widget _buildPdAssessorsCard(GovernanceCase c) {
+    final active = c.activeExaminers;
+    if (active.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(OrbitSpacing.sm),
+        decoration: BoxDecoration(
+          color: OrbitColors.surfaceSubdued,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: OrbitColors.border),
+        ),
+        child: const Text(
+          'No assessor nominees recorded',
+          style: TextStyle(fontSize: 12, color: OrbitColors.textMuted, fontStyle: FontStyle.italic),
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.all(OrbitSpacing.sm),
+      decoration: BoxDecoration(
+        color: OrbitColors.surfaceSubdued,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < active.length; i++) ...[
             if (i > 0) const Divider(height: 12, color: OrbitColors.border),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,13 +503,13 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                       Row(
                         children: [
                           OrbitBadge(
-                            label: c.resolveSupervisorMalayRole(c.paper.supervisors[i], i),
-                            variant: i == 0 ? OrbitBadgeVariant.primary : OrbitBadgeVariant.info,
+                            label: active[i].isExternal ? 'External Assessor' : 'Internal Assessor',
+                            variant: active[i].isExternal ? OrbitBadgeVariant.violet : OrbitBadgeVariant.secondary,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              c.paper.supervisors[i].name,
+                              active[i].name,
                               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                             ),
                           ),
@@ -373,12 +517,12 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${c.paper.supervisors[i].institutionName} • ${c.paper.supervisors[i].qualification}',
+                        '${active[i].institution} • ${active[i].designation}',
                         style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary),
                       ),
-                      if (c.paper.supervisors[i].expertise.isNotEmpty)
+                      if (active[i].qualification.isNotEmpty || active[i].expertise.isNotEmpty)
                         Text(
-                          'Expertise: ${c.paper.supervisors[i].expertise}',
+                          '${active[i].qualification}${active[i].expertise.isNotEmpty ? " • Expertise: ${active[i].expertise}" : ""}',
                           style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted),
                         ),
                     ],
@@ -392,10 +536,25 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
     );
   }
 
-  Widget _buildExaminersCard(GovernanceCase c) {
-    final examiners = c.activeExaminers;
+  Widget _buildVivaExaminersCard(GovernanceCase c) {
+    // Filter out chairperson from the examiners being voted upon
+    final examiners = c.activeExaminers
+        .where((e) => !e.role.toLowerCase().contains('chair') && !e.role.toLowerCase().contains('pengerusi'))
+        .toList();
+
     if (examiners.isEmpty) {
-      return const SizedBox.shrink();
+      return Container(
+        padding: const EdgeInsets.all(OrbitSpacing.sm),
+        decoration: BoxDecoration(
+          color: OrbitColors.surfaceSubdued,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: OrbitColors.border),
+        ),
+        child: const Text(
+          'No examiner nominees recorded',
+          style: TextStyle(fontSize: 12, color: OrbitColors.textMuted, fontStyle: FontStyle.italic),
+        ),
+      );
     }
     return Container(
       padding: const EdgeInsets.all(OrbitSpacing.sm),
@@ -419,7 +578,7 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                       Row(
                         children: [
                           OrbitBadge(
-                            label: examiners[i].role,
+                            label: examiners[i].isExternal ? 'External Examiner' : 'Internal Examiner',
                             variant: examiners[i].isExternal ? OrbitBadgeVariant.violet : OrbitBadgeVariant.secondary,
                           ),
                           const SizedBox(width: 6),
@@ -436,6 +595,122 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                         '${examiners[i].institution} • ${examiners[i].designation}',
                         style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary),
                       ),
+                      if (examiners[i].qualification.isNotEmpty || examiners[i].expertise.isNotEmpty)
+                        Text(
+                          '${examiners[i].qualification}${examiners[i].expertise.isNotEmpty ? " • Expertise: ${examiners[i].expertise}" : ""}',
+                          style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPgr02SupervisorsCard(GovernanceCase c) {
+    final prevSup = c.paper.previousSupervisor ?? c.previousSupervisor ?? 'Prof. Dr. Ismail bin Zakaria, OUM';
+    final prevRole = c.paper.previousSupervisorRole ?? c.previousSupervisorRole ?? 'Previous Main Supervisor';
+
+    return Container(
+      padding: const EdgeInsets.all(OrbitSpacing.sm),
+      decoration: BoxDecoration(
+        color: OrbitColors.surfaceSubdued,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: OrbitSpacing.xs),
+            padding: const EdgeInsets.all(OrbitSpacing.xs + 2),
+            decoration: BoxDecoration(
+              color: OrbitColors.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: OrbitColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const OrbitBadge(label: 'PREVIOUS SUPERVISOR', variant: OrbitBadgeVariant.secondary),
+                    const SizedBox(width: 6),
+                    Text(
+                      prevRole,
+                      style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  prevSup,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+          const Text(
+            'PROPOSED NEW SUPERVISOR(S):',
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: OrbitColors.blueHorizon, letterSpacing: 0.3),
+          ),
+          const SizedBox(height: 4),
+          _buildSupervisorsCard(c),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSupervisorsCard(GovernanceCase c) {
+    return Container(
+      padding: const EdgeInsets.all(OrbitSpacing.sm),
+      decoration: BoxDecoration(
+        color: OrbitColors.surfaceSubdued,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < c.paper.supervisors.length; i++) ...[
+            if (i > 0) const Divider(height: 12, color: OrbitColors.border),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          OrbitBadge(
+                            label: i == 0 ? 'Main Supervisor' : 'Co-Supervisor',
+                            variant: i == 0 ? OrbitBadgeVariant.primary : OrbitBadgeVariant.info,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              c.paper.supervisors[i].name,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${c.paper.supervisors[i].institutionName} • ${c.paper.supervisors[i].qualification}',
+                        style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary),
+                      ),
+                      if (c.paper.supervisors[i].expertise.isNotEmpty)
+                        Text(
+                          'Expertise: ${c.paper.supervisors[i].expertise}',
+                          style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted),
+                        ),
                     ],
                   ),
                 ),
@@ -523,10 +798,10 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
 
   Widget _buildVotingOptionCards(bool hasExistingVote) {
     final options = [
-      (CircularVoteOption.agree, 'Agree', 'Setuju', Icons.check_circle_outline, OrbitColors.success),
-      (CircularVoteOption.agreeWithAmendment, 'Agree with Amendment', 'Setuju dengan Pindaan', Icons.edit_note, OrbitColors.warning),
-      (CircularVoteOption.disagree, 'Disagree', 'Tidak Setuju', Icons.highlight_off, OrbitColors.critical),
-      (CircularVoteOption.abstain, 'Abstain', 'Berkecuali', Icons.remove_circle_outline, OrbitColors.textMuted),
+      (CircularVoteOption.agree, 'Agree', Icons.check_circle_outline, OrbitColors.success),
+      (CircularVoteOption.agreeWithAmendment, 'Agree with Amendment', Icons.edit_note, OrbitColors.warning),
+      (CircularVoteOption.disagree, 'Disagree', Icons.highlight_off, OrbitColors.critical),
+      (CircularVoteOption.abstain, 'Abstain', Icons.remove_circle_outline, OrbitColors.textMuted),
     ];
 
     return Column(
@@ -544,10 +819,10 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: OrbitSpacing.sm, vertical: 10),
               decoration: BoxDecoration(
-                color: isSelected ? opt.$5.withValues(alpha: 0.08) : OrbitColors.surfaceSubdued,
+                color: isSelected ? opt.$4.withValues(alpha: 0.08) : OrbitColors.surfaceSubdued,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: isSelected ? opt.$5 : OrbitColors.border,
+                  color: isSelected ? opt.$4 : OrbitColors.border,
                   width: isSelected ? 1.8 : 1.0,
                 ),
               ),
@@ -556,28 +831,19 @@ class _CircularResolutionVoteModalState extends State<CircularResolutionVoteModa
                   Icon(
                     isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
                     size: 18,
-                    color: isSelected ? opt.$5 : OrbitColors.textMuted,
+                    color: isSelected ? opt.$4 : OrbitColors.textMuted,
                   ),
                   const SizedBox(width: 10),
-                  Icon(opt.$4, size: 18, color: isSelected ? opt.$5 : OrbitColors.textSecondary),
+                  Icon(opt.$3, size: 18, color: isSelected ? opt.$4 : OrbitColors.textSecondary),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          opt.$2,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                            color: isSelected ? opt.$5 : OrbitColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          opt.$3,
-                          style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted),
-                        ),
-                      ],
+                    child: Text(
+                      opt.$2,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                        color: isSelected ? opt.$4 : OrbitColors.textPrimary,
+                      ),
                     ),
                   ),
                   if (isSelected)

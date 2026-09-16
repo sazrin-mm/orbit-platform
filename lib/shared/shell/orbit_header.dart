@@ -262,45 +262,137 @@ class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
 
               const SizedBox(width: OrbitSpacing.md),
 
-              // User / Profile Area (Prototype Manager - OUMGC)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: OrbitColors.blueHorizon,
-                    child: const Text(
-                      'PM',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+              // User / Profile Area with Interactive Role Selector
+              ValueListenableBuilder<OrbitUserProfile>(
+                valueListenable: InstitutionConfig.activeProfileNotifier,
+                builder: (context, activeProfile, _) {
+                  return PopupMenuButton<OrbitUserProfile>(
+                    tooltip: 'Switch User Role / Identity',
+                    offset: const Offset(0, 42),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: OrbitSpacing.borderRadiusMd,
+                      side: const BorderSide(color: OrbitColors.border),
+                    ),
+                    onSelected: (selectedProfile) {
+                      InstitutionConfig.setActiveProfile(selectedProfile);
+                    },
+                    itemBuilder: (context) {
+                      return [
+                        const PopupMenuItem<OrbitUserProfile>(
+                          enabled: false,
+                          child: Text(
+                            'SWITCH USER ROLE (UAT PREVIEW)',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: OrbitColors.textMuted,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                        ...InstitutionConfig.availableProfiles.map((p) {
+                          final isSelected = p.id == activeProfile.id;
+                          return PopupMenuItem<OrbitUserProfile>(
+                            value: p,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 12,
+                                  backgroundColor: isSelected
+                                      ? OrbitColors.blueHorizon
+                                      : OrbitColors.surfaceSubdued,
+                                  child: Text(
+                                    p.initials,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isSelected ? Colors.white : OrbitColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        p.displayName,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                          color: isSelected ? OrbitColors.blueHorizon : OrbitColors.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        p.roleTitle,
+                                        style: const TextStyle(fontSize: 10, color: OrbitColors.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected)
+                                  const Icon(Icons.check_circle_rounded, size: 16, color: OrbitColors.blueHorizon),
+                              ],
+                            ),
+                          );
+                        }),
+                      ];
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        borderRadius: OrbitSpacing.borderRadiusMd,
+                        border: Border.all(color: OrbitColors.border.withValues(alpha: 0.6)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircleAvatar(
+                            radius: 14,
+                            backgroundColor: activeProfile.isManager
+                                ? OrbitColors.blueHorizon
+                                : OrbitColors.muniraViolet,
+                            child: Text(
+                              activeProfile.initials,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (!isCompact) ...[
+                            const SizedBox(width: OrbitSpacing.xs),
+                            Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  activeProfile.displayName,
+                                  style: OrbitTypography.tableCell(
+                                    color: OrbitColors.textPrimary,
+                                    isBold: true,
+                                  ).copyWith(fontSize: 12),
+                                ),
+                                Text(
+                                  activeProfile.isManager
+                                      ? config.graduateCentreShortName
+                                      : activeProfile.roleTitle,
+                                  style: OrbitTypography.bodySmall(
+                                    color: OrbitColors.textMuted,
+                                  ).copyWith(fontSize: 10),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: OrbitColors.textMuted),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                  if (!isCompact) ...[
-                    const SizedBox(width: OrbitSpacing.sm),
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          config.currentUserDisplayName,
-                          style: OrbitTypography.tableCell(
-                            color: OrbitColors.textPrimary,
-                            isBold: true,
-                          ).copyWith(fontSize: 12.5),
-                        ),
-                        Text(
-                          config.graduateCentreShortName,
-                          style: OrbitTypography.bodySmall(
-                            color: OrbitColors.textMuted,
-                          ).copyWith(fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
+                  );
+                },
               ),
             ],
           );

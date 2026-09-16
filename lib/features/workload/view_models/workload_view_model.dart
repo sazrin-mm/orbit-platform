@@ -29,7 +29,7 @@ class WorkloadViewModel extends ChangeNotifier {
   String _taskStatusFilter = 'All';
   String? _staffFilter;
   String? _selectedStaffId;
-  String _activeUser = 'Prototype Staff A';
+  String _activeUser = '';
 
   // Configurable Labour Model Parameters
   double _monthlySalaryAndBenefits;
@@ -49,18 +49,27 @@ class WorkloadViewModel extends ChangeNotifier {
   String get taskStatusFilter => _taskStatusFilter;
   String? get staffFilter => _staffFilter;
   String? get selectedStaffId => _selectedStaffId;
-  String get activeUser => _activeUser;
+  String get activeUser =>
+      _activeUser.isNotEmpty ? _activeUser : InstitutionConfig.activeProfile.name;
 
   /// Helper to normalize and match staff/officer names seamlessly across M01/M02/M03 modules
   static bool isMatchingStaff(String ownerName, String targetName) {
     if (ownerName == targetName) return true;
+    if (ownerName.isEmpty || targetName.isEmpty) return false;
     final oClean = ownerName.replaceAll('Officer', 'Staff').trim().toLowerCase();
     final tClean = targetName.replaceAll('Officer', 'Staff').trim().toLowerCase();
     return oClean == tClean;
   }
 
   /// Tasks assigned to the currently active user (My Tasks view).
-  List<TeamTask> get myTasks => _tasks.where((t) => isMatchingStaff(t.primaryOwner, _activeUser)).toList();
+  List<TeamTask> get myTasks {
+    final active = activeUser;
+    return _tasks
+        .where((t) =>
+            isMatchingStaff(t.primaryOwner, active) ||
+            isMatchingStaff(t.backupOwner, active))
+        .toList();
+  }
 
   /// Manager Oversight Metrics
   int get newlyGeneratedExecutionTasksCount =>
@@ -214,6 +223,12 @@ class WorkloadViewModel extends ChangeNotifier {
 
   void setActiveUser(String userName) {
     _activeUser = userName;
+    for (final profile in InstitutionConfig.availableProfiles) {
+      if (isMatchingStaff(profile.name, userName) || profile.id == userName) {
+        InstitutionConfig.setActiveProfile(profile);
+        break;
+      }
+    }
     notifyListeners();
   }
 
@@ -232,27 +247,82 @@ class WorkloadViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Reassign task ownership.
+  /// Reassigns a task to new primary and backup owners with an audit reason.
   void reassignTask({
     required String taskId,
     required String newPrimaryOwner,
     required String newBackupOwner,
     required String reason,
   }) {
-    final index = _tasks.indexWhere((t) => t.id == taskId);
-    if (index != -1) {
-      final updated = _tasks[index].copyWith(
-        primaryOwner: newPrimaryOwner,
-        backupOwner: newBackupOwner,
-        reassignReason: reason,
-        status: newPrimaryOwner == 'Unassigned'
-            ? TaskStatus.unassigned
-            : TaskStatus.assigned,
-      );
-      _tasks[index] = updated;
-      _updateSummaryMetrics();
-      notifyListeners();
+    _tasks = _tasks.map((task) {
+      if (task.id == taskId) {
+        return task.copyWith(
+          primaryOwner: newPrimaryOwner,
+          backupOwner: newBackupOwner,
+          reassignReason: reason,
+        );
+      }
+      return task;
+    }).toList();
+    MockWorkloadRepository.persistTasks(_tasks);
+    _updateSummaryMetrics();
+    notifyListeners();
+  }
+
+  /// Update task status and completion evidence safely with audit preservation.
+  bool updateTaskStatusAndEvidence({
+    required String taskId,
+    required TaskStatus newStatus,
+    String? actor,
+    String? evidenceReference,
+    String? evidenceUrl,
+    double? actualHours,
+  }) {
+    final success = MockWorkloadRepository.updateTaskStatusAndEvidence(
+      taskId: taskId,
+      newStatus: newStatus,
+      actor: actor,
+      evidenceReference: evidenceReference,
+      evidenceUrl: evidenceUrl,
+      actualHours: actualHours,
+    );
+    if (success) {
+      reloadTasks();
     }
+    return success;
+  }
+
+  /// Complete a task with mandatory or optional completion evidence.
+  bool completeTaskWithEvidence({
+    required String taskId,
+    required String actor,
+    String? evidenceReference,
+    String? evidenceUrl,
+    double? actualHours,
+  }) {
+    return updateTaskStatusAndEvidence(
+      taskId: taskId,
+      newStatus: TaskStatus.completed,
+      actor: actor,
+      evidenceReference: evidenceReference,
+      evidenceUrl: evidenceUrl,
+      actualHours: actualHours,
+    );
+  }
+
+  /// Evaluates whether a specific task is blocked by incomplete predecessor tasks.
+  bool isTaskBlocked(TeamTask task) {
+    return task.isBlockedByDependencies(_tasks);
+  }
+
+  /// Returns list of unsatisfied dependency task IDs for a given task.
+  List<String> getUnmetDependencies(TeamTask task) {
+    return TaskDependencyEngine.getUnmetDependencies(task, _tasks);
+  }
+
+  /// Validates dependency graph integrity across all active tasks.
+  DependencyValidationResult validateTaskGraph() {
+    return TaskDependencyEngine.validateGraph(_tasks);
   }
 
   /// Update configurable labour model inputs.

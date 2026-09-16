@@ -33,11 +33,10 @@ void main() {
         findsOneWidget,
       );
 
-      // Verify MY WORK navigation including Team Workload
+      // Verify MY WORK navigation: My Tasks, Team Workload, Schedule & Deadlines
       expect(find.text('My Tasks'), findsOneWidget);
       expect(find.text('Team Workload'), findsWidgets);
-      expect(find.text('Upcoming Events'), findsOneWidget);
-      expect(find.text('Deadlines'), findsOneWidget);
+      expect(find.text('Schedule & Deadlines'), findsOneWidget);
 
       // Verify Page Title & Subtitle
       expect(find.text('Manager Command Centre'), findsOneWidget);
@@ -446,8 +445,8 @@ void main() {
       expect(find.text('ORB-UI-M03'), findsOneWidget);
       expect(find.text('All changes saved'), findsOneWidget);
       expect(find.text('Overview'), findsOneWidget);
-      expect(find.text('PGC Cycle'), findsOneWidget);
-      expect(find.text('MJPAU Cycle'), findsOneWidget);
+      expect(find.text('PGC Meeting'), findsOneWidget);
+      expect(find.text('MJPAU Meeting'), findsOneWidget);
       expect(find.text('Papers & Agenda'), findsOneWidget);
       expect(find.text('Decisions & Handoffs'), findsOneWidget);
       expect(find.text('Meeting Records'), findsOneWidget);

@@ -4676,9 +4676,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Kertas kerja PGC telah dikunci sebagai rekod snapshot rasmi. Draf Kertas MJPAU Bil. 04/2026 (V01) telah berjaya dijana mengikut templat rasmi OUM.',
-                      style: TextStyle(fontSize: 12.5, color: Color(0xFF1E293B), height: 1.4),
+                    Text(
+                      'Kertas kerja PGC telah dikunci sebagai rekod snapshot rasmi. Draf Kertas MJPAU ${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)} (V01) telah berjaya dijana mengikut templat rasmi OUM.',
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E293B), height: 1.4),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -4719,7 +4719,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
               Navigator.pop(dialogCtx);
               setState(() {
                 _currentDocType = 'master_agenda';
-                _currentDocId = 'mjpau_MJPAU Cycle 04/2026';
+                _currentDocId = 'mjpau_${widget.viewModel.activeMjpauCycleCode}';
               });
             },
           ),
