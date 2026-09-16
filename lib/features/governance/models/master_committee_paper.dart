@@ -11,11 +11,11 @@ enum MasterPaperCategory {
   String get label {
     switch (this) {
       case MasterPaperCategory.keputusan:
-        return 'UNTUK KEPUTUSAN (FOR DECISION)';
+        return 'UNTUK KEPUTUSAN';
       case MasterPaperCategory.makluman:
-        return 'UNTUK MAKLUMAN (FOR INFORMATION)';
+        return 'UNTUK MAKLUMAN';
       case MasterPaperCategory.perbincangan:
-        return 'UNTUK PERBINCANGAN (FOR DISCUSSION)';
+        return 'UNTUK PERBINCANGAN';
     }
   }
 

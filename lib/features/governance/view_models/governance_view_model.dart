@@ -97,7 +97,7 @@ class GovernanceViewModel extends ChangeNotifier {
   int get countReadyForPgc => _cases.where((c) => c.stage == GovernanceStage.readyForPgc).length;
   int get countPgcScheduled => _cases.where((c) => c.stage == GovernanceStage.pgcScheduled).length;
   int get countPgcDecisionPending => _cases.where((c) => c.stage == GovernanceStage.pgcDecisionPending).length;
-  int get countReadyForMjpau => _cases.where((c) => c.stage == GovernanceStage.readyForMjpau).length;
+  int get countReadyForMjpau => _cases.where((c) => c.isEligibleForMjpauGateway).length;
   int get countMjpauScheduled => _cases.where((c) => c.stage == GovernanceStage.mjpauScheduled).length;
   int get countMjpauDecisionPending => _cases.where((c) => c.stage == GovernanceStage.mjpauDecisionPending).length;
   int get countMjpauApproved => _cases.where((c) => c.stage == GovernanceStage.mjpauApprovedAwaitingExecution).length;
@@ -114,6 +114,7 @@ class GovernanceViewModel extends ChangeNotifier {
     return null;
   }
 
+  String get activePgcCycleCode => (activeCycle?.committee == CommitteeType.pgc ? activeCycle?.cycleCode : _cycles.where((c) => c.committee == CommitteeType.pgc).firstOrNull?.cycleCode) ?? 'PGC Cycle 09/2026';
   String get activeMjpauCycleCode => activeMjpauCycle?.cycleCode ?? 'MJPAU Cycle 09/2026';
 
   // Live PGC Deliberation Progress & Gate Getters (ORB-UI-M03 Revision 04B-R2)
@@ -121,9 +122,16 @@ class GovernanceViewModel extends ChangeNotifier {
   int get pgcDisposedCasesCount => currentPgcCycleCases.where((c) => c.pgcOutcome != PgcDeliberationOutcome.pending).length;
   int get pgcPendingCasesCount => currentPgcCycleCases.where((c) => c.pgcOutcome == PgcDeliberationOutcome.pending).length;
   double get pgcDeliberationProgressRatio => pgcTotalScheduledCases == 0 ? 0.0 : pgcDisposedCasesCount / pgcTotalScheduledCases;
-  bool get isPgcDeliberationClosed =>
-      _masterPapers.containsKey('pgc_PGC Cycle 09/2026') &&
-      _masterPapers['pgc_PGC Cycle 09/2026']!.isLocked;
+  bool get isPgcDeliberationClosed {
+    final activeCode = activePgcCycleCode;
+    final paper = _masterPapers['pgc_$activeCode'] ??
+        _masterPapers['pgc_FoE_$activeCode'] ??
+        _masterPapers['pgc_PGC Cycle 09/2026'];
+    if (paper != null && paper.isLocked) return true;
+    final cycle = _cycles.where((c) => c.cycleCode == activeCode || c.cycleCode == 'PGC Cycle 09/2026').firstOrNull;
+    if (cycle != null && cycle.status == CycleLifecycleStatus.completed) return true;
+    return false;
+  }
   bool get isPgcClosurePermitted => pgcPendingCasesCount == 0 && pgcTotalScheduledCases > 0;
   bool get hasGeneratedMjpauDraft =>
       _masterPapers.containsKey('mjpau_$activeMjpauCycleCode') ||
@@ -265,7 +273,11 @@ class GovernanceViewModel extends ChangeNotifier {
   List<GovernanceCase> get activeFilteredCases {
     List<GovernanceCase> baseList = _cases;
     if (_selectedStageFilter != null) {
-      baseList = baseList.where((c) => c.stage == _selectedStageFilter).toList();
+      if (_selectedStageFilter == GovernanceStage.readyForMjpau) {
+        baseList = baseList.where((c) => c.isEligibleForMjpauGateway).toList();
+      } else {
+        baseList = baseList.where((c) => c.stage == _selectedStageFilter).toList();
+      }
     }
     return _filterList(baseList);
   }
@@ -1594,12 +1606,16 @@ class GovernanceViewModel extends ChangeNotifier {
 
     final pgcKey = 'pgc_$cycleCode';
     final existingPgc = getMasterPaper(CommitteeType.pgc, cycleCode: cycleCode);
-    _masterPapers[pgcKey] = existingPgc.copyWith(
+    final lockedPaper = existingPgc.copyWith(
       isLocked: true,
       status: 'Finalised',
       finalisedDate: '28 Sep 2026, 05:30 PM',
       finalisedBy: 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)',
     );
+    _masterPapers[pgcKey] = lockedPaper;
+    _masterPapers['pgc_FoE_$cycleCode'] = lockedPaper;
+    _masterPapers['pgc_PGC Cycle 09/2026'] = lockedPaper;
+    _masterPapers['pgc_FoE_PGC Cycle 09/2026'] = lockedPaper;
 
     // Update PGC Cycle Status
     _cycles = _cycles.map((c) {
@@ -1668,10 +1684,14 @@ class GovernanceViewModel extends ChangeNotifier {
   }) {
     final pgcKey = 'pgc_$cycleCode';
     final existingPgc = getMasterPaper(CommitteeType.pgc, cycleCode: cycleCode);
-    _masterPapers[pgcKey] = existingPgc.copyWith(
+    final reopenedPaper = existingPgc.copyWith(
       isLocked: false,
       status: 'Active Deliberation',
     );
+    _masterPapers[pgcKey] = reopenedPaper;
+    _masterPapers['pgc_FoE_$cycleCode'] = reopenedPaper;
+    _masterPapers['pgc_PGC Cycle 09/2026'] = reopenedPaper;
+    _masterPapers['pgc_FoE_PGC Cycle 09/2026'] = reopenedPaper;
 
     // Remove generated MJPAU draft so unclosed session does not leak downstream
     _masterPapers.remove('mjpau_$activeMjpauCycleCode');
@@ -2374,21 +2394,25 @@ class GovernanceViewModel extends ChangeNotifier {
         GovernanceStage nextStage;
         String readinessText;
 
+        final pgcCycleCode = c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode ?? 'PGC Cycle';
         if (isApproved) {
           nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
           readinessText = 'MJPAU Approved — Handoff Ready';
-          handoff = _createHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome, minutesRef: header.minutesReference);
+          handoff = _createHandoffPackage(c, pgcCycleCode, header.mjpauCycle, outcome, minutesRef: header.minutesReference);
         } else if (isConditional) {
           nextStage = GovernanceStage.mjpauApprovedAwaitingExecution;
           readinessText = 'MJPAU Approved with Conditions: $remarks';
-          handoff = _createConditionalHandoffPackage(c, 'PGC Cycle 09/2026', header.mjpauCycle, outcome, remarks, minutesRef: header.minutesReference);
+          handoff = _createConditionalHandoffPackage(c, pgcCycleCode, header.mjpauCycle, outcome, remarks, minutesRef: header.minutesReference);
         } else if (isDeferred) {
           nextStage = GovernanceStage.mjpauDeferredRemediation;
-          readinessText = 'Remediation Required';
+          final retPt = decisionInput.returnPoint;
+          readinessText = retPt != null && retPt.isNotEmpty
+              ? 'Remediation Required (Return to $retPt)'
+              : 'Remediation Required';
           handoff = null; // No execution handoff for deferred
         } else {
           nextStage = GovernanceStage.readyForMjpau;
-          readinessText = 'MJPAU Tidak Diluluskan (Rejected) — $remarks';
+          readinessText = 'MJPAU Tidak Diluluskan (Ditolak) — Keputusan Dimuktamadkan';
           handoff = null; // No execution handoff for rejected
         }
 
@@ -2398,6 +2422,7 @@ class GovernanceViewModel extends ChangeNotifier {
           decision: outcome,
           decisionNotes: remarks.isNotEmpty ? remarks : 'Official MJPAU decision recorded as $outcome.',
           conditions: remarks.isNotEmpty ? remarks : null,
+          remarks: remarks.isNotEmpty ? remarks : null,
           decisionDate: header.meetingDate,
           recordedBy: header.recordedBy,
           verifiedBy: header.verifiedBy,
@@ -2405,6 +2430,7 @@ class GovernanceViewModel extends ChangeNotifier {
           snapshotTimestamp: DateTime.now().toIso8601String(),
           sourcePgcCycle: c.assignedCycleCode ?? c.pgcDecisionSnapshot?.cycleCode,
           sourcePgcDecision: c.pgcDecisionStatus,
+          returnPoint: decisionInput.returnPoint,
         );
 
         final decisionRecord = DecisionRecord(
@@ -2627,6 +2653,8 @@ class GovernanceViewModel extends ChangeNotifier {
     String? evidenceUrl,
   }) {
     final nowIso = DateTime.now().toIso8601String();
+    final isConditionTask = taskId.contains('COND');
+
     _cases = _cases.map((c) {
       if (c.id == caseId && c.operationalHandoff != null) {
         final handoff = c.operationalHandoff!;
@@ -2646,25 +2674,41 @@ class GovernanceViewModel extends ChangeNotifier {
         }).toList();
 
         final allDone = updatedTasks.isNotEmpty && updatedTasks.every((t) => t.isCompleted);
-        final anyDone = updatedTasks.any((t) => t.isCompleted);
+        final anyNonCondDone = updatedTasks.where((t) => !t.id.contains('COND')).any((t) => t.isCompleted);
+
         String executionStatus = handoff.executionStatus;
-        if (allDone) {
+        String? condDate = handoff.conditionFulfilledDate;
+        String? condBy = handoff.conditionFulfilledBy;
+
+        if (isConditionTask && isCompleted) {
+          condDate = nowIso.substring(0, 10);
+          condBy = actor;
+          executionStatus = allDone ? 'Completed' : (anyNonCondDone ? 'In Progress' : 'Awaiting Execution');
+        } else if (allDone) {
           executionStatus = 'Completed';
-        } else if (anyDone) {
+        } else if (anyNonCondDone) {
           executionStatus = 'In Progress';
+        } else if (handoff.executionStatus != 'Blocked Pending Condition') {
+          executionStatus = 'Awaiting Execution';
         }
 
         final updatedHandoff = handoff.copyWith(
           tasks: updatedTasks,
           executionStatus: executionStatus,
+          conditionFulfilledDate: condDate,
+          conditionFulfilledBy: condBy,
         );
 
         _addTimelineEvent(
           caseId: caseId,
-          title: 'Operational Task ${isCompleted ? "Completed" : "Reopened"}: $taskId',
-          description: 'Task updated by $actor. Overall progress: ${updatedHandoff.completedTasksCount}/${updatedHandoff.totalTasksCount}${evidenceReference != null ? " • Evidence: $evidenceReference" : ""}',
+          title: isConditionTask && isCompleted
+              ? 'MJPAU Condition Cleared'
+              : 'Operational Task ${isCompleted ? "Completed" : "Reopened"}: $taskId',
+          description: isConditionTask && isCompleted
+              ? 'Condition cleared by $actor.${evidenceReference != null ? " Evidence: $evidenceReference." : ""} Downstream tasks released.'
+              : 'Task updated by $actor. Progress: ${updatedHandoff.completedTasksCount}/${updatedHandoff.totalTasksCount}${evidenceReference != null ? " • Evidence: $evidenceReference" : ""}',
           actor: actor,
-          eventType: 'handoff_task_update',
+          eventType: isConditionTask && isCompleted ? 'condition_cleared' : 'handoff_task_update',
           badgeVariant: isCompleted ? OrbitBadgeVariant.success : OrbitBadgeVariant.info,
         );
 
@@ -2678,6 +2722,20 @@ class GovernanceViewModel extends ChangeNotifier {
           evidenceUrl: evidenceUrl,
         );
 
+        // Update any newly actionable tasks in Workload repo
+        for (final t in updatedTasks) {
+          if (!t.isCompleted && t.isActionable(updatedTasks)) {
+            final existingTeamTask = MockWorkloadRepository.findTaskById(t.id);
+            if (existingTeamTask != null && existingTeamTask.status == TaskStatus.awaitingExternal) {
+              MockWorkloadRepository.updateTaskStatusAndEvidence(
+                taskId: t.id,
+                newStatus: TaskStatus.assigned,
+                actor: actor,
+              );
+            }
+          }
+        }
+
         return c.copyWith(operationalHandoff: updatedHandoff);
       }
       return c;
@@ -2686,6 +2744,35 @@ class GovernanceViewModel extends ChangeNotifier {
     MockGovernanceRepository.persistCases(_cases);
     _lastSavedStatus = 'Handoff task updated for case $caseId';
     notifyListeners();
+  }
+
+  /// Explicit authorized condition clearance
+  void clearHandoffCondition({
+    required String caseId,
+    required String actor,
+    String? evidenceReference,
+    String? evidenceUrl,
+    String? notes,
+  }) {
+    final targetCase = _cases.firstWhere(
+      (c) => c.id == caseId,
+      orElse: () => throw StateError('Case $caseId not found in governance repository'),
+    );
+    final condTask = targetCase.operationalHandoff?.tasks.firstWhere(
+      (t) => t.id.contains('COND'),
+      orElse: () => throw StateError('No condition clearance task found for case $caseId'),
+    );
+    if (condTask != null) {
+      updateHandoffTaskStatus(
+        caseId: caseId,
+        taskId: condTask.id,
+        isCompleted: true,
+        notes: notes,
+        actor: actor,
+        evidenceReference: evidenceReference,
+        evidenceUrl: evidenceUrl,
+      );
+    }
   }
 
   /// Update overall execution status of an operational handoff package
@@ -2793,60 +2880,25 @@ class GovernanceViewModel extends ChangeNotifier {
     final isConditional = condition != null && condition.isNotEmpty;
     final primary = c.currentOwner.isNotEmpty ? c.currentOwner : 'Operational Lead';
     final backup = c.backupOwner.isNotEmpty ? c.backupOwner : 'Assistant Registrar';
-    final team = c.team.isNotEmpty ? c.team : 'Postgraduate Support Unit';
+    final condTaskId = 'TASK-${c.id}-COND';
 
     if (isConditional) {
-      // Governance Clearance / Follow-up ONLY (No execution tasks until condition cleared)
       tasks.add(
         HandoffTask(
-          id: 'TASK-${c.id}-COND',
+          id: condTaskId,
           title: 'Verify and clear MJPAU condition: $condition',
           assignee: primary,
-          targetSla: 'Immediate / 3 Working Days',
+          targetSla: '',
           notes: condition,
+          dependsOnTaskIds: const [],
         ),
       );
-      tasks.add(
-        HandoffTask(
-          id: 'TASK-${c.id}-GOV-HOLD',
-          title: 'Governance Clearance Hold: Awaiting condition fulfillment before operational execution',
-          assignee: backup,
-          targetSla: 'Prior to Operational Release',
-          notes: 'Execution handoff blocked pending clearance.',
-        ),
-      );
-      return tasks;
     }
 
+    final entryPrerequisites = isConditional ? [condTaskId] : const <String>[];
     final appUpper = c.applicationType.toUpperCase();
-    if (appUpper.contains('PGR01') || appUpper.contains('PGR02') || appUpper.contains('SUPERVISOR')) {
-      tasks.addAll([
-        HandoffTask(
-          id: 'TASK-${c.id}-01',
-          title: 'Execute supervisory appointment in Candidate 360 & academic registry',
-          assignee: primary,
-          targetSla: '2 Working Days',
-        ),
-        HandoffTask(
-          id: 'TASK-${c.id}-02',
-          title: 'Issue formal appointment letter(s) to supervisor panel',
-          assignee: primary,
-          targetSla: '3 Working Days',
-        ),
-        HandoffTask(
-          id: 'TASK-${c.id}-03',
-          title: 'Dispatch official notification to Candidate & Faculty Dean',
-          assignee: backup,
-          targetSla: '3 Working Days',
-        ),
-        HandoffTask(
-          id: 'TASK-${c.id}-04',
-          title: 'Update M01 Workload Capacity & close governance ticket',
-          assignee: team,
-          targetSla: '5 Working Days',
-        ),
-      ]);
-    } else if (appUpper.contains('PGR12-1') || appUpper.contains('PROPOSAL DEFENCE') || appUpper.contains('ASSESSOR')) {
+
+    if (appUpper.contains('PGR12-1') || appUpper.contains('PROPOSAL DEFENCE') || appUpper.contains('ASSESSOR')) {
       final t01Id = 'TASK-${c.id}-01';
       final t02Id = 'TASK-${c.id}-02';
       final t03Id = 'TASK-${c.id}-03';
@@ -2859,21 +2911,21 @@ class GovernanceViewModel extends ChangeNotifier {
           id: t01Id,
           title: 'Verify Approved Assessor Nominees & Issue Appointments',
           assignee: primary,
-          targetSla: '3 Working Days',
-          dependsOnTaskIds: const [],
+          targetSla: '',
+          dependsOnTaskIds: entryPrerequisites,
         ),
         HandoffTask(
           id: t02Id,
           title: 'Assessor Acceptance & COI Clearance',
           assignee: primary,
-          targetSla: '5 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t01Id],
         ),
         HandoffTask(
           id: t03Id,
           title: 'Dispatch Proposal & Start 1-Month Reading Period',
           assignee: backup,
-          targetSla: '2 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t02Id],
         ),
         HandoffTask(
@@ -2887,15 +2939,15 @@ class GovernanceViewModel extends ChangeNotifier {
           id: t05Id,
           title: 'Establish Tentative Date & Appoint Independent Chairperson',
           assignee: primary,
-          targetSla: '5 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t02Id],
         ),
         HandoffTask(
           id: t06Id,
           title: 'Candidate/Panel Availability Confirmation & Session Logistics',
           assignee: backup,
-          targetSla: '5 Working Days',
-          dependsOnTaskIds: [t05Id],
+          targetSla: '',
+          dependsOnTaskIds: [t04Id, t05Id],
         ),
       ]);
     } else if (appUpper.contains('PGR12-2') || appUpper.contains('VIVA') || appUpper.contains('EXAMINER')) {
@@ -2911,58 +2963,87 @@ class GovernanceViewModel extends ChangeNotifier {
           id: t01Id,
           title: 'Verify Approved Examiner Nominees & Issue Appointments',
           assignee: primary,
-          targetSla: '3 Working Days',
-          dependsOnTaskIds: const [],
+          targetSla: '',
+          dependsOnTaskIds: entryPrerequisites,
         ),
         HandoffTask(
           id: t02Id,
           title: 'Examiner Acceptance & COI Clearance',
           assignee: primary,
-          targetSla: '5 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t01Id],
         ),
         HandoffTask(
           id: t03Id,
-          title: 'Dispatch Thesis & Start 2-Month Reading Period',
+          title: 'Dispatch Thesis & Start 1-Month Reading Period',
           assignee: backup,
-          targetSla: '2 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t02Id],
         ),
         HandoffTask(
           id: t04Id,
-          title: 'Receive Examiner Evaluation Reports (2-Month Reading Clock)',
+          title: 'Receive Examiner Evaluation Reports (1-Month Reading Clock)',
           assignee: primary,
-          targetSla: '2 Months',
+          targetSla: '1 Month',
           dependsOnTaskIds: [t03Id],
         ),
         HandoffTask(
           id: t05Id,
           title: 'Establish Tentative Date & Appoint Independent Chairperson',
           assignee: primary,
-          targetSla: '5 Working Days',
+          targetSla: '',
           dependsOnTaskIds: [t02Id],
         ),
         HandoffTask(
           id: t06Id,
           title: 'Candidate/Panel Availability Confirmation & Session Logistics',
           assignee: backup,
-          targetSla: '5 Working Days',
-          dependsOnTaskIds: [t05Id],
+          targetSla: '',
+          dependsOnTaskIds: [t04Id, t05Id],
+        ),
+      ]);
+    } else if (appUpper.contains('PGR01') || appUpper.contains('PGR02') || appUpper.contains('SUPERVISOR')) {
+      final t01Id = 'TASK-${c.id}-01';
+      final t02Id = 'TASK-${c.id}-02';
+
+      tasks.addAll([
+        HandoffTask(
+          id: t01Id,
+          title: appUpper.contains('PGR02')
+              ? 'Execute supervision change/addition handover and issue letters'
+              : 'Issue formal supervisor appointment letter',
+          assignee: primary,
+          targetSla: '',
+          dependsOnTaskIds: entryPrerequisites,
+        ),
+        HandoffTask(
+          id: t02Id,
+          title: appUpper.contains('PGR02')
+              ? 'Supervision panel acceptance & update academic registry'
+              : 'Supervisor acceptance & update academic registry',
+          assignee: backup,
+          targetSla: '',
+          dependsOnTaskIds: [t01Id],
         ),
       ]);
     } else {
+      final t01Id = 'TASK-${c.id}-01';
+      final t02Id = 'TASK-${c.id}-02';
+
       tasks.addAll([
         HandoffTask(
-          id: 'TASK-${c.id}-01',
+          id: t01Id,
           title: 'Execute approved governance decision in academic registry',
           assignee: primary,
-          targetSla: '3 Working Days',
+          targetSla: '',
+          dependsOnTaskIds: entryPrerequisites,
         ),
         HandoffTask(
-          id: 'TASK-${c.id}-02',
+          id: t02Id,
           title: 'Issue notifications to candidate and faculty',
           assignee: backup,
-          targetSla: '5 Working Days',
+          targetSla: '',
+          dependsOnTaskIds: [t01Id],
         ),
       ]);
     }
@@ -3171,44 +3252,69 @@ class GovernanceViewModel extends ChangeNotifier {
       return;
     }
 
+    if (handoff == null) return;
+
     final isConditional = outcomeLower.contains('syarat') || outcomeLower.contains('conditional');
     final isAssigned = governanceCase.currentOwner.isNotEmpty && governanceCase.currentOwner != 'Unassigned';
     final primary = isAssigned ? governanceCase.currentOwner : 'Unassigned';
-    final TaskStatus taskStatus = isConditional
-        ? TaskStatus.awaitingExternal
-        : (isAssigned ? TaskStatus.assigned : TaskStatus.unassigned);
-    final String taskStatusLabel = isConditional
-        ? 'Blocked — Pending Conditions Clearance'
-        : 'Awaiting Execution';
+    final backup = governanceCase.backupOwner.isNotEmpty ? governanceCase.backupOwner : 'Assistant Registrar';
 
-    final execTask = TeamTask(
-      id: 'TASK-EXEC-${governanceCase.id}',
-      title: 'Execute ${governanceCase.applicationType} Operational Handoff — ${governanceCase.candidateName}',
-      category: 'Governance Execution',
-      caseReference: '${governanceCase.orbitCaseRef} · ${governanceCase.candidateName} (${governanceCase.candidateId})',
-      primaryOwner: primary,
-      backupOwner: (governanceCase.backupOwner.isNotEmpty) ? governanceCase.backupOwner : 'Prototype Staff B',
-      managerOversight: 'Prototype Manager (OUMGC)',
-      priority: TaskPriority.high,
-      dueDate: '05 Oct 2026',
-      estimatedEffortHours: 2.0,
-      actualEffortHours: 0.0,
-      status: taskStatus,
-      executionStatusLabel: taskStatusLabel,
-      instructions: isConditional
-          ? 'Ketetapan Bersyarat: ${conditions ?? ""}. Selesaikan syarat sebelum pelaksanaan rasmi.'
-          : (handoff?.nextRequiredAction ?? 'Execute handoff tasks'),
-      conditionsText: isConditional ? conditions : null,
-      candidateId: governanceCase.candidateId,
-      governanceCaseId: governanceCase.id,
-      mjpauDecisionId: decisionRecordId,
-      operationalHandoffId: handoff?.id,
-      committeeCycle: committeeCycle,
-      applicationType: governanceCase.applicationType,
-      isExecutionTask: true,
-    );
+    final teamTasks = <TeamTask>[];
+    for (final ht in handoff.tasks) {
+      final isTaskBlocked = ht.isBlockedByDependencies(handoff.tasks);
+      final isTaskDone = ht.isCompleted;
+      final TaskStatus taskStatus = isTaskDone
+          ? TaskStatus.completed
+          : (isTaskBlocked
+              ? TaskStatus.awaitingExternal
+              : (ht.assignee.isNotEmpty && ht.assignee != 'Unassigned'
+                  ? TaskStatus.assigned
+                  : TaskStatus.unassigned));
+      final String taskStatusLabel = isTaskDone
+          ? 'Completed'
+          : (isTaskBlocked
+              ? (isConditional && !ht.id.contains('COND') && handoff.executionStatus == 'Blocked Pending Condition' && ht.dependsOnTaskIds.any((id) => id.contains('COND'))
+                  ? 'Blocked — Pending Condition Clearance'
+                  : 'Blocked by Prerequisite')
+              : (isConditional && !ht.id.contains('COND') && handoff.executionStatus == 'Blocked Pending Condition'
+                  ? 'Blocked — Pending Condition Clearance'
+                  : 'Actionable / In Progress'));
 
-    MockWorkloadRepository.addExecutionTask(execTask);
+      teamTasks.add(
+        TeamTask(
+          id: ht.id,
+          title: ht.title,
+          category: 'Governance Execution',
+          caseReference: '${governanceCase.orbitCaseRef} · ${governanceCase.candidateName} (${governanceCase.candidateId})',
+          primaryOwner: ht.assignee.isNotEmpty ? ht.assignee : primary,
+          backupOwner: backup,
+          managerOversight: 'Prototype Manager (OUMGC)',
+          priority: TaskPriority.high,
+          dueDate: ht.targetSla.isNotEmpty ? ht.targetSla : 'Ongoing',
+          estimatedEffortHours: 2.0,
+          actualEffortHours: 0.0,
+          status: taskStatus,
+          executionStatusLabel: taskStatusLabel,
+          instructions: ht.notes ?? handoff.nextRequiredAction,
+          conditionsText: isConditional ? conditions : null,
+          dependsOnTaskIds: ht.dependsOnTaskIds,
+          candidateId: governanceCase.candidateId,
+          governanceCaseId: governanceCase.id,
+          mjpauDecisionId: decisionRecordId,
+          operationalHandoffId: handoff.id,
+          committeeCycle: committeeCycle,
+          applicationType: governanceCase.applicationType,
+          isExecutionTask: true,
+          completedAt: ht.completedAt,
+          evidenceReference: ht.evidenceReference,
+          evidenceUrl: ht.evidenceUrl,
+          evidenceCapturedAt: ht.evidenceCapturedAt,
+          evidenceCapturedBy: ht.evidenceCapturedBy,
+        ),
+      );
+    }
+
+    MockWorkloadRepository.addExecutionTasks(teamTasks);
   }
 
   // Action: Assign 4-Tier Case Ownership
@@ -3338,22 +3444,32 @@ class GovernanceViewModel extends ChangeNotifier {
   // --- MASTER COMMITTEE PAPER ENGINE (ORB-UI-M03 Revision 03) ---
   final Map<String, MasterCommitteePaper> _masterPapers = {};
 
-  /// Get or dynamically compile the formal Master Committee Paper for a cycle
-  MasterCommitteePaper getMasterPaper(CommitteeType committee, {String? cycleCode}) {
-    final code = cycleCode ?? (committee == CommitteeType.pgc ? 'PGC Cycle 09/2026' : activeMjpauCycleCode);
-    final paperKey = '${committee.name}_$code';
+  /// Get or dynamically compile the formal Master Committee Paper for a cycle and faculty
+  MasterCommitteePaper getMasterPaper(CommitteeType committee, {String? cycleCode, String? faculty}) {
+    final defaultCycle = (committee == CommitteeType.pgc ? activePgcCycleCode : activeMjpauCycleCode);
+    final code = cycleCode ?? defaultCycle;
+    final facultyScope = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
+        ? OrbitFaculty.fullName(faculty)
+        : 'Faculty of Education (FoE)';
+    final shortFac = OrbitFaculty.shortName(facultyScope);
+    final facultyPaperKey = '${committee.name}_${shortFac}_$code';
+    final legacyPaperKey = '${committee.name}_$code';
 
     if (committee == CommitteeType.pgc) {
-      final existing = _masterPapers[paperKey];
+      final existing = _masterPapers[facultyPaperKey] ?? _masterPapers[legacyPaperKey];
       if (existing != null && existing.isLocked) {
         return existing;
       }
-      final sourceCases = currentPgcCycleCases;
+      final allPgc = currentPgcCycleCases;
+      final sourceCases = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
+          ? allPgc.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList()
+          : allPgc;
       final compiled = MasterCommitteePaper.compile(
         committee: committee,
         cycleCode: code,
         sourceCases: sourceCases,
-        isLocked: false,
+        facultyName: facultyScope,
+        isLocked: existing?.isLocked ?? false,
         version: existing?.version ?? 'V01',
         history: existing?.versionHistory ?? const [],
         presentMembers: facultyPgcMembers.where((m) => m.isPresent && !m.isSecretariat).toList(),
@@ -3362,18 +3478,24 @@ class GovernanceViewModel extends ChangeNotifier {
       ).copyWith(
         status: existing?.status ?? 'Working PGC Paper',
       );
-      _masterPapers[paperKey] = compiled;
+      _masterPapers[facultyPaperKey] = compiled;
+      _masterPapers[legacyPaperKey] = compiled;
       return compiled;
     } else {
-      if (_masterPapers.containsKey(paperKey)) {
-        return _masterPapers[paperKey]!;
+      final existing = _masterPapers[facultyPaperKey] ?? _masterPapers[legacyPaperKey];
+      if (existing != null) {
+        return existing;
       }
       final pgcLocked = isPgcDeliberationClosed;
-      final sourceCases = currentMjpauCycleCases;
+      final allMjpau = currentMjpauCycleCases;
+      final sourceCases = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
+          ? allMjpau.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList()
+          : allMjpau;
       final compiled = MasterCommitteePaper.compile(
         committee: committee,
         cycleCode: code,
         sourceCases: sourceCases,
+        facultyName: facultyScope,
         isLocked: false,
         presentMembers: facultyPgcMembers.where((m) => m.isPresent && !m.isSecretariat).toList(),
         absentMembers: facultyPgcMembers.where((m) => !m.isPresent && !m.isSecretariat).toList(),
@@ -3382,7 +3504,8 @@ class GovernanceViewModel extends ChangeNotifier {
         status: pgcLocked ? 'Draft Ready' : 'Pending PGC Deliberation Closure',
       );
       if (pgcLocked || sourceCases.isNotEmpty) {
-        _masterPapers[paperKey] = compiled;
+        _masterPapers[facultyPaperKey] = compiled;
+        _masterPapers[legacyPaperKey] = compiled;
       }
       return compiled;
     }

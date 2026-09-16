@@ -29,6 +29,7 @@ class PapersAndAgendaView extends StatefulWidget {
 
 class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTickerProviderStateMixin {
   late TabController _agendaTabController;
+  String _selectedFaculty = 'All';
 
   @override
   void initState() {
@@ -44,18 +45,44 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    final pgcMasterPaper = widget.viewModel.getMasterPaper(CommitteeType.pgc);
-    final mjpauMasterPaper = widget.viewModel.getMasterPaper(CommitteeType.mjpau);
+    final activePgcCycle = widget.viewModel.activePgcCycleCode;
+    final activeMjpauCycle = widget.viewModel.activeMjpauCycleCode;
 
-    final pgcCases = widget.viewModel.currentPgcCycleCases;
-    final mjpauCases = widget.viewModel.currentMjpauCycleCases;
+    final pgcMasterPaper = widget.viewModel.getMasterPaper(
+      CommitteeType.pgc,
+      cycleCode: activePgcCycle,
+      faculty: _selectedFaculty,
+    );
+    final mjpauMasterPaper = widget.viewModel.getMasterPaper(
+      CommitteeType.mjpau,
+      cycleCode: activeMjpauCycle,
+      faculty: _selectedFaculty,
+    );
+
+    final allPgcCases = widget.viewModel.currentPgcCycleCases;
+    final allMjpauCases = widget.viewModel.currentMjpauCycleCases;
+
+    final pgcCases = (_selectedFaculty == 'All')
+        ? allPgcCases
+        : allPgcCases.where((c) => OrbitFaculty.matches(c.faculty, _selectedFaculty) || OrbitFaculty.matches(c.facultyShort, _selectedFaculty)).toList();
+    final mjpauCases = (_selectedFaculty == 'All')
+        ? allMjpauCases
+        : allMjpauCases.where((c) => OrbitFaculty.matches(c.faculty, _selectedFaculty) || OrbitFaculty.matches(c.facultyShort, _selectedFaculty)).toList();
+
     final evidenceItems = widget.viewModel.supportingEvidenceItems;
     final isPgcClosed = widget.viewModel.isPgcDeliberationClosed;
+
+    final displayFacultyName = _selectedFaculty == 'All'
+        ? 'Faculty of Education (FoE)'
+        : OrbitFaculty.fullName(_selectedFaculty);
+    final displayFacultyShort = _selectedFaculty == 'All'
+        ? 'Institutional / FoE'
+        : OrbitFaculty.shortName(_selectedFaculty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // SECTION 1: Consolidated Master Paper Bundles (PGC & MJPAU)
+        // SECTION 1: Master Paper Bundles (PGC & MJPAU)
         _buildMasterPaperBundleSection(context, pgcMasterPaper, mjpauMasterPaper),
 
         const SizedBox(height: OrbitSpacing.lg),
@@ -66,6 +93,30 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
           subtitle: 'Official meeting docket ordered by sequence number and operational evidence register for external academics',
           titleIcon: Icons.menu_book_rounded,
           padding: const EdgeInsets.all(OrbitSpacing.md),
+          headerAction: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            decoration: BoxDecoration(
+              color: OrbitColors.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: OrbitColors.border),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _selectedFaculty,
+                isDense: true,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                items: ['All', ...OrbitFaculty.allFaculties].map((f) => DropdownMenuItem(
+                  value: f,
+                  child: Text(f == 'All' ? 'All Faculties (Overview)' : OrbitFaculty.fullName(f)),
+                )).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _selectedFaculty = val);
+                  }
+                },
+              ),
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -83,7 +134,10 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                       children: [
                         const Icon(Icons.account_balance_outlined, size: 14),
                         const SizedBox(width: 6),
-                        const Text('FoE PGC Agenda (Cycle 09/2026)', style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(
+                          '$displayFacultyShort PGC Agenda (${GovernanceMeetingHelper.formatMeetingNumber(activePgcCycle)})',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                         const SizedBox(width: 6),
                         OrbitBadge(label: '${pgcCases.length} Cases', variant: OrbitBadgeVariant.primary),
                       ],
@@ -96,7 +150,9 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                         const Icon(Icons.gavel_rounded, size: 14),
                         const SizedBox(width: 6),
                         Text(
-                          isPgcClosed ? 'MJPAU Submission Paper (${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)})' : 'MJPAU Paper (Pending PGC Closure)',
+                          isPgcClosed
+                              ? 'MJPAU Submission Paper (${GovernanceMeetingHelper.formatMeetingNumber(activeMjpauCycle)})'
+                              : 'MJPAU Paper (Pending PGC Closure)',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(width: 6),
@@ -129,8 +185,8 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                   children: [
                     _buildAgendaReorderableDocket(
                       context,
-                      title: 'Faculty of Education (FoE) PGC Master Docket',
-                      subtitle: 'Chaired by Prof. Dr. Ahmad Zakaria (Dean) • Order sequence controls Master Paper tables',
+                      title: '$displayFacultyName PGC Master Docket',
+                      subtitle: 'Order sequence controls Master Paper tables • Dynamic meeting docket',
                       cases: pgcCases,
                       committeeType: CommitteeType.pgc,
                       masterPaper: pgcMasterPaper,
@@ -150,7 +206,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Sesi Deliberasi PGC (Cycle 09/2026) sedang berlangsung (${widget.viewModel.pgcDisposedCasesCount} / ${widget.viewModel.pgcTotalScheduledCases} kes selesai diputuskan).\nKertas MJPAU hanya akan dijana secara automatik setelah semua kes diputuskan dan deliberasi PGC ditutup secara rasmi.',
+                              'Sesi Deliberasi PGC (${GovernanceMeetingHelper.formatMeetingNumber(activePgcCycle)}) sedang berlangsung (${widget.viewModel.pgcDisposedCasesCount} / ${widget.viewModel.pgcTotalScheduledCases} kes selesai diputuskan).\nKertas MJPAU hanya akan dijana secara automatik setelah semua kes diputuskan dan deliberasi PGC ditutup secara rasmi.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(fontSize: 12, color: OrbitColors.textSecondary, height: 1.45),
                             ),

@@ -430,11 +430,13 @@ class MjpauCaseDecisionInput {
     required this.caseId,
     required this.decisionOutcome,
     this.remarksConditions,
+    this.returnPoint,
   });
 
   final String caseId;
   final String decisionOutcome;
   final String? remarksConditions;
+  final String? returnPoint;
 }
 
 /// Official MJPAU Decision Outcome catalogue
@@ -2213,6 +2215,7 @@ class MjpauDecisionSnapshot {
     this.isConditional = false,
     this.isMinutesConfirmed = false,
     this.minutesRecord,
+    this.returnPoint,
   });
 
   final String caseId;
@@ -2232,6 +2235,7 @@ class MjpauDecisionSnapshot {
   final bool isConditional;
   final bool isMinutesConfirmed;
   final MjpauMinutesRecord? minutesRecord;
+  final String? returnPoint;
 
   /// Compatibility getter for widgets reading cycleCode
   String get cycleCode => mjpauCycle;
@@ -2622,10 +2626,10 @@ class OperationalHandoff {
       executionStatus.toLowerCase().contains('ready');
   bool get isExecutable =>
       executionStatus != 'Blocked Pending Condition' &&
-      !finalGovernanceStatus.toLowerCase().contains('condition') &&
-      !finalGovernanceStatus.toLowerCase().contains('syarat');
+      (conditionFulfilledDate != null ||
+          (!finalGovernanceStatus.toLowerCase().contains('condition') &&
+              !finalGovernanceStatus.toLowerCase().contains('syarat')));
   bool get isConditionalApproval =>
-      !isExecutable ||
       finalGovernanceStatus.toLowerCase().contains('condition') ||
       finalGovernanceStatus.toLowerCase().contains('syarat');
 

@@ -910,35 +910,64 @@ void main() {
         // Reload workload tasks
         workloadVm.reloadTasks();
 
-        // Check generated execution tasks
+        // Check generated execution tasks (08N-B Rule 8: 1 Decision -> 1 Handoff -> N Tasks <-> N TeamTasks)
         final execTasks = MockWorkloadRepository.getExecutionTasks();
-        expect(execTasks.length, 2); // 1 approved + 1 conditional; 0 deferred, 0 rejected
+        expect(execTasks.length, 5); // 2 for approved case + 3 for conditional case; 0 for deferred/rejected
 
-        // Approved task
-        final approvedTask = execTasks.firstWhere((t) => t.governanceCaseId == 'GOV-PGC-001');
-        expect(approvedTask.isExecutionTask, isTrue);
-        expect(approvedTask.operationalHandoffId, isNotNull);
-        expect(approvedTask.committeeCycle, 'MJPAU Cycle 09/2026');
-        expect(approvedTask.applicationType, 'PGR01');
-        expect(approvedTask.status, TaskStatus.assigned);
-        expect(approvedTask.statusLabel, 'Awaiting Execution');
-        expect(approvedTask.candidateId, 'CAND-8801');
+        // ----------------------------------------------------------------------
+        // Case 1 (GOV-PGC-001 — Diluluskan): 2 Granular Tasks
+        // ----------------------------------------------------------------------
+        final pgr1Tasks = execTasks.where((t) => t.governanceCaseId == 'GOV-PGC-001').toList();
+        expect(pgr1Tasks.length, 2);
 
-        // Conditional task
-        final conditionalTask = execTasks.firstWhere((t) => t.governanceCaseId == 'GOV-PGC-002');
-        expect(conditionalTask.isExecutionTask, isTrue);
-        expect(conditionalTask.status, TaskStatus.awaitingExternal);
-        expect(conditionalTask.statusLabel, 'Blocked — Pending Conditions Clearance');
-        expect(conditionalTask.conditionsText, 'Laporan Turnitin < 20%');
+        final t01Approve = pgr1Tasks.firstWhere((t) => t.id == 'TASK-GOV-PGC-001-01');
+        final approvedTask = t01Approve;
+        expect(t01Approve.isExecutionTask, isTrue);
+        expect(t01Approve.status, TaskStatus.assigned);
+        expect(t01Approve.executionStatusLabel, 'Actionable / In Progress');
+        expect(t01Approve.dependsOnTaskIds, isEmpty);
 
-        // Deferred and Rejected must NOT create execution tasks
+        final t02Approve = pgr1Tasks.firstWhere((t) => t.id == 'TASK-GOV-PGC-001-02');
+        expect(t02Approve.isExecutionTask, isTrue);
+        expect(t02Approve.status, TaskStatus.awaitingExternal);
+        expect(t02Approve.executionStatusLabel, 'Blocked by Prerequisite');
+        expect(t02Approve.dependsOnTaskIds, contains('TASK-GOV-PGC-001-01'));
+
+        // ----------------------------------------------------------------------
+        // Case 2 (GOV-PGC-002 — Diluluskan dengan Syarat): 3 Granular Tasks
+        // ----------------------------------------------------------------------
+        final pgr2Tasks = execTasks.where((t) => t.governanceCaseId == 'GOV-PGC-002').toList();
+        expect(pgr2Tasks.length, 3);
+
+        final tCond = pgr2Tasks.firstWhere((t) => t.id == 'TASK-GOV-PGC-002-COND');
+        expect(tCond.isExecutionTask, isTrue);
+        expect(tCond.status, TaskStatus.assigned);
+        expect(tCond.executionStatusLabel, 'Actionable / In Progress');
+        expect(tCond.conditionsText, 'Laporan Turnitin < 20%');
+        expect(tCond.dependsOnTaskIds, isEmpty);
+
+        final t01Cond = pgr2Tasks.firstWhere((t) => t.id == 'TASK-GOV-PGC-002-01');
+        expect(t01Cond.isExecutionTask, isTrue);
+        expect(t01Cond.status, TaskStatus.awaitingExternal);
+        expect(t01Cond.executionStatusLabel, 'Blocked — Pending Condition Clearance');
+        expect(t01Cond.dependsOnTaskIds, contains('TASK-GOV-PGC-002-COND'));
+
+        final t02Cond = pgr2Tasks.firstWhere((t) => t.id == 'TASK-GOV-PGC-002-02');
+        expect(t02Cond.isExecutionTask, isTrue);
+        expect(t02Cond.status, TaskStatus.awaitingExternal);
+        expect(t02Cond.executionStatusLabel, 'Blocked by Prerequisite');
+        expect(t02Cond.dependsOnTaskIds, contains('TASK-GOV-PGC-002-01'));
+
+        // ----------------------------------------------------------------------
+        // Case 3 (Ditangguhkan) & Case 4 (Tidak Diluluskan): Zero Execution Tasks
+        // ----------------------------------------------------------------------
         expect(execTasks.any((t) => t.governanceCaseId == 'GOV-PGC-003'), isFalse);
         expect(execTasks.any((t) => t.governanceCaseId == 'GOV-PGC-004'), isFalse);
 
-        // Manager Oversight Metrics
-        expect(workloadVm.newlyGeneratedExecutionTasksCount, 2);
-        expect(workloadVm.blockedPendingConditionsCount, 1);
-        expect(workloadVm.awaitingExecutionTasksCount, 1);
+        // Manager Oversight Metrics (Granular Tasks)
+        expect(workloadVm.newlyGeneratedExecutionTasksCount, 5);
+        expect(workloadVm.awaitingExecutionTasksCount, 2); // Actionable tasks (1 from approved, 1 from conditional)
+        expect(workloadVm.blockedPendingConditionsCount, 1); // Strictly condition-blocked tasks (TASK-GOV-PGC-002-01)
 
         // My Tasks filter test
         workloadVm.setActiveUser(approvedTask.primaryOwner);

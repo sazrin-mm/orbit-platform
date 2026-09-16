@@ -75,8 +75,8 @@ void main() {
       expect(tasks.length, equals(6));
       expect(tasks[0].title, equals('Verify Approved Examiner Nominees & Issue Appointments'));
       expect(tasks[1].title, equals('Examiner Acceptance & COI Clearance'));
-      expect(tasks[2].title, equals('Dispatch Thesis & Start 2-Month Reading Period'));
-      expect(tasks[3].title, equals('Receive Examiner Evaluation Reports (2-Month Reading Clock)'));
+      expect(tasks[2].title, equals('Dispatch Thesis & Start 1-Month Reading Period'));
+      expect(tasks[3].title, equals('Receive Examiner Evaluation Reports (1-Month Reading Clock)'));
       expect(tasks[4].title, equals('Establish Tentative Date & Appoint Independent Chairperson'));
       expect(tasks[5].title, equals('Candidate/Panel Availability Confirmation & Session Logistics'));
     });

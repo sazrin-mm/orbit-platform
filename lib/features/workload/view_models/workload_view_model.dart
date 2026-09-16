@@ -87,8 +87,7 @@ class WorkloadViewModel extends ChangeNotifier {
   int get blockedPendingConditionsCount =>
       _tasks.where((t) =>
           (t.isExecutionTask || t.operationalHandoffId != null) &&
-          (t.status == TaskStatus.awaitingExternal ||
-              (t.executionStatusLabel?.contains('Blocked') ?? false))).length;
+          (t.executionStatusLabel?.contains('Pending Condition') ?? false)).length;
 
   int get overdueTasksCount =>
       _tasks.where((t) => t.status == TaskStatus.overdue).length;

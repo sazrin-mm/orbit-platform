@@ -677,8 +677,8 @@ class _MyTasksViewState extends State<MyTasksView> {
 
     // 2. Blocked pending conditions (Turnitin < 20%, etc.)
     final blockedConditions = allTasks.where((t) =>
-        t.status == TaskStatus.awaitingExternal ||
-        (t.executionStatusLabel?.contains('Blocked') ?? false)).toList();
+        (t.isExecutionTask || t.operationalHandoffId != null) &&
+        (t.executionStatusLabel?.contains('Pending Condition') ?? false)).toList();
 
     // 3. Overdue Escalations
     final overdueEscalations = allTasks.where((t) => t.status == TaskStatus.overdue).toList();

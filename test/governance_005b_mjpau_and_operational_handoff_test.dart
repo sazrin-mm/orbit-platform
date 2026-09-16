@@ -101,7 +101,7 @@ void main() {
       expect(handoff.minutesReference, equals('MIN/2026/03-12'));
       expect(handoff.candidateId, equals(updated.candidateId));
       expect(handoff.tasks, isNotEmpty);
-      expect(handoff.totalTasksCount, equals(4)); // PGR01/02 appointment tasks
+      expect(handoff.totalTasksCount, equals(2)); // Minimal PGR01 appointment tasks
       expect(handoff.completedTasksCount, equals(0));
       expect(handoff.taskProgressRatio, equals(0.0));
 
@@ -110,14 +110,14 @@ void main() {
       vm.updateHandoffTaskStatus(caseId: caseId, taskId: taskId, isCompleted: true, actor: 'Admin');
       updated = vm.cases.firstWhere((c) => c.id == caseId);
       expect(updated.operationalHandoff?.completedTasksCount, equals(1));
-      expect(updated.operationalHandoff?.taskProgressRatio, equals(0.25));
+      expect(updated.operationalHandoff?.taskProgressRatio, equals(0.5));
 
       // Complete remaining tasks
       for (final t in updated.operationalHandoff!.tasks.skip(1)) {
         vm.updateHandoffTaskStatus(caseId: caseId, taskId: t.id, isCompleted: true, actor: 'Admin');
       }
       updated = vm.cases.firstWhere((c) => c.id == caseId);
-      expect(updated.operationalHandoff?.completedTasksCount, equals(4));
+      expect(updated.operationalHandoff?.completedTasksCount, equals(2));
       expect(updated.operationalHandoff?.taskProgressRatio, equals(1.0));
       expect(updated.operationalHandoff?.executionStatus, equals('Completed'));
     });
@@ -339,8 +339,8 @@ void main() {
       expect(caseB.operationalHandoff?.tasks.length, equals(6));
       expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Verify Approved Examiner Nominees & Issue Appointments'), isTrue);
       expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Examiner Acceptance & COI Clearance'), isTrue);
-      expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Dispatch Thesis & Start 2-Month Reading Period'), isTrue);
-      expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Receive Examiner Evaluation Reports (2-Month Reading Clock)'), isTrue);
+      expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Dispatch Thesis & Start 1-Month Reading Period'), isTrue);
+      expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Receive Examiner Evaluation Reports (1-Month Reading Clock)'), isTrue);
       expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Establish Tentative Date & Appoint Independent Chairperson'), isTrue);
       expect(caseB.operationalHandoff?.tasks.any((t) => t.title == 'Candidate/Panel Availability Confirmation & Session Logistics'), isTrue);
 
@@ -367,10 +367,10 @@ void main() {
       );
 
       var caseC = vm.cases.firstWhere((c) => c.id == 'GOV-PRE-003');
-      expect(caseC.operationalHandoff?.tasks.length, equals(2)); // Governance clearance/follow-up only
+      expect(caseC.operationalHandoff?.tasks.length, equals(3)); // 1 condition clearance + 2 downstream tasks
       expect(caseC.operationalHandoff?.tasks.first.title, contains('Verify and clear MJPAU condition: Submit updated industry CV'));
       expect(caseC.operationalHandoff?.isExecutable, isFalse);
-      expect(caseC.operationalHandoff?.tasks.any((t) => t.title.contains('Issue formal appointment letter')), isFalse);
+      expect(caseC.operationalHandoff?.tasks.any((t) => t.title.contains('Issue formal supervisor appointment letter')), isTrue);
 
       // Case D: Non-Executable Decision (Rejected)
       final caseDId = 'GOV-STAGE-001';

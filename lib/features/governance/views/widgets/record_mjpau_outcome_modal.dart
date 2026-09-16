@@ -59,8 +59,16 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
     'Tidak Diluluskan / Ditolak',
   ];
 
+  static const List<String> _returnPointOptions = [
+    'Programme / Faculty',
+    'OUMGC Verification',
+    'PGC',
+    'MJPAU',
+  ];
+
   // Per-case decision state
   final Map<String, String> _caseOutcomes = {};
+  final Map<String, String> _caseReturnPoints = {};
   final Map<String, TextEditingController> _caseRemarksControllers = {};
 
   @override
@@ -82,6 +90,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
     final cases = widget.viewModel.currentMjpauCycleCases;
     for (final c in cases) {
       _caseOutcomes[c.id] = 'Diluluskan';
+      _caseReturnPoints[c.id] = 'Programme / Faculty';
       _caseRemarksControllers[c.id] = TextEditingController(
         text: 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC FoE.',
       );
@@ -109,6 +118,7 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
       for (final key in _caseOutcomes.keys) {
         _caseOutcomes[key] = _batchDecision;
         if (_batchDecision == 'Ditangguhkan') {
+          _caseReturnPoints[key] = 'Programme / Faculty';
           _caseRemarksControllers[key]?.text = 'Ditangguhkan untuk penjelasan lanjut mengenai beban penyeliaan / dokumen sokongan.';
         } else if (_batchDecision == 'Diluluskan dengan Syarat') {
           _caseRemarksControllers[key]?.text = 'Diluluskan bersyarat: Tertakluk kepada penerimaan surat pelepasan rasmi.';
@@ -139,6 +149,9 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
           caseId: entry.key,
           decisionOutcome: entry.value,
           remarksConditions: _caseRemarksControllers[entry.key]?.text.trim(),
+          returnPoint: entry.value == 'Ditangguhkan'
+              ? (_caseReturnPoints[entry.key] ?? 'Programme / Faculty')
+              : null,
         );
       }
 
@@ -498,37 +511,69 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
                                     ),
                                     Expanded(
                                       flex: 3,
-                                      child: Container(
-                                        height: 36,
-                                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                                        decoration: BoxDecoration(
-                                          borderRadius: OrbitSpacing.borderRadiusSm,
-                                          border: Border.all(
-                                            color: selectedOutcome == 'Diluluskan'
-                                                ? const Color(0xFF16A34A)
-                                                : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFEA580C) : OrbitColors.border),
-                                          ),
-                                          color: selectedOutcome == 'Diluluskan'
-                                              ? const Color(0xFFF0FDF4)
-                                              : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFFFF7ED) : Colors.white),
-                                        ),
-                                        child: DropdownButtonHideUnderline(
-                                          child: DropdownButton<String>(
-                                            value: selectedOutcome,
-                                            isExpanded: true,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w800,
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            height: 36,
+                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            decoration: BoxDecoration(
+                                              borderRadius: OrbitSpacing.borderRadiusSm,
+                                              border: Border.all(
+                                                color: selectedOutcome == 'Diluluskan'
+                                                    ? const Color(0xFF16A34A)
+                                                    : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFEA580C) : OrbitColors.border),
+                                              ),
                                               color: selectedOutcome == 'Diluluskan'
-                                                  ? const Color(0xFF166534)
-                                                  : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFC2410C) : const Color(0xFF0F172A)),
+                                                  ? const Color(0xFFF0FDF4)
+                                                  : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFFFF7ED) : Colors.white),
                                             ),
-                                            items: _mjpauOutcomeOptions.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
-                                            onChanged: (val) {
-                                              if (val != null) setState(() => _caseOutcomes[c.id] = val);
-                                            },
+                                            child: DropdownButtonHideUnderline(
+                                              child: DropdownButton<String>(
+                                                value: selectedOutcome,
+                                                isExpanded: true,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: selectedOutcome == 'Diluluskan'
+                                                      ? const Color(0xFF166534)
+                                                      : (selectedOutcome == 'Ditangguhkan' ? const Color(0xFFC2410C) : const Color(0xFF0F172A)),
+                                                ),
+                                                items: _mjpauOutcomeOptions.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
+                                                onChanged: (val) {
+                                                  if (val != null) setState(() => _caseOutcomes[c.id] = val);
+                                                },
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          if (selectedOutcome == 'Ditangguhkan') ...[
+                                            const SizedBox(height: 6),
+                                            Container(
+                                              height: 32,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                              decoration: BoxDecoration(
+                                                borderRadius: OrbitSpacing.borderRadiusSm,
+                                                border: Border.all(color: const Color(0xFFEA580C).withValues(alpha: 0.5)),
+                                                color: const Color(0xFFFFF7ED),
+                                              ),
+                                              child: DropdownButtonHideUnderline(
+                                                child: DropdownButton<String>(
+                                                  value: _caseReturnPoints[c.id] ?? 'Programme / Faculty',
+                                                  isExpanded: true,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFFC2410C),
+                                                  ),
+                                                  items: _returnPointOptions.map((rp) => DropdownMenuItem(value: rp, child: Text('Return: $rp'))).toList(),
+                                                  onChanged: (val) {
+                                                    if (val != null) setState(() => _caseReturnPoints[c.id] = val);
+                                                  },
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
                                     const SizedBox(width: 10),

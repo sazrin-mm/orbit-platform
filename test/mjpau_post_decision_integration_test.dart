@@ -327,18 +327,93 @@ void main() {
     test('O. No impossible/pre-trigger SLA dates', () {
       final case003 = viewModel.cases.firstWhere((c) => c.id == 'GOV-MJPAU-003');
       final tasks = case003.operationalHandoff?.tasks ?? [];
+      final readingTask = tasks.firstWhere((t) => t.id == 'TASK-${case003.id}-04');
+      final adminTasks = tasks.where((t) => t.id != 'TASK-${case003.id}-04').toList();
 
-      for (final t in tasks) {
-        expect(t.targetSla, isNotEmpty);
+      // Invariant A: Administrative tasks with no approved SLA must have targetSla empty
+      for (final t in adminTasks) {
+        expect(t.targetSla, isEmpty,
+            reason: 'Administrative task ${t.id} must not carry unapproved fabricated SLA defaults');
       }
 
-      // Reading clock is 1 Month for PGR12-1
-      final pgr1Months = Pgr12ReadingPeriodRule.getReadingPeriodMonths('PGR12-1');
-      expect(pgr1Months, equals(1));
+      // Invariant B: Reading period task carries the approved 1-Month rule
+      expect(readingTask.targetSla, equals('1 Month'));
 
-      // Reading clock is 1 Month default for PGR12-2
-      final pgr2Months = Pgr12ReadingPeriodRule.getReadingPeriodMonths('PGR12-2');
-      expect(pgr2Months, equals(1));
+      // Invariant 1 (Pre-trigger panel check): ALL panel-tracking members have no pre-trigger dates
+      viewModel.attachAssessorNominees(
+        caseId: 'GOV-MJPAU-003',
+        nominees: const [
+          ExaminerNominee(
+            id: 'NOM-003-01',
+            name: 'Assoc. Prof. Dr. Siti Aminah',
+            institution: 'OUM',
+            role: 'Assessor 1 (Internal)',
+            isExternal: false,
+          ),
+          ExaminerNominee(
+            id: 'NOM-003-02',
+            name: 'Prof. Dr. Raymond Tan',
+            institution: 'Universiti Malaya',
+            role: 'Assessor 2 (External)',
+            isExternal: true,
+          ),
+          ExaminerNominee(
+            id: 'NOM-003-03',
+            name: 'Prof. Dr. Lim Wei Chen',
+            institution: 'Universiti Kebangsaan Malaysia',
+            role: 'Assessor 3 (External)',
+            isExternal: true,
+          ),
+        ],
+        actor: 'Secretariat Lead (OUMGC)',
+      );
+
+      final updatedCase003 = viewModel.cases.firstWhere((c) => c.id == 'GOV-MJPAU-003');
+      final panelMembers = updatedCase003.effectivePanelTracking.members;
+      expect(panelMembers, isNotEmpty, reason: 'Case panel tracking members should exist in fixture');
+      for (final member in panelMembers) {
+        expect(member.actualDispatchDate, isNull,
+            reason: 'Member ${member.nomineeId} dispatch date must not be pre-populated before formal dispatch');
+        expect(member.readingDueDate, isNull,
+            reason: 'Member ${member.nomineeId} reading due date must not be pre-computed before formal dispatch occurs');
+      }
+
+      // Invariant 2 (Cover BOTH PGR12 application types): Parameterized validation for PGR12-1 and PGR12-2
+      final dispatchDate = DateTime(2026, 9, 20);
+      final expectedDueDate = DateTime(2026, 10, 20);
+
+      for (final appType in ['PGR12-1', 'PGR12-2']) {
+        // Authoritative reading period rule
+        final months = Pgr12ReadingPeriodRule.getReadingPeriodMonths(appType);
+        expect(months, equals(1), reason: '$appType reading period must be strictly 1 Month');
+
+        // Due date calculation
+        final computedDueDate = Pgr12ReadingPeriodRule.computeReadingDueDate(dispatchDate, appType);
+        expect(computedDueDate.isAfter(dispatchDate), isTrue,
+            reason: '$appType reading due date must strictly succeed actual dispatch date');
+        expect(computedDueDate, equals(expectedDueDate),
+            reason: '$appType reading due date must follow one-calendar-month rule');
+
+        // TimelineGuard: Premature session (before reading due date) flagged as conflict
+        final prematureSession = DateTime(2026, 10, 10);
+        final conflictResult = TimelineGuard.validate(
+          actualDispatchDate: dispatchDate,
+          scheduledSessionDate: prematureSession,
+          applicationType: appType,
+        );
+        expect(conflictResult.hasConflict, isTrue,
+            reason: 'TimelineGuard must reject $appType session scheduled prior to 1-month reading due date');
+
+        // TimelineGuard: Valid session (on/after reading due date) accepted
+        final validSession = DateTime(2026, 10, 25);
+        final validResult = TimelineGuard.validate(
+          actualDispatchDate: dispatchDate,
+          scheduledSessionDate: validSession,
+          applicationType: appType,
+        );
+        expect(validResult.isValid, isTrue,
+            reason: 'TimelineGuard must accept $appType session scheduled on or after reading due date');
+      }
     });
 
     testWidgets('P. End-to-End Live UAT: Root OrbitApp shell renders Nurul Ain in My Tasks and opens operational workspace', (tester) async {
