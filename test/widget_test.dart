@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_platform/config/institution_config.dart';
 import 'package:orbit_platform/features/dashboard/views/dashboard_view.dart';
 import 'package:orbit_platform/features/governance/views/governance_centre_view.dart';
 import 'package:orbit_platform/main.dart';
 
 void main() {
   group('ORBIT Manager Command Centre Tests - Revision 05', () {
+    setUp(() {
+      InstitutionConfig.activeProfileNotifier.value = InstitutionConfig.managerProfile;
+    });
+
     testWidgets('Renders Manager Command Centre dashboard and Team Workload preview',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
@@ -322,8 +327,6 @@ void main() {
 
       for (final size in viewports) {
         tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-
         await tester.pumpWidget(const OrbitApp());
         await tester.pumpAndSettle();
 

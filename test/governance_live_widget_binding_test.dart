@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_platform/config/institution_config.dart';
 import 'package:orbit_platform/features/governance/data/mock_governance_repository.dart';
 import 'package:orbit_platform/features/governance/models/governance_models.dart';
 import 'package:orbit_platform/features/governance/views/governance_centre_view.dart';
@@ -12,6 +13,7 @@ void main() {
     setUp(() {
       SharedStorageService.clear();
       MockGovernanceRepository.resetPersistedData();
+      InstitutionConfig.activeProfileNotifier.value = InstitutionConfig.managerProfile;
     });
 
     testWidgets('1. OrbitApp root path: Navigating to governance_mjpau renders exactly FoE=1, FBM=1, FTAS=2, FSSH=0, FCA=0', (tester) async {

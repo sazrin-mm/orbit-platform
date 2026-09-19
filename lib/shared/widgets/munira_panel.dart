@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../config/institution_config.dart';
 import '../../design_system/orbit_colors.dart';
 import '../../design_system/orbit_spacing.dart';
 import '../../design_system/orbit_typography.dart';
@@ -63,46 +64,132 @@ class _MuniraPanelState extends State<MuniraPanel> {
   String? _activeAnswerContent;
   bool _isGenerating = false;
 
-  final List<Map<String, String>> _suggestedPrompts = [
-    {
-      'prompt': 'What needs my attention today?',
-      'title': 'Daily Manager Triage Summary',
-      'response':
-          'Today you have 34 active items requiring attention:\n\n'
-              '• 4 Examiner Reports are overdue (>14 days past evaluation deadline).\n'
-              '• 3 Assessor Reports are overdue for Proposal Defence candidates.\n'
-              '• 11 Candidates have major/minor corrections due within 30 days.\n'
-              '• 8 Candidates are approaching maximum study period thresholds in Semester 10+.\n\n'
-              'Recommendation: Prioritise the 4 overdue Examiner Reports to unblock pending Viva scheduling.',
-    },
-    {
-      'prompt': 'Which Viva cases are delayed?',
-      'title': 'Viva Schedule Delay Analysis',
-      'response':
-          '3 Viva Voce cases are currently delayed waiting for external examiner feedback:\n\n'
-              '1. CGS-2022-4412 (Priya Subramaniam, PhD IT) — Overdue 12 days (Assoc. Prof. Dr. K. Lim).\n'
-              '2. CGS-2021-3904 (David Tan, DBA) — Overdue 8 days (Prof. Dr. M. Yusof).\n'
-              '3. CGS-2023-1102 (Siti Sarah, PhD Edu) — External report received, awaiting chairperson appointment.',
-    },
-    {
-      'prompt': 'Show Candidates at maximum study period risk.',
-      'title': 'Maximum Candidature Risk Cohort',
-      'response':
-          '8 candidates are flagged at critical candidature duration (>5 years PhD / >3 years Master):\n\n'
-              '• 5 PhD Candidates currently in Semester 12 (Formal extension appeal pending PGC endorsement).\n'
-              '• 3 Master Candidates nearing final submission deadline in 45 days.\n\n'
-              'Suggested Action: Trigger automated supervisor notice and schedule PGC case review.',
-    },
-    {
-      'prompt': "Explain this month's PD/Viva performance.",
-      'title': "Monthly PD & Viva Performance Brief",
-      'response':
-          'PD/Viva session completion is tracking at 64.7% of annual target (97 completed out of 150 target YTD).\n\n'
-              '• Average turnaround from thesis submission to Viva notice: 28.5 days (Target benchmark: ≤30 days).\n'
-              '• Panel report compliance rate: 84.5% on-time submission.\n'
-              '• Candidate progression on-track index: 89.2%.',
-    },
-  ];
+  List<Map<String, String>> get _suggestedPrompts {
+    if (InstitutionConfig.activeProfile.isCandidate) {
+      return const [
+        {
+          'prompt': 'What should I do next?',
+          'title': 'Candidature Next Action Guidance',
+          'response':
+              'Based on your active candidature (Doctor of Philosophy in Education, Semester 7):\n\n'
+                  '• Your Supervisory Committee (Prof. Dr. Hamzah Ibrahim & Assoc. Prof. Dr. Noraini Ahmad) is fully appointed.\n'
+                  '• Your current research stage is Proposal Stage.\n'
+                  '• Immediate Next Step: Finalise your research proposal chapters 1-3 with your supervisors and apply for Proposal Defence via PGR12-1.\n'
+                  '• Note: Turnitin originality report is NOT required for PGR12-1 Proposal Defence.',
+        },
+        {
+          'prompt': 'How do I apply for Proposal Defence?',
+          'title': 'PGR12-1 Proposal Defence Application Procedure',
+          'response':
+              'To apply for Proposal Defence:\n\n'
+                  '1. Go to My Candidature > Home and click "Apply for Proposal Defence (PGR12-1)".\n'
+                  '2. Verify your approved Research Proposal Title (max 16 words).\n'
+                  '3. Upload your Research Proposal Manuscript (PDF, Chapters 1-3) or provide an accessible Google Drive link.\n'
+                  '4. Attach your completed Proposal Formatting Checklist.\n'
+                  '5. Complete the candidate declaration and submit.\n\n'
+                  'Your Main Supervisor will verify readiness and propose assessors before forwarding to the Programme Director and OUMGC.',
+        },
+        {
+          'prompt': 'What documents do I need for PGR12-1?',
+          'title': 'PGR12-1 Required Documentation',
+          'response':
+              'For PGR12-1 Proposal Defence, you require:\n\n'
+                  '1. Research Proposal Manuscript (PDF containing Chapters 1-3: Introduction, Literature Review, and Research Methodology with References).\n'
+                  '2. Proposal Formatting Checklist (verifying font, margins, spacing, APA citation style).\n\n'
+                  'Important Rule: Turnitin Similarity Report is NOT required for Proposal Defence submission.',
+        },
+        {
+          'prompt': 'Explain the Proposal Defence process.',
+          'title': 'OUMGC Proposal Defence Lifecycle',
+          'response':
+              'The Proposal Defence workflow comprises:\n\n'
+                  '1. Candidate Submission (PGR12-1)\n'
+                  '2. Main Supervisor Readiness Endorsement & Assessor Nomination\n'
+                  '3. Programme Director Faculty Review & Endorsement\n'
+                  '4. OUMGC Secretariat Eligibility Verification\n'
+                  '5. PGC Review & Endorsement\n'
+                  '6. MJPAU Final Approval\n'
+                  '7. OUMGC Official Session Scheduling & Panel Notice\n'
+                  '8. Oral Defence Presentation & Outcome Release (PGR11-3)',
+        },
+        {
+          'prompt': 'How do I request a change of supervisor?',
+          'title': 'PGR02 Supervisor Change Guide',
+          'response':
+              'If you need to change or add a supervisor:\n\n'
+                  '1. Go to My Candidature > Home and locate Quick Forms > "Request Supervisor Change (PGR02)".\n'
+                  '2. Specify your proposed Main or Co-Supervisor.\n'
+                  '3. Provide a clear academic or methodological justification.\n'
+                  '4. Submit for Programme Director review and PGC/MJPAU governance approval.',
+        },
+        {
+          'prompt': 'When can I apply for Viva?',
+          'title': 'PGR12-2 Viva Voce Eligibility Gating',
+          'response':
+              'Viva Voce (PGR12-2) becomes available ONLY after you have successfully passed your Proposal Defence (PGR12-1), completed your full doctoral thesis manuscript, and obtained a Turnitin Similarity Index report strictly below 30% (< 30%).',
+        },
+        {
+          'prompt': 'Show my upcoming deadlines.',
+          'title': 'Candidate Key Deadlines & Schedule',
+          'response':
+              'Current deadlines for your candidature (Ahmad Razak Bin Ismail, CGS-2023-8819):\n\n'
+                  '• Proposal Submission Window: Open (Target Defence: Current Semester)\n'
+                  '• Semester 7 Progress Update: Due to Main Supervisor via Draft Submission Tray\n'
+                  '• Official Defence Session: Awaiting PGR12-1 submission and OUMGC scheduling.',
+        },
+        {
+          'prompt': 'Where can I find the Proposal / Thesis formatting guide?',
+          'title': 'OUM Thesis & Formatting Resources',
+          'response':
+              'You can access all official formatting documents in the Resources section:\n\n'
+                  '• Go to Resources > Knowledge Centre > Proposal / Thesis Formatting Guide\n'
+                  '• Download: OUM Doctoral Thesis Formatting Guidelines (PDF)\n'
+                  '• Download: Proposal Formatting Checklist & Title Page Template (DOCX)',
+        },
+      ];
+    }
+
+    return const [
+      {
+        'prompt': 'What needs my attention today?',
+        'title': 'Daily Manager Triage Summary',
+        'response':
+            'Today you have 34 active items requiring attention:\n\n'
+                '• 4 Examiner Reports are overdue (>14 days past evaluation deadline).\n'
+                '• 3 Assessor Reports are overdue for Proposal Defence candidates.\n'
+                '• 11 Candidates have major/minor corrections due within 30 days.\n'
+                '• 8 Candidates are approaching maximum study period thresholds in Semester 10+.\n\n'
+                'Recommendation: Prioritise the 4 overdue Examiner Reports to unblock pending Viva scheduling.',
+      },
+      {
+        'prompt': 'Which Viva cases are delayed?',
+        'title': 'Viva Schedule Delay Analysis',
+        'response':
+            '3 Viva Voce cases are currently delayed waiting for external examiner feedback:\n\n'
+                '1. CGS-2022-4412 (Priya Subramaniam, PhD IT) — Overdue 12 days (Assoc. Prof. Dr. K. Lim).\n'
+                '2. CGS-2021-3904 (David Tan, DBA) — Overdue 8 days (Prof. Dr. M. Yusof).\n'
+                '3. CGS-2023-1102 (Siti Sarah, PhD Edu) — External report received, awaiting chairperson appointment.',
+      },
+      {
+        'prompt': 'Show Candidates at maximum study period risk.',
+        'title': 'Maximum Candidature Risk Cohort',
+        'response':
+            '8 candidates are flagged at critical candidature duration (>5 years PhD / >3 years Master):\n\n'
+                '• 5 PhD Candidates currently in Semester 12 (Formal extension appeal pending PGC endorsement).\n'
+                '• 3 Master Candidates nearing final submission deadline in 45 days.\n\n'
+                'Suggested Action: Trigger automated supervisor notice and schedule PGC case review.',
+      },
+      {
+        'prompt': "Explain this month's PD/Viva performance.",
+        'title': "Monthly PD & Viva Performance Brief",
+        'response':
+            'PD/Viva session completion is tracking at 64.7% of annual target (97 completed out of 150 target YTD).\n\n'
+                '• Average turnaround from thesis submission to Viva notice: 28.5 days (Target benchmark: ≤30 days).\n'
+                '• Panel report compliance rate: 84.5% on-time submission.\n'
+                '• Candidate progression on-track index: 89.2%.',
+      },
+    ];
+  }
 
   void _selectPrompt(Map<String, String> item) {
     setState(() {
@@ -254,7 +341,9 @@ class _MuniraPanelState extends State<MuniraPanel> {
               padding: const EdgeInsets.all(OrbitSpacing.lg),
               children: [
                 Text(
-                  'Suggested Manager Directives',
+                  InstitutionConfig.activeProfile.isCandidate
+                      ? 'Suggested Candidate Queries'
+                      : 'Suggested Manager Directives',
                   style: OrbitTypography.subsectionTitle(
                     color: OrbitColors.textPrimary,
                   ),

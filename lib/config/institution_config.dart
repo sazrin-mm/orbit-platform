@@ -150,22 +150,109 @@ class InstitutionConfig {
     isManager: false,
   );
 
+  static const OrbitUserProfile candidateProfile = OrbitUserProfile(
+    id: 'candidate_ahmad',
+    displayName: 'Ahmad Razak Bin Ismail',
+    roleTitle: 'Doctoral Candidate',
+    initials: 'AR',
+    email: 'ahmad.razak@oum.edu.my',
+    isCandidate: true,
+    candidateId: 'CGS-2023-8819',
+    programme: 'Doctor of Philosophy (Education)',
+    faculty: 'Faculty of Education',
+  );
+
+  static const OrbitUserProfile preResearchCandidateProfile = OrbitUserProfile(
+    id: 'candidate_aisyah',
+    displayName: 'Nur Aisyah Binti Rahman',
+    roleTitle: 'Doctoral Candidate — Pre-Research / PGR01 Required',
+    initials: 'NA',
+    email: 'aisyah.rahman@oum.edu.my',
+    isCandidate: true,
+    candidateId: 'CGS-2024-9102',
+    programme: 'Doctor of Philosophy (Business Administration)',
+    faculty: 'Faculty of Business and Management',
+  );
+
+  static const OrbitUserProfile supervisorProfile = OrbitUserProfile(
+    id: 'supervisor_hamzah',
+    displayName: 'Prof. Dr. Hamzah Ibrahim',
+    roleTitle: 'Main Supervisor',
+    initials: 'HI',
+    email: 'hamzah.ibrahim@oum.edu.my',
+    isSupervisor: true,
+    faculty: 'Faculty of Education',
+    programme: 'Doctor of Philosophy (Education)',
+  );
+
+  static const OrbitUserProfile coSupervisorProfile = OrbitUserProfile(
+    id: 'co_supervisor_noraini',
+    displayName: 'Assoc. Prof. Dr. Noraini Ahmad',
+    roleTitle: 'Co-Supervisor',
+    initials: 'NA',
+    email: 'noraini.ahmad@oum.edu.my',
+    isSupervisor: true,
+    isCoSupervisor: true,
+    faculty: 'Faculty of Education',
+    programme: 'Doctor of Philosophy (Education)',
+  );
+
+  static const OrbitUserProfile pdProfile = OrbitUserProfile(
+    id: 'pd_nor_aziah',
+    displayName: 'Dr. Nor Aziah',
+    roleTitle: 'Programme Director (PhD Edu)',
+    initials: 'NA',
+    email: 'nor.aziah@oum.edu.my',
+    isProgrammeDirector: true,
+    faculty: 'Faculty of Education',
+    programme: 'Doctor of Philosophy (Education)',
+    assignedProgrammes: [
+      'Doctor of Philosophy (Education)',
+      'PhD in Education',
+      'PhD (Edu)',
+      'EDD',
+      'Doctor of Education',
+    ],
+  );
+
   static const List<OrbitUserProfile> availableProfiles = [
     managerProfile,
     officerAProfile,
     officerBProfile,
     officerCProfile,
     officerDProfile,
+    candidateProfile,
+    preResearchCandidateProfile,
+    supervisorProfile,
+    coSupervisorProfile,
+    pdProfile,
   ];
 
   /// Global active profile notifier
   static final ValueNotifier<OrbitUserProfile> activeProfileNotifier =
-      ValueNotifier<OrbitUserProfile>(managerProfile);
+      ValueNotifier<OrbitUserProfile>(candidateProfile);
+
+  /// Global candidate avatar notifier for synchronized live photo updates (filename)
+  static final ValueNotifier<String?> candidateAvatarNotifier =
+      ValueNotifier<String?>(null);
+
+  /// Global candidate avatar bytes notifier for direct live image synchronization
+  static final ValueNotifier<Uint8List?> candidateAvatarBytesNotifier =
+      ValueNotifier<Uint8List?>(null);
+
+  /// Persona-based candidate photo bytes map for persistence across switches
+  static final Map<String, Uint8List?> candidatePhotoBytesMap = {};
 
   static OrbitUserProfile get activeProfile => activeProfileNotifier.value;
 
   static void setActiveProfile(OrbitUserProfile profile) {
     activeProfileNotifier.value = profile;
+    if (profile.isCandidate) {
+      final id = profile.candidateId ?? profile.id;
+      candidateAvatarBytesNotifier.value = candidatePhotoBytesMap[id];
+    } else {
+      candidateAvatarBytesNotifier.value = null;
+    }
   }
 }
 
@@ -178,6 +265,14 @@ class OrbitUserProfile {
     required this.initials,
     required this.email,
     this.isManager = false,
+    this.isCandidate = false,
+    this.isSupervisor = false,
+    this.isCoSupervisor = false,
+    this.isProgrammeDirector = false,
+    this.candidateId,
+    this.programme,
+    this.faculty,
+    this.assignedProgrammes = const [],
   });
 
   final String id;
@@ -186,8 +281,17 @@ class OrbitUserProfile {
   final String initials;
   final String email;
   final bool isManager;
+  final bool isCandidate;
+  final bool isSupervisor;
+  final bool isCoSupervisor;
+  final bool isProgrammeDirector;
+  final String? candidateId;
+  final String? programme;
+  final String? faculty;
+  final List<String> assignedProgrammes;
 
   String get name => displayName;
   String get title => roleTitle;
-  bool get isOfficer => !isManager;
+  bool get isOfficer => !isManager && !isAcademicRole;
+  bool get isAcademicRole => isCandidate || isSupervisor || isProgrammeDirector;
 }

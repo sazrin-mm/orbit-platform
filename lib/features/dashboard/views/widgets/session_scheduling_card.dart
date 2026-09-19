@@ -344,10 +344,12 @@ class _SessionPriorityCaseTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              OrbitBadge(
-                label: item.schedulingStatus,
-                variant: item.schedulingStatusVariant,
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              Flexible(
+                child: OrbitBadge(
+                  label: item.schedulingStatus,
+                  variant: item.schedulingStatusVariant,
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                ),
               ),
             ],
           ),

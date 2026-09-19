@@ -4,6 +4,7 @@ import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
+import '../../../candidate/views/admin_candidate_360_view.dart';
 import '../../models/dashboard_data.dart';
 
 /// Candidate Progression Pipeline section.
@@ -71,20 +72,33 @@ class CandidatePipelineSection extends StatelessWidget {
                 itemCount: stages.length,
                 itemBuilder: (context, index) {
                   final stage = stages[index];
-                  return Container(
-                    padding: const EdgeInsets.all(OrbitSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: OrbitColors.surfaceSubdued,
-                      borderRadius: OrbitSpacing.borderRadiusMd,
-                      border: Border.all(
-                        color: OrbitColors.border,
-                        width: 1,
+                  return InkWell(
+                    onTap: () {
+                      AdminCandidate360Modal.show(
+                        context,
+                        candidateId: 'CGS-2023-8819',
+                        candidateName: 'Ahmad Razak Bin Ismail',
+                        programme: 'Doctor of Philosophy (Education)',
+                        faculty: 'Faculty of Education',
+                        intake: 'May 2023 (Semester 7)',
+                        currentStage: stage.title,
+                      );
+                    },
+                    borderRadius: OrbitSpacing.borderRadiusMd,
+                    child: Container(
+                      padding: const EdgeInsets.all(OrbitSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: OrbitColors.surfaceSubdued,
+                        borderRadius: OrbitSpacing.borderRadiusMd,
+                        border: Border.all(
+                          color: OrbitColors.border,
+                          width: 1,
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -147,8 +161,9 @@ class CandidatePipelineSection extends StatelessWidget {
                           ),
                       ],
                     ),
-                  );
-                },
+                  ),
+                );
+              },
               );
             },
           ),

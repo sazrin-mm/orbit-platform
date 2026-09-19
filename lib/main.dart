@@ -13,6 +13,15 @@ import 'features/schedule_deadlines/views/schedule_deadlines_view.dart';
 import 'features/governance/view_models/governance_view_model.dart';
 import 'features/governance/views/governance_centre_view.dart';
 import 'features/governance/views/presentation/orbit_presentation_view.dart';
+import 'features/candidate/models/candidate_models.dart';
+import 'features/candidate/views/admin_candidate_360_view.dart';
+import 'features/candidate/views/candidate_portal_view.dart';
+import 'features/candidate/views/candidate_profile_view.dart';
+import 'features/candidate/views/candidate_supervision_view.dart';
+import 'features/candidate/views/candidate_community_view.dart';
+import 'features/candidate/views/candidate_resources_view.dart';
+import 'features/supervision/views/supervisor_workspace_view.dart';
+import 'features/programme_director/views/programme_director_action_view.dart';
 import 'shared/services/window_launcher/window_launcher.dart';
 import 'shared/shell/orbit_shell.dart';
 
@@ -44,6 +53,10 @@ class _OrbitAppState extends State<OrbitApp> {
     _applicationsViewModel = ApplicationsViewModel();
     _governanceViewModel = GovernanceViewModel();
 
+    // Initialize default route based on active profile
+    _currentRoute = _getRouteForProfile(InstitutionConfig.activeProfile);
+    InstitutionConfig.activeProfileNotifier.addListener(_onProfileChanged);
+
     if (kIsWeb) {
       final hash = getWebWindowHash();
       if (hash != null && hash.startsWith('presentation')) {
@@ -52,8 +65,31 @@ class _OrbitAppState extends State<OrbitApp> {
     }
   }
 
+  String _getRouteForProfile(OrbitUserProfile profile) {
+    if (profile.isCandidate) {
+      return 'candidates';
+    } else if (profile.isSupervisor || profile.isCoSupervisor) {
+      return 'supervision';
+    } else if (profile.isProgrammeDirector) {
+      return 'programme_director';
+    }
+    return 'home';
+  }
+
+  void _onProfileChanged() {
+    final currentProfile = InstitutionConfig.activeProfile;
+    final isCandidateRoute = _currentRoute.startsWith('candidate') || _currentRoute == 'candidates';
+    if (currentProfile.isCandidate && isCandidateRoute) {
+      setState(() {});
+      return;
+    }
+    final newRoute = _getRouteForProfile(currentProfile);
+    setState(() => _currentRoute = newRoute);
+  }
+
   @override
   void dispose() {
+    InstitutionConfig.activeProfileNotifier.removeListener(_onProfileChanged);
     _dashboardViewModel.dispose();
     _workloadViewModel.dispose();
     _applicationsViewModel.dispose();
@@ -236,6 +272,96 @@ class _OrbitAppState extends State<OrbitApp> {
           initialTab: _getInitialTabForRoute(_currentRoute),
           onTabChanged: _syncTabToRoute,
           onNavigateBack: () => setState(() => _currentRoute = 'home'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'candidates':
+      case 'candidate_portal':
+        final activeProf = InstitutionConfig.activeProfile;
+        if (!activeProf.isCandidate) {
+          body = AdminCandidate360View(
+            key: const ValueKey('admin_candidate_360_view'),
+            viewModel: _applicationsViewModel,
+            onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+          );
+        } else {
+          final isPreResearch = activeProf.id == 'candidate_aisyah' || activeProf.id == 'candidate_siti' || activeProf.candidateId == 'CGS-2024-9102';
+          body = CandidatePortalView(
+            key: ValueKey('candidate_portal_view_${activeProf.id}'),
+            viewModel: _applicationsViewModel,
+            candidateId: activeProf.candidateId ?? (isPreResearch ? 'CGS-2024-9102' : 'CGS-2023-8819'),
+            candidateName: activeProf.displayName,
+            candidateEmail: activeProf.email,
+            programme: activeProf.programme ?? (isPreResearch ? 'Doctor of Philosophy (Business Administration)' : 'Doctor of Philosophy (Education)'),
+            faculty: activeProf.faculty ?? (isPreResearch ? 'Faculty of Business and Management' : 'Faculty of Education'),
+            intake: isPreResearch ? 'September 2024 (Semester 1)' : 'May 2023 (Semester 3)',
+            onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+          );
+        }
+        break;
+      case 'admin_candidate_360':
+        body = AdminCandidate360View(
+          key: const ValueKey('admin_candidate_360_view'),
+          viewModel: _applicationsViewModel,
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'candidate_profile':
+        final profCandidate = InstitutionConfig.activeProfile;
+        final candidateProf = CandidateContactProfile.profileForUser(profCandidate);
+        body = CandidateProfileView(
+          key: ValueKey('candidate_profile_view_${profCandidate.id}'),
+          initialProfile: candidateProf,
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'candidate_supervision':
+        final supCandidate = InstitutionConfig.activeProfile;
+        final isPreResearchSup = supCandidate.id == 'candidate_aisyah' ||
+            supCandidate.candidateId == 'CGS-2024-9102' ||
+            supCandidate.roleTitle.toLowerCase().contains('pre-research');
+        body = CandidateSupervisionView(
+          key: ValueKey('candidate_supervision_view_${supCandidate.id}'),
+          viewModel: _applicationsViewModel,
+          candidateId: supCandidate.candidateId ?? (isPreResearchSup ? 'CGS-2024-9102' : 'CGS-2023-8819'),
+          candidateName: supCandidate.displayName,
+          candidateStage: isPreResearchSup ? 'Supervisor Nomination / Pre-Research Stage' : 'Proposal Development Stage',
+          hasSupervisoryCommittee: !isPreResearchSup,
+          mainSupervisor: isPreResearchSup ? null : 'Prof. Dr. Hamzah Ibrahim',
+          coSupervisor: isPreResearchSup ? null : 'Assoc. Prof. Dr. Noraini Ahmad',
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'candidate_community':
+        final comCandidate = InstitutionConfig.activeProfile;
+        final isPreResearchCom = comCandidate.id == 'candidate_aisyah' || comCandidate.id == 'candidate_siti' || comCandidate.candidateId == 'CGS-2024-9102';
+        body = CandidateCommunityView(
+          key: ValueKey('candidate_community_view_${comCandidate.id}'),
+          candidateName: comCandidate.displayName,
+          candidateProgramme: comCandidate.programme ?? (isPreResearchCom ? 'Doctor of Philosophy (Business Administration)' : 'Doctor of Philosophy (Education)'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'candidate_resources':
+        final resCandidate = InstitutionConfig.activeProfile;
+        body = CandidateResourcesView(
+          key: ValueKey('candidate_resources_view_${resCandidate.id}'),
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'supervision':
+      case 'supervisor_workspace':
+        body = SupervisorWorkspaceView(
+          key: const ValueKey('supervisor_workspace_view'),
+          viewModel: _applicationsViewModel,
+          onNavigateToRoute: (route) => setState(() => _currentRoute = route),
+        );
+        break;
+      case 'programme_director':
+      case 'pd_action_centre':
+        body = ProgrammeDirectorActionView(
+          key: const ValueKey('programme_director_action_view'),
+          viewModel: _applicationsViewModel,
           onNavigateToRoute: (route) => setState(() => _currentRoute = route),
         );
         break;

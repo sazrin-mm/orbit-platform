@@ -284,12 +284,14 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                 flex: 14,
                 child: Row(
                   children: [
-                    OrbitBadge(
-                      label: app.formCode,
-                      variant: app.applicationType.badgeVariant,
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    Flexible(
+                      child: OrbitBadge(
+                        label: app.formCode,
+                        variant: app.applicationType.badgeVariant,
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Text(
                         app.applicationType.shortLabel,

@@ -78,7 +78,102 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
     }
   }
 
-  List<NavGroupData> _buildNavGroups(InstitutionConfig config) {
+  List<NavGroupData> _buildNavGroups(InstitutionConfig config, OrbitUserProfile activeProfile) {
+    if (activeProfile.isCandidate) {
+      return [
+        const NavGroupData(
+          title: 'MY CANDIDATURE',
+          items: [
+            NavItemData(
+              id: 'candidates',
+              label: 'Home',
+              icon: Icons.dashboard_outlined,
+            ),
+            NavItemData(
+              id: 'candidate_profile',
+              label: 'My Profile',
+              icon: Icons.person_outline_rounded,
+            ),
+          ],
+        ),
+        const NavGroupData(
+          title: 'SUPERVISION',
+          items: [
+            NavItemData(
+              id: 'candidate_supervision',
+              label: 'Supervision Workspace',
+              icon: Icons.supervisor_account_outlined,
+            ),
+          ],
+        ),
+        const NavGroupData(
+          title: 'COMMUNITY',
+          items: [
+            NavItemData(
+              id: 'candidate_community',
+              label: 'Doctoral Community',
+              icon: Icons.forum_outlined,
+            ),
+          ],
+        ),
+        const NavGroupData(
+          title: 'RESOURCES',
+          items: [
+            NavItemData(
+              id: 'candidate_resources',
+              label: 'Resources',
+              icon: Icons.menu_book_outlined,
+            ),
+          ],
+        ),
+      ];
+    }
+
+    if (activeProfile.isSupervisor || activeProfile.isCoSupervisor) {
+      return [
+        const NavGroupData(
+          title: 'SUPERVISION WORKSPACE',
+          items: [
+            NavItemData(
+              id: 'supervision',
+              label: 'Supervisor Workspace',
+              icon: Icons.supervisor_account_outlined,
+            ),
+            NavItemData(
+              id: 'candidates',
+              label: 'Candidate Portal',
+              icon: Icons.person_pin_outlined,
+            ),
+          ],
+        ),
+      ];
+    }
+
+    if (activeProfile.isProgrammeDirector) {
+      return [
+        const NavGroupData(
+          title: 'PROGRAMME DIRECTOR',
+          items: [
+            NavItemData(
+              id: 'programme_director',
+              label: 'PD Action Centre',
+              icon: Icons.school_outlined,
+            ),
+            NavItemData(
+              id: 'supervision',
+              label: 'Supervision',
+              icon: Icons.supervisor_account_outlined,
+            ),
+            NavItemData(
+              id: 'candidates',
+              label: 'Candidate Portal',
+              icon: Icons.person_pin_outlined,
+            ),
+          ],
+        ),
+      ];
+    }
+
     return [
       const NavGroupData(
         title: 'HOME',
@@ -149,6 +244,11 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
             id: 'supervision',
             label: 'Supervision',
             icon: Icons.supervisor_account_outlined,
+          ),
+          const NavItemData(
+            id: 'programme_director',
+            label: 'Programme Director',
+            icon: Icons.school_outlined,
           ),
           const NavItemData(
             id: 'proposal_defence',
@@ -262,141 +362,147 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
   @override
   Widget build(BuildContext context) {
     const config = InstitutionConfig.current;
-    final navGroups = _buildNavGroups(config);
     final width = widget.isCollapsed ? 68.0 : 268.0;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeInOut,
-      width: width,
-      decoration: const BoxDecoration(
-        color: OrbitColors.sidebarBackground,
-        border: Border(
-          right: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
-        ),
-      ),
-      child: Column(
-        children: [
-          // -------------------------------------------------------------------
-          // Enhanced Institutional Brand Area (OUM Logo + Expansion + Tagline)
-          // -------------------------------------------------------------------
-          Container(
-            padding: EdgeInsets.all(
-              widget.isCollapsed ? OrbitSpacing.sm : OrbitSpacing.md,
-            ),
-            decoration: const BoxDecoration(
-              color: OrbitColors.sidebarSurface,
-              border: Border(
-                bottom: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
-              ),
-            ),
-            child: widget.isCollapsed
-                ? _buildCollapsedBrandBlock(config)
-                : _buildExpandedBrandBlock(config),
-          ),
+    return ValueListenableBuilder<OrbitUserProfile>(
+      valueListenable: InstitutionConfig.activeProfileNotifier,
+      builder: (context, activeProfile, _) {
+        final navGroups = _buildNavGroups(config, activeProfile);
 
-          // -------------------------------------------------------------------
-          // Independently Scrollable Navigation Area
-          // -------------------------------------------------------------------
-          Expanded(
-            child: Scrollbar(
-              thumbVisibility: false,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(
-                  vertical: OrbitSpacing.sm,
-                  horizontal: OrbitSpacing.xs + 2,
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          width: width,
+          decoration: const BoxDecoration(
+            color: OrbitColors.sidebarBackground,
+            border: Border(
+              right: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
+            ),
+          ),
+          child: Column(
+            children: [
+              // -------------------------------------------------------------------
+              // Enhanced Institutional Brand Area (OUM Logo + Expansion + Tagline)
+              // -------------------------------------------------------------------
+              Container(
+                padding: EdgeInsets.all(
+                  widget.isCollapsed ? OrbitSpacing.sm : OrbitSpacing.md,
                 ),
-                children: [
-                  for (final group in navGroups) ...[
-                    if (!widget.isCollapsed)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          OrbitSpacing.md,
-                          OrbitSpacing.md,
-                          OrbitSpacing.sm,
-                          OrbitSpacing.xs,
-                        ),
-                        child: Text(
-                          group.title,
-                          style: OrbitTypography.navigationGroupHeader(),
-                        ),
-                      )
-                    else
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 4),
-                        child: Divider(
-                          color: OrbitColors.sidebarBorder,
-                          thickness: 1,
-                          indent: 8,
-                          endIndent: 8,
-                        ),
-                      ),
-                    for (final item in group.items) ...[
-                      _buildNavItem(context, item),
-                      if (!widget.isCollapsed &&
-                          item.subItems.isNotEmpty &&
-                          _expandedNavItems.contains(item.id))
-                        for (final subItem in item.subItems)
-                          _buildSubNavItem(context, subItem),
-                    ],
-                  ],
-                ],
+                decoration: const BoxDecoration(
+                  color: OrbitColors.sidebarSurface,
+                  border: Border(
+                    bottom: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
+                  ),
+                ),
+                child: widget.isCollapsed
+                    ? _buildCollapsedBrandBlock(config)
+                    : _buildExpandedBrandBlock(config),
               ),
-            ),
-          ),
 
-          // -------------------------------------------------------------------
-          // Stable Bottom Footer (Collapse Toggle + Minimal Version Label)
-          // -------------------------------------------------------------------
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OrbitSpacing.md,
-              vertical: OrbitSpacing.xs + 2,
-            ),
-            decoration: const BoxDecoration(
-              color: OrbitColors.sidebarSurface,
-              border: Border(
-                top: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
-              ),
-            ),
-            child: widget.isCollapsed
-                ? Center(
-                    child: IconButton(
-                      icon: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: OrbitColors.sidebarTextMuted,
-                        size: 20,
-                      ),
-                      onPressed: widget.onToggleCollapse,
-                      tooltip: 'Expand navigation',
+              // -------------------------------------------------------------------
+              // Independently Scrollable Navigation Area
+              // -------------------------------------------------------------------
+              Expanded(
+                child: Scrollbar(
+                  thumbVisibility: false,
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: OrbitSpacing.sm,
+                      horizontal: OrbitSpacing.xs + 2,
                     ),
-                  )
-                : Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          config.versionLabel,
-                          style: OrbitTypography.badge(
-                            color: OrbitColors.sidebarTextMuted,
-                            fontWeight: FontWeight.w600,
-                          ).copyWith(fontSize: 11, letterSpacing: 0.5),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.chevron_left_rounded,
-                          color: OrbitColors.sidebarTextMuted,
-                          size: 20,
-                        ),
-                        onPressed: widget.onToggleCollapse,
-                        tooltip: 'Collapse navigation',
-                        splashRadius: 18,
-                      ),
+                      for (final group in navGroups) ...[
+                        if (!widget.isCollapsed)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              OrbitSpacing.md,
+                              OrbitSpacing.md,
+                              OrbitSpacing.sm,
+                              OrbitSpacing.xs,
+                            ),
+                            child: Text(
+                              group.title,
+                              style: OrbitTypography.navigationGroupHeader(),
+                            ),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Divider(
+                              color: OrbitColors.sidebarBorder,
+                              thickness: 1,
+                              indent: 8,
+                              endIndent: 8,
+                            ),
+                          ),
+                        for (final item in group.items) ...[
+                          _buildNavItem(context, item),
+                          if (!widget.isCollapsed &&
+                              item.subItems.isNotEmpty &&
+                              _expandedNavItems.contains(item.id))
+                            for (final subItem in item.subItems)
+                              _buildSubNavItem(context, subItem),
+                        ],
+                      ],
                     ],
                   ),
+                ),
+              ),
+
+              // -------------------------------------------------------------------
+              // Stable Bottom Footer (Collapse Toggle + Minimal Version Label)
+              // -------------------------------------------------------------------
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OrbitSpacing.md,
+                  vertical: OrbitSpacing.xs + 2,
+                ),
+                decoration: const BoxDecoration(
+                  color: OrbitColors.sidebarSurface,
+                  border: Border(
+                    top: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
+                  ),
+                ),
+                child: widget.isCollapsed
+                    ? Center(
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.chevron_right_rounded,
+                            color: OrbitColors.sidebarTextMuted,
+                            size: 20,
+                          ),
+                          onPressed: widget.onToggleCollapse,
+                          tooltip: 'Expand navigation',
+                        ),
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              config.versionLabel,
+                              style: OrbitTypography.badge(
+                                color: OrbitColors.sidebarTextMuted,
+                                fontWeight: FontWeight.w600,
+                              ).copyWith(fontSize: 11, letterSpacing: 0.5),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.chevron_left_rounded,
+                              color: OrbitColors.sidebarTextMuted,
+                              size: 20,
+                            ),
+                            onPressed: widget.onToggleCollapse,
+                            tooltip: 'Collapse navigation',
+                            splashRadius: 18,
+                          ),
+                        ],
+                      ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 

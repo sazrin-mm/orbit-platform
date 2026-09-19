@@ -74,7 +74,7 @@ class OrbitTypography {
     bool isActive = false,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 13,
+      fontSize: 13.5,
       fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
       color: color,
       letterSpacing: 0.1,
@@ -86,7 +86,7 @@ class OrbitTypography {
     Color color = OrbitColors.sidebarTextMuted,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 11,
+      fontSize: 11.5,
       fontWeight: FontWeight.w700,
       color: color.withValues(alpha: 0.7),
       letterSpacing: 0.8,
@@ -98,7 +98,7 @@ class OrbitTypography {
     Color color = OrbitColors.textMuted,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 12,
+      fontSize: 12.5,
       fontWeight: FontWeight.w600,
       color: color,
       letterSpacing: 0.2,
@@ -111,7 +111,7 @@ class OrbitTypography {
     bool isBold = false,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 13,
+      fontSize: 13.5,
       fontWeight: isBold ? FontWeight.w600 : FontWeight.w400,
       color: color,
       letterSpacing: 0,
@@ -124,7 +124,7 @@ class OrbitTypography {
     FontWeight fontWeight = FontWeight.w400,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 14,
+      fontSize: 14.5,
       fontWeight: fontWeight,
       color: color,
       height: 1.45,
@@ -137,7 +137,7 @@ class OrbitTypography {
     FontWeight fontWeight = FontWeight.w400,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: fontWeight,
       color: color,
       height: 1.4,
@@ -150,7 +150,7 @@ class OrbitTypography {
     FontWeight fontWeight = FontWeight.w600,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 11,
+      fontSize: 11.5,
       fontWeight: fontWeight,
       color: color,
       letterSpacing: 0.1,
@@ -162,7 +162,7 @@ class OrbitTypography {
     Color color = OrbitColors.textPrimary,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 13.5,
+      fontSize: 14,
       fontWeight: FontWeight.w400,
       color: color,
     );
@@ -174,22 +174,33 @@ class OrbitTypography {
     FontWeight fontWeight = FontWeight.w600,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 13.5,
+      fontSize: 14,
       fontWeight: fontWeight,
       color: color,
       letterSpacing: 0.1,
     );
   }
 
-  /// Code / Monospace tag for IDs
+  /// Metadata / subtle caption
+  static TextStyle caption({
+    Color color = OrbitColors.textMuted,
+  }) {
+    return GoogleFonts.publicSans(
+      fontSize: 12,
+      fontWeight: FontWeight.w400,
+      color: color,
+    );
+  }
+
+  /// Candidate/Item ID tag (monospace or tabular-style tracking)
   static TextStyle identifierTag({
     Color color = OrbitColors.textMuted,
   }) {
     return GoogleFonts.publicSans(
-      fontSize: 11.5,
-      fontWeight: FontWeight.w500,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
       color: color,
-      letterSpacing: 0.2,
+      letterSpacing: 0.5,
     );
   }
 }

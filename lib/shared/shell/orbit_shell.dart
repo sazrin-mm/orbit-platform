@@ -77,7 +77,9 @@ class _OrbitShellState extends State<OrbitShell> {
                     Expanded(
                       child: KeyedSubtree(
                         key: ValueKey(widget.selectedRoute),
-                        child: widget.body,
+                        child: SelectionArea(
+                          child: widget.body,
+                        ),
                       ),
                     ),
                   ],

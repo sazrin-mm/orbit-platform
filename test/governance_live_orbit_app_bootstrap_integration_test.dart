@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_platform/config/institution_config.dart';
 import 'package:orbit_platform/features/governance/data/mock_governance_repository.dart';
 import 'package:orbit_platform/features/governance/models/governance_models.dart';
 import 'package:orbit_platform/main.dart';
@@ -13,6 +14,7 @@ void main() {
     SharedStorageService.clear();
     MockGovernanceRepository.clearMemoryCache();
     MockGovernanceRepository.resetPersistedData();
+    InstitutionConfig.activeProfileNotifier.value = InstitutionConfig.managerProfile;
   });
 
   group('OrbitApp Root Bootstrap & FTAS PGC Workspace Integration Test', () {

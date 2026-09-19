@@ -570,4 +570,689 @@ class ApplicationsViewModel extends ChangeNotifier {
 
     _triggerAutosave(index, updatedApp);
   }
+
+  // ---------------------------------------------------------------------------
+  // Upstream Candidate Submissions (Wave 1)
+  // ---------------------------------------------------------------------------
+
+  /// Submit PGR01 - Supervisor Nomination
+  ApplicationCase submitPgr01Nomination({
+    required String candidateId,
+    required String candidateName,
+    required String candidateEmail,
+    required String faculty,
+    required String programme,
+    required String proposedTitle,
+    required List<AcademicSupervisor> supervisors,
+    List<VersionedDocument> documents = const [],
+  }) {
+    final existingIndex = _applications.indexWhere(
+      (a) => a.candidateId == candidateId && a.applicationType == ApplicationType.pgr01Nomination,
+    );
+
+    final caseId = existingIndex != -1
+        ? _applications[existingIndex].id
+        : 'APP-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final caseRef = existingIndex != -1
+        ? _applications[existingIndex].orbitCaseRef
+        : 'ORB-PGR01-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 1000}';
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'PGR01 Supervisor Nomination Submitted',
+      description: 'Candidate submitted supervisor nomination for $programme.',
+      actor: candidateName,
+      actorRole: 'Candidate',
+      stage: ApplicationStage.facultyReview,
+      isKeyMilestone: true,
+    );
+
+    final newApp = ApplicationCase(
+      id: caseId,
+      orbitCaseRef: caseRef,
+      applicationType: ApplicationType.pgr01Nomination,
+      candidateId: candidateId,
+      candidateName: candidateName,
+      candidateEmail: candidateEmail,
+      faculty: faculty,
+      programme: programme,
+      stage: ApplicationStage.facultyReview,
+      readiness: ReadinessStatus.pendingFaculty,
+      waitingWith: WaitingWithParty.programmeDirector,
+      submittedDate: 'Today',
+      ageDays: 0,
+      dueDays: 5,
+      isOverdue: false,
+      titleControl: TitleControlData(
+        approvedTitle: proposedTitle,
+        hasTitleAmendment: false,
+      ),
+      ownership: const CaseOwnership(
+        team: 'OUMGC Academic Governance',
+        primaryOwner: 'Prototype Staff A',
+        backupOwner: 'Prototype Staff B',
+      ),
+      supervisors: supervisors,
+      verification: VerificationChecklist.createTemplate(ApplicationType.pgr01Nomination),
+      documents: documents.isNotEmpty
+          ? documents
+          : [
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-1',
+                name: 'PGR01_Nomination_Form.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '1.2 MB',
+                status: DocumentStatus.pendingReview,
+              ),
+              if (supervisors.isNotEmpty && supervisors.first.cvDocumentUrl != null)
+                VersionedDocument(
+                  id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-2',
+                  name: supervisors.first.cvDocumentUrl!,
+                  version: 'v1.0',
+                  fileType: 'PDF',
+                  uploadedBy: supervisors.first.name,
+                  uploadedDate: 'Today',
+                  sizeBytesString: '2.0 MB',
+                  status: DocumentStatus.pendingReview,
+                ),
+            ],
+      timeline: existingIndex != -1
+          ? [..._applications[existingIndex].timeline, newTimeline]
+          : [newTimeline],
+    );
+
+    if (existingIndex != -1) {
+      _triggerAutosave(existingIndex, newApp);
+    } else {
+      _applications.insert(0, newApp);
+      notifyListeners();
+    }
+    return newApp;
+  }
+
+  /// Submit PGR02 - Supervisor Change / Addition
+  ApplicationCase submitPgr02Change({
+    required String candidateId,
+    required String candidateName,
+    required String candidateEmail,
+    required String faculty,
+    required String programme,
+    required String currentTitle,
+    required List<AcademicSupervisor> currentSupervisors,
+    required List<AcademicSupervisor> proposedSupervisors,
+    required String changeReason,
+    List<VersionedDocument> documents = const [],
+  }) {
+    final existingIndex = _applications.indexWhere(
+      (a) => a.candidateId == candidateId && a.applicationType == ApplicationType.pgr02Change,
+    );
+
+    final caseId = existingIndex != -1
+        ? _applications[existingIndex].id
+        : 'APP-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final caseRef = existingIndex != -1
+        ? _applications[existingIndex].orbitCaseRef
+        : 'ORB-PGR02-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 1000}';
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'PGR02 Supervisor Change Submitted',
+      description: 'Candidate submitted change request: $changeReason',
+      actor: candidateName,
+      actorRole: 'Candidate',
+      stage: ApplicationStage.facultyReview,
+      isKeyMilestone: true,
+    );
+
+    final newApp = ApplicationCase(
+      id: caseId,
+      orbitCaseRef: caseRef,
+      applicationType: ApplicationType.pgr02Change,
+      candidateId: candidateId,
+      candidateName: candidateName,
+      candidateEmail: candidateEmail,
+      faculty: faculty,
+      programme: programme,
+      stage: ApplicationStage.facultyReview,
+      readiness: ReadinessStatus.pendingFaculty,
+      waitingWith: WaitingWithParty.programmeDirector,
+      submittedDate: 'Today',
+      ageDays: 0,
+      dueDays: 5,
+      isOverdue: false,
+      titleControl: TitleControlData(
+        approvedTitle: currentTitle,
+        hasTitleAmendment: false,
+      ),
+      ownership: const CaseOwnership(
+        team: 'OUMGC Academic Governance',
+        primaryOwner: 'Prototype Staff A',
+        backupOwner: 'Prototype Staff B',
+      ),
+      supervisors: proposedSupervisors,
+      previousSupervisors: currentSupervisors,
+      changeReason: changeReason,
+      verification: VerificationChecklist.createTemplate(ApplicationType.pgr02Change),
+      documents: documents.isNotEmpty
+          ? documents
+          : [
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-1',
+                name: 'PGR02_Change_Request_Form.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '1.5 MB',
+                status: DocumentStatus.pendingReview,
+              ),
+              if (proposedSupervisors.isNotEmpty && proposedSupervisors.first.cvDocumentUrl != null)
+                VersionedDocument(
+                  id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-2',
+                  name: proposedSupervisors.first.cvDocumentUrl!,
+                  version: 'v1.0',
+                  fileType: 'PDF',
+                  uploadedBy: proposedSupervisors.first.name,
+                  uploadedDate: 'Today',
+                  sizeBytesString: '2.1 MB',
+                  status: DocumentStatus.pendingReview,
+                ),
+            ],
+      timeline: existingIndex != -1
+          ? [..._applications[existingIndex].timeline, newTimeline]
+          : [newTimeline],
+    );
+
+    if (existingIndex != -1) {
+      _triggerAutosave(existingIndex, newApp);
+    } else {
+      _applications.insert(0, newApp);
+      notifyListeners();
+    }
+    return newApp;
+  }
+
+  /// Submit PGR12-1 - Proposal Defence Application
+  ApplicationCase submitPgr12_1ProposalDefence({
+    required String candidateId,
+    required String candidateName,
+    required String candidateEmail,
+    required String faculty,
+    required String programme,
+    required String researchTitle,
+    required List<AcademicSupervisor> supervisors,
+    double turnitinSimilarity = 14.5,
+    List<VersionedDocument> documents = const [],
+  }) {
+    final existingIndex = _applications.indexWhere(
+      (a) => a.candidateId == candidateId && a.applicationType == ApplicationType.pgr12_1ProposalDefence,
+    );
+
+    final caseId = existingIndex != -1
+        ? _applications[existingIndex].id
+        : 'APP-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final caseRef = existingIndex != -1
+        ? _applications[existingIndex].orbitCaseRef
+        : 'ORB-PGR12-1-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 1000}';
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Proposal Defence Application Submitted (PGR12-1)',
+      description: 'Candidate submitted Proposal manuscript and Turnitin Report ($turnitinSimilarity%).',
+      actor: candidateName,
+      actorRole: 'Candidate',
+      stage: ApplicationStage.supervisorVerification,
+      isKeyMilestone: true,
+    );
+
+    final newApp = ApplicationCase(
+      id: caseId,
+      orbitCaseRef: caseRef,
+      applicationType: ApplicationType.pgr12_1ProposalDefence,
+      candidateId: candidateId,
+      candidateName: candidateName,
+      candidateEmail: candidateEmail,
+      faculty: faculty,
+      programme: programme,
+      stage: ApplicationStage.supervisorVerification,
+      readiness: ReadinessStatus.actionRequired,
+      waitingWith: WaitingWithParty.supervisor,
+      submittedDate: 'Today',
+      ageDays: 0,
+      dueDays: 5,
+      isOverdue: false,
+      turnitinSimilarity: turnitinSimilarity,
+      titleControl: TitleControlData(
+        approvedTitle: researchTitle,
+        hasTitleAmendment: false,
+      ),
+      ownership: const CaseOwnership(
+        team: 'OUMGC Academic Governance',
+        primaryOwner: 'Prototype Staff A',
+        backupOwner: 'Prototype Staff B',
+      ),
+      supervisors: supervisors,
+      verification: VerificationChecklist.createTemplate(ApplicationType.pgr12_1ProposalDefence),
+      documents: documents.isNotEmpty
+          ? documents
+          : [
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-1',
+                name: 'Research_Proposal_Manuscript.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '3.4 MB',
+                status: DocumentStatus.verified,
+              ),
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-2',
+                name: 'Turnitin_Similarity_Report.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '1.1 MB',
+                status: DocumentStatus.verified,
+              ),
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-3',
+                name: 'Proposal_Formatting_Checklist.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '540 KB',
+                status: DocumentStatus.verified,
+              ),
+            ],
+      timeline: existingIndex != -1
+          ? [..._applications[existingIndex].timeline, newTimeline]
+          : [newTimeline],
+    );
+
+    if (existingIndex != -1) {
+      _triggerAutosave(existingIndex, newApp);
+    } else {
+      _applications.insert(0, newApp);
+      notifyListeners();
+    }
+    return newApp;
+  }
+
+  /// Submit PGR12-2 - Viva Voce Application
+  /// Enforces Proposal Stage completion prerequisite.
+  ApplicationCase submitPgr12_2VivaVoce({
+    required String candidateId,
+    required String candidateName,
+    required String candidateEmail,
+    required String faculty,
+    required String programme,
+    required String thesisTitle,
+    required List<AcademicSupervisor> supervisors,
+    required bool isProposalDefenceCompleted,
+    double turnitinSimilarity = 12.0,
+    List<VersionedDocument> documents = const [],
+  }) {
+    if (!isProposalDefenceCompleted) {
+      throw StateError('Proposal Stage must be completed before applying for Viva Voce (PGR12-2).');
+    }
+
+    final existingIndex = _applications.indexWhere(
+      (a) => a.candidateId == candidateId && a.applicationType == ApplicationType.pgr12_2VivaVoce,
+    );
+
+    final caseId = existingIndex != -1
+        ? _applications[existingIndex].id
+        : 'APP-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final caseRef = existingIndex != -1
+        ? _applications[existingIndex].orbitCaseRef
+        : 'ORB-PGR12-2-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 1000}';
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Viva Voce Application Submitted (PGR12-2)',
+      description: 'Candidate submitted examination Thesis and Turnitin Report ($turnitinSimilarity%).',
+      actor: candidateName,
+      actorRole: 'Candidate',
+      stage: ApplicationStage.supervisorVerification,
+      isKeyMilestone: true,
+    );
+
+    final newApp = ApplicationCase(
+      id: caseId,
+      orbitCaseRef: caseRef,
+      applicationType: ApplicationType.pgr12_2VivaVoce,
+      candidateId: candidateId,
+      candidateName: candidateName,
+      candidateEmail: candidateEmail,
+      faculty: faculty,
+      programme: programme,
+      stage: ApplicationStage.supervisorVerification,
+      readiness: ReadinessStatus.actionRequired,
+      waitingWith: WaitingWithParty.supervisor,
+      submittedDate: 'Today',
+      ageDays: 0,
+      dueDays: 5,
+      isOverdue: false,
+      turnitinSimilarity: turnitinSimilarity,
+      hasPublicationsMet: true,
+      publicationStatus: PublicationRequirementStatus.verified,
+      titleControl: TitleControlData(
+        approvedTitle: thesisTitle,
+        hasTitleAmendment: false,
+      ),
+      ownership: const CaseOwnership(
+        team: 'OUMGC Academic Governance',
+        primaryOwner: 'Prototype Staff A',
+        backupOwner: 'Prototype Staff B',
+      ),
+      supervisors: supervisors,
+      verification: VerificationChecklist.createTemplate(ApplicationType.pgr12_2VivaVoce),
+      documents: documents.isNotEmpty
+          ? documents
+          : [
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-1',
+                name: 'Examination_Thesis_Final.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '12.4 MB',
+                status: DocumentStatus.verified,
+              ),
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-2',
+                name: 'Thesis_Turnitin_Report.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '1.8 MB',
+                status: DocumentStatus.verified,
+              ),
+              VersionedDocument(
+                id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-3',
+                name: 'Thesis_Formatting_Checklist.pdf',
+                version: 'v1.0',
+                fileType: 'PDF',
+                uploadedBy: '$candidateName (Candidate)',
+                uploadedDate: 'Today',
+                sizeBytesString: '620 KB',
+                status: DocumentStatus.verified,
+              ),
+            ],
+      timeline: existingIndex != -1
+          ? [..._applications[existingIndex].timeline, newTimeline]
+          : [newTimeline],
+    );
+
+    if (existingIndex != -1) {
+      _triggerAutosave(existingIndex, newApp);
+    } else {
+      _applications.insert(0, newApp);
+      notifyListeners();
+    }
+    return newApp;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Upstream Supervisor Readiness Endorsement (Wave 1)
+  // ---------------------------------------------------------------------------
+
+  /// Endorse candidate proposal or viva readiness by Main Supervisor
+  void endorseSupervisorReadiness(
+    String caseId, {
+    required String supervisorName,
+    required String remarks,
+    List<ExaminerNominee>? nominees,
+  }) {
+    final index = _applications.indexWhere((a) => a.id == caseId);
+    if (index == -1) return;
+
+    final currentApp = _applications[index];
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Supervisor Readiness Endorsed',
+      description: '$supervisorName certified candidate readiness. Remarks: $remarks',
+      actor: supervisorName,
+      actorRole: 'Main Supervisor',
+      stage: ApplicationStage.facultyReview,
+      isKeyMilestone: true,
+    );
+
+    final updatedApp = currentApp.copyWith(
+      stage: ApplicationStage.facultyReview,
+      readiness: ReadinessStatus.pendingFaculty,
+      waitingWith: WaitingWithParty.programmeDirector,
+      nominees: nominees ?? currentApp.nominees,
+      timeline: [...currentApp.timeline, newTimeline],
+      nextAction: 'Awaiting Programme Director academic review and endorsement',
+    );
+
+    _triggerAutosave(index, updatedApp);
+  }
+
+  /// Supervisor returns application to candidate for revision
+  void returnBySupervisor(
+    String caseId, {
+    required String supervisorName,
+    required String reason,
+  }) {
+    final index = _applications.indexWhere((a) => a.id == caseId);
+    if (index == -1) return;
+
+    final currentApp = _applications[index];
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Returned by Supervisor for Revision',
+      description: 'Returned by $supervisorName. Reason: $reason',
+      actor: supervisorName,
+      actorRole: 'Main Supervisor',
+      stage: ApplicationStage.returnedForAction,
+      isKeyMilestone: true,
+    );
+
+    final updatedApp = currentApp.copyWith(
+      stage: ApplicationStage.returnedForAction,
+      readiness: ReadinessStatus.blocked,
+      waitingWith: WaitingWithParty.candidate,
+      blockerReason: reason,
+      blockerResponsibleParty: 'Candidate',
+      nextAction: 'Candidate revision required: $reason',
+      timeline: [...currentApp.timeline, newTimeline],
+    );
+
+    _triggerAutosave(index, updatedApp);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Upstream Programme Director Review & Endorsement (Wave 1)
+  // ---------------------------------------------------------------------------
+
+  /// Endorse application by Programme Director (or Dean if conflicted)
+  void endorseByProgrammeDirector(
+    String caseId, {
+    required String endorserName,
+    required String comments,
+    bool hasConflict = false,
+    String? alternateAuthority,
+  }) {
+    final index = _applications.indexWhere((a) => a.id == caseId);
+    if (index == -1) return;
+
+    final currentApp = _applications[index];
+
+    final roleTitle = hasConflict ? (alternateAuthority ?? 'Faculty Dean') : 'Programme Director';
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: '$roleTitle Endorsement Completed',
+      description: 'Endorsed by $endorserName ($roleTitle). Comments: $comments',
+      actor: endorserName,
+      actorRole: roleTitle,
+      stage: ApplicationStage.oumgcVerification,
+      isKeyMilestone: true,
+    );
+
+    final updatedApp = currentApp.copyWith(
+      stage: ApplicationStage.oumgcVerification,
+      readiness: ReadinessStatus.actionRequired,
+      waitingWith: WaitingWithParty.oumgc,
+      hasConflictRouting: hasConflict,
+      conflictRoutingExplanation: hasConflict
+          ? 'Programme Director is conflicted. Endorsement provided by $roleTitle.'
+          : null,
+      timeline: [...currentApp.timeline, newTimeline],
+      nextAction: 'Review dossier & complete OUMGC verification checklist',
+    );
+
+    _triggerAutosave(index, updatedApp);
+  }
+
+  /// Return application by Programme Director for amendment
+  void returnByProgrammeDirector(
+    String caseId, {
+    required String endorserName,
+    required String reason,
+    String returnTo = 'Candidate',
+  }) {
+    final index = _applications.indexWhere((a) => a.id == caseId);
+    if (index == -1) return;
+
+    final currentApp = _applications[index];
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Returned by Programme Director for Clarification',
+      description: 'Returned by $endorserName. Reason: $reason',
+      actor: endorserName,
+      actorRole: 'Programme Director',
+      stage: ApplicationStage.returnedForAction,
+      isKeyMilestone: true,
+    );
+
+    WaitingWithParty waiting = WaitingWithParty.candidate;
+    if (returnTo.toLowerCase().contains('supervisor')) {
+      waiting = WaitingWithParty.supervisor;
+    }
+
+    final updatedApp = currentApp.copyWith(
+      stage: ApplicationStage.returnedForAction,
+      readiness: ReadinessStatus.blocked,
+      waitingWith: waiting,
+      blockerReason: reason,
+      blockerResponsibleParty: returnTo,
+      nextAction: 'Awaiting amendment / clarification from $returnTo',
+      timeline: [...currentApp.timeline, newTimeline],
+    );
+
+    _triggerAutosave(index, updatedApp);
+  }
+
+  /// Reject / Not Endorse by Programme Director
+  void rejectByProgrammeDirector(
+    String caseId, {
+    required String endorserName,
+    required String reason,
+  }) {
+    final index = _applications.indexWhere((a) => a.id == caseId);
+    if (index == -1) return;
+
+    final currentApp = _applications[index];
+
+    final newTimeline = TimelineEvent(
+      id: 'TL-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: 'Today, Just Now',
+      title: 'Application Not Endorsed by Programme Director',
+      description: 'Decided by $endorserName. Reason: $reason',
+      actor: endorserName,
+      actorRole: 'Programme Director',
+      stage: ApplicationStage.rejected,
+      isKeyMilestone: true,
+    );
+
+    final updatedApp = currentApp.copyWith(
+      stage: ApplicationStage.rejected,
+      readiness: ReadinessStatus.blocked,
+      waitingWith: WaitingWithParty.candidate,
+      blockerReason: reason,
+      blockerResponsibleParty: 'Programme Director',
+      nextAction: 'Application rejected / not endorsed',
+      timeline: [...currentApp.timeline, newTimeline],
+    );
+
+    _triggerAutosave(index, updatedApp);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Role-Aware Upstream Queries (Wave 1)
+  // ---------------------------------------------------------------------------
+
+  /// Get applications for a specific candidate
+  List<ApplicationCase> getApplicationsForCandidate(String candidateId) {
+    return _applications.where((a) => a.candidateId == candidateId).toList();
+  }
+
+  /// Get applications where a specific supervisor is assigned (Main or Co)
+  List<ApplicationCase> getApplicationsForSupervisor(String supervisorName) {
+    final query = supervisorName.toLowerCase();
+    return _applications.where((a) {
+      return a.supervisors.any((s) => s.name.toLowerCase().contains(query)) ||
+          a.previousSupervisors.any((s) => s.name.toLowerCase().contains(query));
+    }).toList();
+  }
+
+  /// Get pending supervisor action items for a supervisor
+  List<ApplicationCase> getPendingSupervisorActions(String supervisorName) {
+    final query = supervisorName.toLowerCase();
+    return _applications.where((a) {
+      final isAssigned = a.supervisors.any((s) => s.name.toLowerCase().contains(query)) ||
+          a.previousSupervisors.any((s) => s.name.toLowerCase().contains(query));
+      return isAssigned &&
+          (a.stage == ApplicationStage.supervisorVerification ||
+              a.waitingWith == WaitingWithParty.supervisor);
+    }).toList();
+  }
+
+  /// Get applications for a Programme Director based on assigned programmes
+  List<ApplicationCase> getApplicationsForProgrammeDirector(List<String> assignedProgrammes) {
+    if (assignedProgrammes.isEmpty) return [];
+    return _applications.where((a) {
+      return assignedProgrammes.any((prog) {
+        final pLower = prog.toLowerCase();
+        final aLower = a.programme.toLowerCase();
+        return aLower.contains(pLower) || pLower.contains(aLower);
+      });
+    }).toList();
+  }
+
+  /// Get pending PD review queue items
+  List<ApplicationCase> getPendingPdActions(List<String> assignedProgrammes) {
+    if (assignedProgrammes.isEmpty) return [];
+    return _applications.where((a) {
+      final matchesProg = assignedProgrammes.any((prog) {
+        final pLower = prog.toLowerCase();
+        final aLower = a.programme.toLowerCase();
+        return aLower.contains(pLower) || pLower.contains(aLower);
+      });
+      return matchesProg &&
+          (a.stage == ApplicationStage.facultyReview ||
+              a.waitingWith == WaitingWithParty.programmeDirector);
+    }).toList();
+  }
 }

@@ -4,6 +4,7 @@ import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
+import '../../../candidate/views/admin_candidate_360_view.dart';
 import '../../models/dashboard_data.dart';
 
 /// Management table for upcoming Proposal Defence & Viva Voce sessions with operational ownership.
@@ -271,22 +272,32 @@ class _TableRowState extends State<_TableRow> {
             // Candidate & ID
             Expanded(
               flex: 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    session.candidateName,
-                    style: OrbitTypography.tableCell(isBold: true).copyWith(fontSize: 12),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    session.candidateId,
-                    style: OrbitTypography.identifierTag(),
-                  ),
-                ],
+              child: InkWell(
+                onTap: () {
+                  AdminCandidate360Modal.show(
+                    context,
+                    candidateId: session.candidateId,
+                    candidateName: session.candidateName,
+                    programme: session.programme,
+                  );
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      session.candidateName,
+                      style: OrbitTypography.tableCell(isBold: true).copyWith(fontSize: 12, color: OrbitColors.blueHorizon),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      session.candidateId,
+                      style: OrbitTypography.identifierTag(),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: OrbitSpacing.xs),
