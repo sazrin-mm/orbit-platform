@@ -7,6 +7,7 @@ import '../../../shared/widgets/orbit_card.dart';
 import '../../applications/models/application_models.dart';
 import '../../applications/view_models/applications_view_model.dart';
 import '../models/candidate_models.dart';
+import 'widgets/daily_inspiration_card.dart';
 import 'widgets/pgr01_submission_modal.dart';
 import 'widgets/pgr02_submission_modal.dart';
 import 'widgets/pgr12_1_submission_modal.dart';
@@ -259,8 +260,37 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. Top Candidature Summary Banner
-                  _buildCandidatureSummaryCard(isWide),
+                  // 1. Top Candidature Summary & Daily Inspiration Header
+                  if (isWide)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            flex: 7,
+                            child: _buildCandidatureSummaryCard(isWide),
+                          ),
+                          const SizedBox(width: OrbitSpacing.lg),
+                          Expanded(
+                            flex: 3,
+                            child: DailyInspirationCard(
+                              key: const Key('daily-inspiration-card'),
+                              candidateId: widget.candidateId,
+                              candidateStage: _currentStage,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    _buildCandidatureSummaryCard(isWide),
+                    const SizedBox(height: OrbitSpacing.md),
+                    DailyInspirationCard(
+                      key: const Key('daily-inspiration-card'),
+                      candidateId: widget.candidateId,
+                      candidateStage: _currentStage,
+                    ),
+                  ],
 
                   const SizedBox(height: OrbitSpacing.lg),
 
@@ -337,6 +367,7 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
   /// 1. Candidature Summary Card (Candidate 360 Header)
   Widget _buildCandidatureSummaryCard(bool isWide) {
     return OrbitCard(
+      key: const Key('candidate-summary-card'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -420,50 +451,47 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
               borderRadius: OrbitSpacing.borderRadiusMd,
               border: Border.all(color: OrbitColors.border),
             ),
-            child: isWide
-                ? Row(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.menu_book_outlined, size: 20, color: OrbitColors.blueHorizon),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.menu_book_outlined, size: 20, color: OrbitColors.blueHorizon),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  (_isPreResearch || _supervisors.isEmpty)
-                                      ? 'PROPOSED RESEARCH TITLE'
-                                      : 'CURRENT APPROVED RESEARCH TITLE',
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: OrbitColors.textMuted,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                if (!_isPreResearch && _supervisors.isNotEmpty) ...[
-                                  const Spacer(),
-                                  const OrbitBadge(label: 'Authoritative', variant: OrbitBadgeVariant.success),
-                                ],
-                              ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            (_isPreResearch || _supervisors.isEmpty)
+                                ? 'PROPOSED RESEARCH TITLE'
+                                : 'CURRENT APPROVED RESEARCH TITLE',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: OrbitColors.textMuted,
+                              letterSpacing: 0.5,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _currentResearchTitle,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: OrbitColors.textPrimary,
-                                height: 1.3,
-                              ),
-                            ),
-                          ],
+                          ),
+                          if (!_isPreResearch && _supervisors.isNotEmpty)
+                            const OrbitBadge(label: 'Authoritative', variant: OrbitBadgeVariant.success),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _currentResearchTitle,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: OrbitColors.textPrimary,
+                          height: 1.3,
                         ),
                       ),
                       if (!_isPreResearch && _supervisors.isNotEmpty) ...[
-                        const SizedBox(width: OrbitSpacing.md),
+                        const SizedBox(height: OrbitSpacing.sm),
                         OutlinedButton.icon(
                           onPressed: _openTitleChangeModal,
                           icon: const Icon(Icons.edit_note_rounded, size: 16),
@@ -475,58 +503,10 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
                         ),
                       ],
                     ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.menu_book_outlined, size: 18, color: OrbitColors.blueHorizon),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              (_isPreResearch || _supervisors.isEmpty)
-                                  ? 'PROPOSED RESEARCH TITLE'
-                                  : 'CURRENT APPROVED RESEARCH TITLE',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: OrbitColors.textMuted,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ),
-                          if (!_isPreResearch && _supervisors.isNotEmpty)
-                            const OrbitBadge(label: 'Authoritative', variant: OrbitBadgeVariant.success),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _currentResearchTitle,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: OrbitColors.textPrimary,
-                          height: 1.3,
-                        ),
-                      ),
-                      if (!_isPreResearch && _supervisors.isNotEmpty) ...[
-                        const SizedBox(height: OrbitSpacing.sm),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _openTitleChangeModal,
-                            icon: const Icon(Icons.edit_note_rounded, size: 16),
-                            label: const Text('Apply for Title Change'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: OrbitColors.blueHorizon,
-                              side: const BorderSide(color: OrbitColors.border),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
                   ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -536,15 +516,23 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
   Widget _buildMetaItem(String label, String value, IconData icon) {
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 16, color: OrbitColors.blueHorizon),
         const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted, fontWeight: FontWeight.w600)),
-            Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary)),
-          ],
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 240),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted, fontWeight: FontWeight.w600)),
+              Text(
+                value,
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: OrbitColors.textPrimary),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ],
     );
