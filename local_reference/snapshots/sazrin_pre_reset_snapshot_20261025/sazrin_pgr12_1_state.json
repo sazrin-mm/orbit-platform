@@ -1,0 +1,43 @@
+{
+  "applicationId": "APP-2026-SAZRIN-PGR12-1",
+  "candidateId": "CGS-2026-PROP",
+  "candidateName": "Sazrin bin Mohd",
+  "programme": "Doctor of Business Administration (DBA)",
+  "faculty": "Faculty of Business and Management (FBM)",
+  "applicationType": "pgr12_1ProposalDefence",
+  "stage": "readyForPgc",
+  "readiness": "readyForStaging",
+  "waitingWith": "pgcCommittee",
+  "isOumgcVerified": true,
+  "documentMetadata": {
+    "id": "DOC-PROP-SAZRIN",
+    "name": "Proposal for PD_Sazrin Bin Mohd.pdf",
+    "version": "v1.0",
+    "sizeBytesString": "1.2 MB",
+    "status": "verified"
+  },
+  "proposalPayloadDurableBytes": null,
+  "mainSupervisor": {
+    "name": "Prof. Dr. Ahmad Zaidi",
+    "role": "Main Supervisor",
+    "status": "Readiness Endorsed (13/13 verified)"
+  },
+  "programmeDirectorEndorsement": {
+    "endorserName": "Dr. Nusrah binti Samat (Program Director)",
+    "status": "pdEndorsed",
+    "endorsedAt": "14 Oct 2026"
+  },
+  "governanceRecord": {
+    "caseId": "APP-2026-SAZRIN-PGR12-1",
+    "stage": "GovernanceStage.readyForPgc",
+    "verificationStatus": "100% Verified in M02",
+    "readiness": "Ready for Staging",
+    "waitingWith": "PGC Committee / PGC Secretariat"
+  },
+  "externalAssessorNomination": {
+    "appointmentId": "APT-ASSESSOR-ZABEDA-SAZRIN",
+    "nomineeName": "Assoc. Prof. Dr. Zabeda Abdul Hamid",
+    "acceptanceKey": "assessor_accepted_APT-ASSESSOR-ZABEDA-SAZRIN",
+    "acceptanceTimestamp": "2026-10-18T09:38:00"
+  }
+}

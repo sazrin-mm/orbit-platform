@@ -250,7 +250,7 @@ class _Pgr02SubmissionModalState extends State<Pgr02SubmissionModal> {
                                   : OrbitBadgeVariant.secondary,
                             ),
                             Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text('(${s.institutionName})',
+                            Text('(${s.displayInstitutionName})',
                                 style: const TextStyle(color: OrbitColors.textMuted, fontSize: 12)),
                           ],
                         ),

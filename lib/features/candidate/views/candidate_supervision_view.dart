@@ -17,6 +17,7 @@ import 'widgets/orbit_emoji_widgets.dart';
 import 'widgets/pgr01_submission_modal.dart';
 import 'widgets/progress_update_modal.dart';
 import 'widgets/supervisor_discovery_modal.dart';
+import '../../supervision/views/widgets/supervision_video_call_modal.dart';
 
 /// Candidate Supervision Workspace for ORBIT V1.
 ///
@@ -908,6 +909,42 @@ class _CandidateSupervisionViewState extends State<CandidateSupervisionView>
                 ),
               ),
               const SizedBox(width: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  if (_tabController.index == 1) {
+                    SupervisionVideoCallModal.showGroupSupervisionCall(
+                      context,
+                      supervisorName: _effectiveMainSupervisor,
+                      coSupervisors: const [],
+                      superviseeNames: [
+                        widget.candidateName,
+                        'Kavitha a/p Rajan',
+                        'Siti Sarah binti Wan',
+                      ],
+                      activeUserName: widget.candidateName,
+                      activeUserRole: 'Doctoral Candidate',
+                    );
+                  } else {
+                    SupervisionVideoCallModal.showPrivateSupervisionCall(
+                      context,
+                      candidateName: widget.candidateName,
+                      candidateId: widget.candidateId,
+                      mainSupervisorName: _effectiveMainSupervisor,
+                      coSupervisorName: _effectiveCoSupervisor,
+                      activeUserName: widget.candidateName,
+                      activeUserRole: 'Doctoral Candidate',
+                    );
+                  }
+                },
+                icon: const Icon(Icons.videocam_rounded, size: 18),
+                label: const Text('Start Video Call / Online Meeting'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+              ),
+              const SizedBox(width: 10),
               ElevatedButton.icon(
                 onPressed: _openRequestMeetingModal,
                 icon: const Icon(Icons.calendar_month_outlined, size: 18),

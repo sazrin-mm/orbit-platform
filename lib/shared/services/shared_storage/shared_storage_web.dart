@@ -7,6 +7,7 @@ class SharedStorageService {
   static final Set<VoidCallback> _listeners = {};
   static bool _initialized = false;
   static html.BroadcastChannel? _broadcastChannel;
+  static final Map<String, String> _memoryFallback = {};
 
   static void _ensureInitialized() {
     if (_initialized) return;
@@ -29,23 +30,58 @@ class SharedStorageService {
   static String? getString(String key) {
     _ensureInitialized();
     try {
-      return html.window.localStorage[key];
+      return html.window.localStorage[key] ?? _memoryFallback[key];
     } catch (_) {
-      return null;
+      return _memoryFallback[key];
     }
   }
 
-  static void setString(String key, String value) {
+  static bool setString(String key, String value) {
     _ensureInitialized();
+    _memoryFallback[key] = value;
     try {
       html.window.localStorage[key] = value;
       _broadcastChannel?.postMessage({'key': key, 'timestamp': DateTime.now().millisecondsSinceEpoch});
-    } catch (_) {}
-    _notifyListeners();
+      _notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('SharedStorageService.setString localStorage failed, attempting prune: $e');
+      // Prune old proposal payloads if quota exceeded
+      try {
+        final keysToPrune = html.window.localStorage.keys
+            .where((k) => k.startsWith('orbit_proposal_payload::') && k != key)
+            .toList();
+        for (final k in keysToPrune) {
+          html.window.localStorage.remove(k);
+        }
+        // Retry write
+        html.window.localStorage[key] = value;
+        _broadcastChannel?.postMessage({'key': key, 'timestamp': DateTime.now().millisecondsSinceEpoch});
+        _notifyListeners();
+        return true;
+      } catch (e2) {
+        debugPrint('SharedStorageService.setString prune retry failed, retained in memory: $e2');
+        // Memory fallback holds the value, notify and return true so operations are never blocked
+        _notifyListeners();
+        return true;
+      }
+    }
+  }
+
+  static List<String> getAllKeys() {
+    _ensureInitialized();
+    try {
+      final keys = html.window.localStorage.keys.toSet();
+      keys.addAll(_memoryFallback.keys);
+      return keys.toList();
+    } catch (_) {
+      return _memoryFallback.keys.toList();
+    }
   }
 
   static void remove(String key) {
     _ensureInitialized();
+    _memoryFallback.remove(key);
     try {
       html.window.localStorage.remove(key);
       _broadcastChannel?.postMessage({'key': key, 'action': 'remove'});
@@ -55,6 +91,7 @@ class SharedStorageService {
 
   static void clear() {
     _ensureInitialized();
+    _memoryFallback.clear();
     try {
       html.window.localStorage.clear();
       _broadcastChannel?.postMessage({'action': 'clear'});

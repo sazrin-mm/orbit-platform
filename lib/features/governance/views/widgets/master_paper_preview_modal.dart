@@ -100,12 +100,24 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
     final isMjpauSubmitted = widget.viewModel.isMjpauSubmitted(cycleCode: _currentPaper.cycleCode);
     final isPgcClosed = widget.viewModel.isPgcDeliberationClosed;
 
+    final isMjpauDecided = widget.viewModel.isMjpauDecided(
+          cycleCode: _currentPaper.cycleCode,
+          faculty: _currentPaper.facultyName,
+        ) ||
+        _currentPaper.status.contains('Approved by MJPAU') ||
+        _currentPaper.status == 'Keputusan MJPAU Direkodkan';
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(_currentPaper.cycleCode);
+
     final String modalSubtitle;
     final String statusBadgeLabel;
     final OrbitBadgeVariant statusBadgeVariant;
 
     if (isPgc) {
-      if (isLocked) {
+      if (isMjpauDecided) {
+        modalSubtitle = '${_currentPaper.cycleCode} • Concluded & Locked under MJPAU $meetingNum • Transferred to Past Papers Archive';
+        statusBadgeLabel = 'Concluded & Locked ($meetingNum)';
+        statusBadgeVariant = OrbitBadgeVariant.success;
+      } else if (isLocked) {
         modalSubtitle = '${_currentPaper.cycleCode} • Version ${_currentPaper.version} (Locked Finalised Snapshot) • ${_currentPaper.totalCases} Cases Disposed';
         statusBadgeLabel = '${_currentPaper.version} Finalised Snapshot';
         statusBadgeVariant = OrbitBadgeVariant.success;
@@ -115,7 +127,11 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
         statusBadgeVariant = OrbitBadgeVariant.warning;
       }
     } else {
-      if (isMjpauSubmitted) {
+      if (isMjpauDecided) {
+        modalSubtitle = '${_currentPaper.cycleCode} • Approved by MJPAU $meetingNum • Locked & Transferred to Past Papers Archive (${_currentPaper.totalCases} Cases)';
+        statusBadgeLabel = 'Approved by MJPAU $meetingNum (Locked)';
+        statusBadgeVariant = OrbitBadgeVariant.success;
+      } else if (isMjpauSubmitted) {
         modalSubtitle = '${_currentPaper.cycleCode} • Submitted to MJPAU Secretariat • ${_currentPaper.totalCases} Cases';
         statusBadgeLabel = 'Submitted to Secretariat';
         statusBadgeVariant = OrbitBadgeVariant.info;
@@ -155,6 +171,7 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
           documentId: _currentPaper.id,
           version: _currentPaper.version,
           cycleCode: _currentPaper.cycleCode,
+          faculty: _currentPaper.facultyName,
         );
       },
       body: Column(
@@ -693,7 +710,105 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
         // 3.0 Penutup (Locked)
         _buildSectionHeader('3.0 PENUTUP'),
         _buildParagraph(_currentPaper.conclusion),
+
+        const SizedBox(height: OrbitSpacing.md),
+        _buildPgcMemberFeedbackSection(),
       ],
+    );
+  }
+
+  Widget _buildPgcMemberFeedbackSection() {
+    final generalFeedback = widget.viewModel.getPgcPaperFeedback(_currentPaper.facultyName, _currentPaper.cycleCode);
+    final caseFeedbackList = <MapEntry<String, String>>[];
+    for (final sec in _currentPaper.sections) {
+      for (final c in sec.cases) {
+        final fbs = widget.viewModel.getPgcMemberFeedbackForCase(c.id);
+        for (final fb in fbs) {
+          caseFeedbackList.add(MapEntry('${c.candidateName} (${c.candidateId})', fb));
+        }
+      }
+    }
+
+    final hasFeedback = generalFeedback.isNotEmpty || caseFeedbackList.isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(OrbitSpacing.md),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: hasFeedback ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
+        borderRadius: OrbitSpacing.borderRadiusSm,
+        border: Border.all(color: hasFeedback ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasFeedback ? Icons.rate_review_rounded : Icons.info_outline_rounded,
+                size: 16,
+                color: hasFeedback ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'MAKLUM BALAS & ULASAN PRA-MESYUARAT AHLI JAWATANKUASA PGC',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 11.5,
+                  color: hasFeedback ? const Color(0xFF166534) : const Color(0xFF334155),
+                ),
+              ),
+              const Spacer(),
+              OrbitBadge(
+                label: hasFeedback ? '${generalFeedback.length + caseFeedbackList.length} Maklum Balas Direkodkan' : 'Tiada Ulasan Pra-Mesyuarat',
+                variant: hasFeedback ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (hasFeedback) ...[
+            for (final fb in generalFeedback) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Expanded(
+                      child: Text(
+                        fb,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            for (final entry in caseFeedbackList) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Expanded(
+                      child: Text(
+                        '${entry.key}: ${entry.value}',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF1E293B)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ] else ...[
+            const Text(
+              'Tiada ulasan atau pindaan direkodkan oleh ahli mesyuarat sebelum deliberasi (Semakan Sedia).',
+              style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Color(0xFF64748B)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -114,13 +114,13 @@ void main() {
       await tester.pumpWidget(createTestApp(initialTab: 'pgr12_1'));
       await tester.pumpAndSettle();
       expect(viewModel.activeTab, equals('pgr12_1'));
-      expect(viewModel.filteredApplications.length, equals(4));
+      expect(viewModel.filteredApplications.length, equals(5));
 
       // 3. PGR12-2 Deep Link
       await tester.pumpWidget(createTestApp(initialTab: 'pgr12_2'));
       await tester.pumpAndSettle();
       expect(viewModel.activeTab, equals('pgr12_2'));
-      expect(viewModel.filteredApplications.length, equals(2));
+      expect(viewModel.filteredApplications.length, equals(3));
     });
 
     testWidgets('Tapping tab in tab bar triggers onTabChanged callback',

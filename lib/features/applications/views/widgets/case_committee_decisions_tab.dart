@@ -19,6 +19,88 @@ class CaseCommitteeDecisionsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (application.isHistorical ||
+        application.id == 'APP-2026-SAZRIN-PGR01' ||
+        application.id.contains('PGR01')) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(OrbitSpacing.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            OrbitCard(
+              title: 'Postgraduate Committee (PGC) Historical Deliberation Record',
+              subtitle: 'Supervisory appointment confirmed and approved on 18 January 2026',
+              titleIcon: Icons.account_balance_outlined,
+              headerAction: const OrbitBadge(
+                label: 'Completed / Historical',
+                variant: OrbitBadgeVariant.secondary,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStagingTile(
+                          'GOVERNANCE STATUS',
+                          'Approved by PGC',
+                          Icons.verified_outlined,
+                          OrbitColors.success,
+                        ),
+                      ),
+                      const SizedBox(width: OrbitSpacing.md),
+                      Expanded(
+                        child: _buildStagingTile(
+                          'APPROVAL DATE',
+                          application.completedDate ?? '18 January 2026',
+                          Icons.event_available_outlined,
+                          OrbitColors.blueHorizon,
+                        ),
+                      ),
+                      const SizedBox(width: OrbitSpacing.md),
+                      Expanded(
+                        child: _buildStagingTile(
+                          'APPOINTMENT REFERENCE',
+                          'SVN-AHMAD-ZAIDI-SAZRIN',
+                          Icons.bookmark_outline_rounded,
+                          OrbitColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: OrbitSpacing.lg),
+                  const Divider(height: 1, color: OrbitColors.border),
+                  const SizedBox(height: OrbitSpacing.md),
+                  const Text(
+                    'HISTORICAL PGC COMMITTEE RESOLUTION',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: OrbitColors.textMuted,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(OrbitSpacing.md),
+                    decoration: BoxDecoration(
+                      color: OrbitColors.surfaceSubdued,
+                      borderRadius: OrbitSpacing.borderRadiusSm,
+                      border: Border.all(color: OrbitColors.border),
+                    ),
+                    child: Text(
+                      'Postgraduate Committee formally approved the appointment of Prof. Dr. Ahmad Zaidi as Main Supervisor for Sazrin bin Mohd (CGS-2026-PROP) on 18 January 2026 under confirmation reference SVN-AHMAD-ZAIDI-SAZRIN. This governance matter is concluded and archived.',
+                      style: OrbitTypography.body(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return SingleChildScrollView(
       padding: const EdgeInsets.all(OrbitSpacing.xl),
       child: Column(
@@ -119,6 +201,15 @@ class CaseCommitteeDecisionsTab extends StatelessWidget {
                       style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
                     ),
                     onPressed: () {
+                      if (application.stage != ApplicationStage.readyForPgc) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+                            backgroundColor: OrbitColors.warning,
+                          ),
+                        );
+                        return;
+                      }
                       if (onOpenCommitteeCentre != null) {
                         onOpenCommitteeCentre!();
                       } else {

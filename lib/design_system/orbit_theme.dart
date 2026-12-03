@@ -7,6 +7,19 @@ import 'orbit_spacing.dart';
 class OrbitTheme {
   OrbitTheme._();
 
+  /// Single centralized typography scale (exactly 25% increase).
+  static const double typographyScale = 1.25;
+
+  /// Centralized builder applying the 25% typography scale across the application.
+  static Widget textScaleBuilder(BuildContext context, Widget? child) {
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: const TextScaler.linear(typographyScale),
+      ),
+      child: child ?? const SizedBox.shrink(),
+    );
+  }
+
   /// Primary enterprise light theme for ORBIT.
   static ThemeData get lightTheme {
     final base = ThemeData.light(useMaterial3: true);

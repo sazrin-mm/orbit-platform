@@ -326,10 +326,10 @@ class MasterPaperPdfBuilder {
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
             _buildThCell('BIL', align: pw.TextAlign.center),
-            _buildThCell('NAMA PELAJAR'),
+            _buildThCell('BUTIRAN PELAJAR'),
             _buildThCell('PROGRAM', align: pw.TextAlign.center),
             _buildThCell('TAJUK KAJIAN'),
-            _buildThCell('PENYELIA UTAMA & BERSAMA'),
+            _buildThCell('CADANGAN PENYELIA'),
           ],
         ),
         // Rows
@@ -337,8 +337,6 @@ class MasterPaperPdfBuilder {
           final idx = e.key + 1;
           final c = e.value;
           final sups = c.paper.supervisors;
-          final mainSup = sups.where((s) => s.role.toLowerCase().contains('main')).firstOrNull ?? sups.firstOrNull;
-          final coSup = sups.where((s) => s.role.toLowerCase().contains('co')).firstOrNull;
 
           return pw.TableRow(
             children: [
@@ -373,11 +371,20 @@ class MasterPaperPdfBuilder {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    if (mainSup != null) _buildPdfSupervisorLine(mainSup, 'PENYELIA 1'),
-                    if (coSup != null) ...[
-                      pw.SizedBox(height: 3),
-                      _buildPdfSupervisorLine(coSup, 'PENYELIA 2'),
-                    ],
+                    if (sups.isEmpty)
+                      pw.Text('Penyelia OUM', style: const pw.TextStyle(fontSize: 7.5))
+                    else
+                      ...sups.asMap().entries.map((entry) {
+                        final sIdx = entry.key + 1;
+                        final s = entry.value;
+                        final roleTag = s.role.isNotEmpty
+                            ? s.role
+                            : (sIdx == 1 ? 'PENYELIA 1' : 'PENYELIA $sIdx');
+                        return pw.Padding(
+                          padding: pw.EdgeInsets.only(top: entry.key > 0 ? 3.0 : 0.0),
+                          child: _buildPdfSupervisorLine(s, roleTag),
+                        );
+                      }),
                   ],
                 ),
               ),
@@ -404,10 +411,10 @@ class MasterPaperPdfBuilder {
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
             _buildThCell('BIL', align: pw.TextAlign.center),
-            _buildThCell('NAMA PELAJAR'),
+            _buildThCell('BUTIRAN PELAJAR'),
             _buildThCell('PROGRAM', align: pw.TextAlign.center),
             _buildThCell('TAJUK KAJIAN'),
-            _buildThCell('PENYELIA TERDAHULU'),
+            _buildThCell('PENYELIA SEMASA'),
             _buildThCell('CADANGAN PENYELIA BAHARU'),
           ],
         ),
@@ -427,6 +434,10 @@ class MasterPaperPdfBuilder {
                     pw.Text(c.candidateName, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8)),
                     pw.Text(c.candidateId, style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700)),
                     pw.Text('INTAKE: ${c.intake}', style: const pw.TextStyle(fontSize: 7)),
+                    if (c.paper.academicJustification.isNotEmpty) ...[
+                      pw.SizedBox(height: 2),
+                      pw.Text('Sebab: ${c.paper.academicJustification}', style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey800)),
+                    ],
                   ],
                 ),
               ),
@@ -452,6 +463,7 @@ class MasterPaperPdfBuilder {
                   children: [
                     pw.Text(c.previousSupervisor ?? 'Prof. Dr. Ismail bin Zakaria', style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
                     pw.Text('Open University Malaysia', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                    pw.Text('(Bidang: Pengurusan / Perniagaan)', style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700)),
                   ],
                 ),
               ),
@@ -461,8 +473,6 @@ class MasterPaperPdfBuilder {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     if (proposedSup != null) _buildPdfSupervisorLine(proposedSup, 'LANTIKAN BAHARU'),
-                    pw.SizedBox(height: 2),
-                    pw.Text('Justifikasi: ${c.paper.academicJustification}', style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey800)),
                   ],
                 ),
               ),
@@ -474,37 +484,89 @@ class MasterPaperPdfBuilder {
   }
 
   static pw.Widget _buildPdfExaminerTable(MasterPaperSection sec) {
+    final isPd = sec.type == MasterPaperSectionType.pelantikanPenilaiPd;
+    final isViva = sec.type == MasterPaperSectionType.pelantikanPemeriksaViva;
+    final col1 = isPd ? 'PENILAI 1' : (isViva ? 'PEMERIKSA 1' : 'PENILAI / PEMERIKSA 1');
+    final col2 = isPd ? 'PENILAI 2' : (isViva ? 'PEMERIKSA 2' : 'PENILAI / PEMERIKSA 2');
+    final col3 = isPd ? 'PENILAI 3' : (isViva ? 'PEMERIKSA 3' : 'PENILAI / PEMERIKSA 3');
+
     return pw.Table(
       border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
       columnWidths: {
-        0: const pw.FixedColumnWidth(24),
-        1: const pw.FlexColumnWidth(2.2),
-        2: const pw.FixedColumnWidth(60),
-        3: const pw.FlexColumnWidth(3.0),
-        4: const pw.FlexColumnWidth(2.0),
-        5: const pw.FlexColumnWidth(2.8),
-        6: const pw.FlexColumnWidth(2.8),
+        0: const pw.FixedColumnWidth(22),
+        1: const pw.FlexColumnWidth(2.0),
+        2: const pw.FixedColumnWidth(55),
+        3: const pw.FlexColumnWidth(2.6),
+        4: const pw.FlexColumnWidth(1.8),
+        5: const pw.FlexColumnWidth(2.2),
+        6: const pw.FlexColumnWidth(2.2),
+        7: const pw.FlexColumnWidth(2.2),
       },
       children: [
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
             _buildThCell('BIL', align: pw.TextAlign.center),
-            _buildThCell('NAMA PELAJAR'),
+            _buildThCell('BUTIRAN PELAJAR'),
             _buildThCell('PROGRAM', align: pw.TextAlign.center),
             _buildThCell('TAJUK KAJIAN'),
             _buildThCell('PENYELIA'),
-            _buildThCell('PENILAI / PEMERIKSA 1'),
-            _buildThCell('PENILAI / PEMERIKSA 2'),
+            _buildThCell(col1),
+            _buildThCell(col2),
+            _buildThCell(col3),
           ],
         ),
         ...sec.cases.asMap().entries.map((e) {
           final idx = e.key + 1;
           final c = e.value;
           final sups = c.paper.supervisors;
+          final progUpper = c.programmeShortForm.toUpperCase();
+          final progFullUpper = c.programme.toUpperCase();
+          final isPhd = progUpper.contains('PHD') ||
+              progFullUpper.contains('PHD') ||
+              progFullUpper.contains('DOCTOR OF PHILOSOPHY');
+          final isTwoExaminers = !isPhd &&
+              (progUpper == 'DBA' ||
+                  progUpper == 'EDD' ||
+                  progUpper == 'DN' ||
+                  progUpper.contains('MASTER') ||
+                  progFullUpper.contains('MASTER'));
+
           final nominees = c.paper.examinerNominees;
-          final n1 = nominees.isNotEmpty ? nominees[0] : null;
-          final n2 = nominees.length > 1 ? nominees[1] : null;
+          final internalNominee = nominees.where((n) => !n.isExternal && !n.isNotApplicable).firstOrNull ??
+              nominees.where((n) => !n.isExternal).firstOrNull;
+          final externalNominees = nominees.where((n) => n.isExternal && !n.isNotApplicable).toList();
+
+          final pool = c.paper.proposedExternalAssessors;
+          final hasPgcDecided = c.pgcOutcome != null;
+          final endorsedFromPool = hasPgcDecided
+              ? pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').toList()
+              : <ExaminerNominee>[];
+          final firstEndorsed = endorsedFromPool.firstOrNull;
+          final secondEndorsed = endorsedFromPool.length > 1 ? endorsedFromPool[1] : null;
+
+          final n1 = internalNominee ?? (nominees.isNotEmpty ? nominees[0] : null);
+          ExaminerNominee? n2 = firstEndorsed;
+          if (n2 == null) {
+            if (isPhd && pool.isNotEmpty) {
+              n2 = pool.first;
+            } else if (externalNominees.isNotEmpty) {
+              n2 = externalNominees.first;
+            } else if (nominees.length > 1) {
+              n2 = nominees[1];
+            }
+          }
+
+          ExaminerNominee? n3 = secondEndorsed;
+          if (n3 == null && !isTwoExaminers) {
+            if (pool.length > 1) {
+              n3 = pool[1];
+            } else if (externalNominees.length > 1) {
+              n3 = externalNominees[1];
+            } else if (nominees.length > 2) {
+              n3 = nominees[2];
+            }
+          }
 
           return pw.TableRow(
             children: [
@@ -548,11 +610,71 @@ class MasterPaperPdfBuilder {
               ),
               pw.Padding(
                 padding: const pw.EdgeInsets.all(4),
-                child: n1 != null ? _buildPdfExaminerLine(n1) : pw.Text('-', style: const pw.TextStyle(fontSize: 7.5)),
+                child: isPd
+                    ? ((n1 != null && n1.nominationStatus == 'DIPERAKUKAN PGC')
+                        ? _buildPdfExaminerLine(n1)
+                        : pw.Text('— (Belum Dilantik — Semasa Deliberasi PGC)',
+                            style: const pw.TextStyle(fontSize: 7, fontStyle: pw.FontStyle.italic, color: PdfColors.grey700)))
+                    : (n1 != null ? _buildPdfExaminerLine(n1) : pw.Text('-', style: const pw.TextStyle(fontSize: 7.5))),
               ),
               pw.Padding(
                 padding: const pw.EdgeInsets.all(4),
-                child: n2 != null ? _buildPdfExaminerLine(n2) : pw.Text('TIDAK BERKAITAN', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
+                child: isPd
+                    ? (firstEndorsed != null
+                        ? _buildPdfExaminerLine(firstEndorsed)
+                        : (isPhd
+                            ? (pool.isNotEmpty
+                                ? _buildPdfExaminerLine(pool.first)
+                                : pw.Text('— (Belum Dilantik — Semasa Deliberasi PGC)',
+                                    style: const pw.TextStyle(fontSize: 7, fontStyle: pw.FontStyle.italic, color: PdfColors.grey700)))
+                            : (pool.isNotEmpty
+                                ? pw.Column(
+                                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                    children: [
+                                      for (final pNom in pool) ...[
+                                        _buildPdfExaminerLine(pNom),
+                                        if (pNom != pool.last)
+                                          pw.Container(
+                                            margin: const pw.EdgeInsets.symmetric(vertical: 2),
+                                            height: 0.5,
+                                            color: PdfColors.grey400,
+                                          ),
+                                      ],
+                                    ],
+                                  )
+                                : pw.Text('-', style: const pw.TextStyle(fontSize: 7.5)))))
+                    : (n2 != null ? _buildPdfExaminerLine(n2) : pw.Text('-', style: const pw.TextStyle(fontSize: 7.5))),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.all(4),
+                child: isPd
+                    ? (isTwoExaminers
+                        ? pw.Text('TIDAK BERKAITAN', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600))
+                        : (secondEndorsed != null
+                            ? _buildPdfExaminerLine(secondEndorsed)
+                            : (isPhd
+                                ? (pool.length > 1
+                                    ? pw.Column(
+                                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                        children: [
+                                          for (final pNom in pool.skip(1)) ...[
+                                            _buildPdfExaminerLine(pNom),
+                                            if (pNom != pool.last)
+                                              pw.Container(
+                                                margin: const pw.EdgeInsets.symmetric(vertical: 2),
+                                                height: 0.5,
+                                                color: PdfColors.grey400,
+                                              ),
+                                          ],
+                                        ],
+                                      )
+                                    : pw.Text('— (Belum Dilantik — Semasa Deliberasi PGC)', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)))
+                                : pw.Text('TIDAK BERKAITAN', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)))))
+                    : (isTwoExaminers
+                        ? pw.Text('TIDAK BERKAITAN', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600))
+                        : (n3 != null
+                            ? _buildPdfExaminerLine(n3)
+                            : pw.Text('— (Belum Dilantik — Semasa Deliberasi PGC)', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)))),
               ),
             ],
           );
@@ -567,6 +689,18 @@ class MasterPaperPdfBuilder {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
+        if (tag.isNotEmpty)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 1.5),
+            child: pw.Text(
+              tag.toUpperCase(),
+              style: pw.TextStyle(
+                fontSize: 6.5,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.blue900,
+              ),
+            ),
+          ),
         if (sup.isExternal && sup.cvUrl.isNotEmpty)
           pw.UrlLink(
             destination: sup.cvUrl,

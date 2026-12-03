@@ -229,6 +229,7 @@ void main() {
           ),
         ],
         isProposalDefenceCompleted: true, // COMPLETED
+        actualWordCount: 80000,
       );
 
       expect(applicationsViewModel.applications.length, equals(initialCount + 1));
@@ -540,6 +541,7 @@ void main() {
           ),
         ],
         isProposalDefenceCompleted: true,
+        actualWordCount: 80000,
       );
 
       var app = applicationsViewModel.applications.firstWhere((a) => a.candidateId == 'CGS-2026-0055');
@@ -785,6 +787,8 @@ void main() {
       expect(find.text('Supervision Load'), findsOneWidget);
       expect(find.text('Available Capacity'), findsOneWidget);
       expect(find.text('AVAILABLE'), findsOneWidget);
+      expect(find.text('4 / 50 Active'), findsOneWidget);
+      expect(find.text('46 Places'), findsOneWidget);
     });
 
     // -------------------------------------------------------------------------
@@ -937,7 +941,7 @@ void main() {
 
       // Verify Proposal manuscript upload and checklist
       expect(find.text('Research Proposal Manuscript (PDF)'), findsOneWidget);
-      expect(find.text('Proposal Formatting Checklist'), findsOneWidget);
+      expect(find.text('Digital Proposal Formatting Checklist (13 Authoritative Items)'), findsOneWidget);
       expect(find.text('Proposal_Ahmad_Razak.pdf'), findsOneWidget);
       expect(find.text('3.40 MB · PDF Document'), findsOneWidget);
       expect(find.text('Submit for Supervisor Endorsement'), findsOneWidget);

@@ -6,6 +6,7 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
 import '../../../../shared/widgets/orbit_window_modal.dart';
 import '../../../applications/models/application_models.dart';
+import '../../../supervision/models/academic_profile_models.dart';
 
 /// Modal to view full details of candidate's supervisory committee.
 class SupervisorDetailsModal extends StatelessWidget {
@@ -53,6 +54,14 @@ class SupervisorDetailsModal extends StatelessWidget {
                   ...supervisors.map((s) {
                     final isMain = s.role.contains('Main');
                     final phone = isMain ? '+60 3-7801 2000 (Ext. 2104)' : '+60 3-7801 2000 (Ext. 2118)';
+                    final canonicalId = s.canonicalAcademicId ??
+                        (s.name.contains('Hamzah')
+                            ? 'supervisor_hamzah'
+                            : (s.name.contains('Noraini')
+                                ? 'co_supervisor_noraini'
+                                : (s.name.contains('David Wong') ? 'pd_david_wong' : null)));
+                    final verified = canonicalId != null ? AcademicProfileRepository.getVerifiedProfile(canonicalId) : null;
+                    final pitch = verified?.aboutMe;
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: OrbitSpacing.md),
@@ -98,10 +107,15 @@ class SupervisorDetailsModal extends StatelessWidget {
                                                 : OrbitBadgeVariant.secondary,
                                           ),
                                           const SizedBox(width: 8),
-                                          Text(
-                                            s.institutionName,
-                                            style: OrbitTypography.bodySmall(
-                                              color: OrbitColors.textMuted,
+                                          Expanded(
+                                            child: Text(
+                                              s.institutionName != null
+                                                  ? '${s.displayCategory} · ${s.institutionName}'
+                                                  : s.displayCategory,
+                                              style: OrbitTypography.bodySmall(
+                                                color: OrbitColors.textMuted,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
                                         ],
@@ -114,6 +128,18 @@ class SupervisorDetailsModal extends StatelessWidget {
                             const Divider(height: OrbitSpacing.lg),
 
                             // Details Grid
+                            _buildDetailRow(
+                              icon: Icons.person_outline_rounded,
+                              label: 'Academic Category',
+                              value: s.displayCategory,
+                            ),
+                            const SizedBox(height: 8),
+                            _buildDetailRow(
+                              icon: Icons.business_outlined,
+                              label: 'Employer Institution',
+                              value: s.displayInstitutionName,
+                            ),
+                            const SizedBox(height: 8),
                             _buildDetailRow(
                               icon: Icons.school_outlined,
                               label: 'Qualification',
@@ -133,8 +159,8 @@ class SupervisorDetailsModal extends StatelessWidget {
                             _buildDetailRow(
                               icon: Icons.email_outlined,
                               label: 'Email Address',
-                              value: s.email,
-                              isLink: true,
+                              value: s.displayEmail,
+                              isLink: s.email != null,
                             ),
                             const SizedBox(height: 8),
                             _buildDetailRow(
@@ -184,6 +210,39 @@ class SupervisorDetailsModal extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: OrbitSpacing.md),
+                            Text('ABOUT ME / PROFESSIONAL PITCH', style: OrbitTypography.tableHeader()),
+                            const SizedBox(height: 6),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: (pitch != null && pitch.trim().isNotEmpty)
+                                    ? OrbitColors.blueHorizon.withValues(alpha: 0.04)
+                                    : OrbitColors.surfaceSubdued.withValues(alpha: 0.5),
+                                borderRadius: OrbitSpacing.borderRadiusSm,
+                                border: Border.all(
+                                  color: (pitch != null && pitch.trim().isNotEmpty)
+                                      ? OrbitColors.blueHorizon.withValues(alpha: 0.2)
+                                      : OrbitColors.border,
+                                ),
+                              ),
+                              child: Text(
+                                (pitch != null && pitch.trim().isNotEmpty)
+                                    ? pitch
+                                    : 'No professional pitch has been published for this academic.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                  fontStyle: (pitch != null && pitch.trim().isNotEmpty)
+                                      ? FontStyle.normal
+                                      : FontStyle.italic,
+                                  color: (pitch != null && pitch.trim().isNotEmpty)
+                                      ? OrbitColors.textPrimary
+                                      : OrbitColors.textMuted,
+                                ),
+                              ),
                             ),
                           ],
                         ),

@@ -1,0 +1,18 @@
+2026/10/11-10:06:28.040 6fd0 Reusing MANIFEST C:\Users\OUM\AppData\Local\Google\Chrome\User Data\Profile 13\Local Storage\leveldb/MANIFEST-000001
+2026/10/11-10:06:28.041 6fd0 Recovering log #24
+2026/10/11-10:06:28.043 6fd0 Reusing old log C:\Users\OUM\AppData\Local\Google\Chrome\User Data\Profile 13\Local Storage\leveldb/000024.log 
+2026/10/11-10:06:52.757 62a8 Level-0 table #28: started
+2026/10/11-10:06:52.760 62a8 Level-0 table #28: 44927 bytes OK
+2026/10/11-10:06:52.762 62a8 Delete type=0 #24
+2026/10/11-10:06:52.762 62a8 Compacting 4@0 + 1@1 files
+2026/10/11-10:06:52.765 62a8 Generated table #29@0: 793 keys, 74793 bytes
+2026/10/11-10:06:52.765 62a8 Compacted 4@0 + 1@1 files => 74793 bytes
+2026/10/11-10:06:52.765 62a8 compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/10/11-10:06:52.766 62a8 Delete type=2 #17
+2026/10/11-10:06:52.766 62a8 Delete type=2 #20
+2026/10/11-10:06:52.766 62a8 Delete type=2 #23
+2026/10/11-10:06:52.766 62a8 Delete type=2 #25
+2026/10/11-10:06:52.766 62a8 Delete type=2 #28
+2026/10/11-10:07:28.056 62a8 Level-0 table #31: started
+2026/10/11-10:07:28.059 62a8 Level-0 table #31: 20901 bytes OK
+2026/10/11-10:07:28.060 62a8 Delete type=0 #27

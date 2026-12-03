@@ -41,7 +41,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
     'MJPAU Meeting',
     'Papers & Agenda',
     'Decisions & Handoffs',
-    'Meeting Records',
+    'Past Papers & Archive',
     'Timeline & Audit',
   ];
 

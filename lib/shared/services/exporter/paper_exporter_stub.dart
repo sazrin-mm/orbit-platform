@@ -15,7 +15,7 @@ void triggerBrowserPrint() {
 
 void exportBytesToBrowser({
   required String filename,
-  required Uint8List bytes,
+  required List<int> bytes,
   required String mimeType,
 }) {
   debugPrint('[Stub] exportBytesToBrowser: $filename ($mimeType, ${bytes.length} bytes)');

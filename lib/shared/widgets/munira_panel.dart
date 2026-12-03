@@ -149,6 +149,79 @@ class _MuniraPanelState extends State<MuniraPanel> {
       ];
     }
 
+    if (InstitutionConfig.activeProfile.isSupervisor || InstitutionConfig.activeProfile.isCoSupervisor) {
+      return const [
+        {
+          'prompt': 'What supervisee actions require my attention?',
+          'title': 'Supervisory Actions Triage',
+          'response':
+              'As Main Supervisor, your current action queue includes:\n\n'
+                  '• 1 Pending Proposal Defence Endorsement (PGR12-1) for Ahmad Razak Bin Ismail.\n'
+                  '• 1 Supervisee in Proposal Correction Stage (Chong Mei Ling, 62 days remaining).\n'
+                  '• 1 PGR03 Progress Verification submitted by candidate.\n\n'
+                  'Action: Open My Supervisees Docket > Verify Progress or Review & Endorse.',
+        },
+        {
+          'prompt': 'How do I verify PGR03 progress with 30/30/30/10 weighting?',
+          'title': 'PGR03 Progress Verification Guide',
+          'response':
+              'Under OUM Academic Regulations, PGR03 proposal writing progress is weighted as:\n\n'
+                  '• Chapter 1 (Introduction & Objectives): 30%\n'
+                  '• Chapter 2 (Literature Review & Framework): 30%\n'
+                  '• Chapter 3 (Research Methodology): 30%\n'
+                  '• Formatting & References: 10%\n\n'
+                  'You can independently adjust chapter completion sliders to certify supervisor rating or return for revision.',
+        },
+        {
+          'prompt': 'What is my current supervisory capacity limit?',
+          'title': 'MQA & OUM Supervisory Workload Policy',
+          'response':
+              'Under MQA Standards for Postgraduate Studies and OUM regulations:\n\n'
+                  '• Professor / Assoc. Professor Maximum Doctoral Capacity: 5 Main Supervisees / 10 Total (including Co-Supervision).\n'
+                  '• Master\'s candidates are tracked separately and not counted in V1 doctoral quotas.',
+        },
+      ];
+    }
+
+    if (InstitutionConfig.activeProfile.isAssessor || InstitutionConfig.activeProfile.isExaminer) {
+      return const [
+        {
+          'prompt': 'What are the official reading clock durations?',
+          'title': 'Evaluation Reading Clock Standards',
+          'response':
+              'Official OUM evaluation timelines:\n\n'
+                  '• Proposal Defence Assessment (PGR11-1): 30 Days (1 Month).\n'
+                  '• Viva Voce Thesis Examination (PGR09-1): 60 Days (2 Months).\n\n'
+                  'Assessor reports must be submitted before the countdown expires to ensure timely panel scheduling.',
+        },
+        {
+          'prompt': 'How does honorarium payment work?',
+          'title': 'Honorarium Disbursement Pipeline',
+          'response':
+              'Honorarium fee schedule:\n\n'
+                  '• Proposal Defence Assessor: RM 250.00\n'
+                  '• Viva Voce Internal Examiner: RM 800.00\n'
+                  '• Viva Voce External Examiner: RM 1,200.00\n\n'
+                  'Pipeline: Submit Report -> Verified by CGS Secretariat -> Endorsed by Faculty PG Committee -> Dispatched to Verified Bank Account.',
+        },
+      ];
+    }
+
+    if (InstitutionConfig.activeProfile.isProgrammeDirector) {
+      return const [
+        {
+          'prompt': 'What cases need Programme Director endorsement?',
+          'title': 'Programme Director Decision Queue',
+          'response':
+              'You have cases awaiting academic endorsement:\n\n'
+                  '• PGR01 Supervisor Nominations awaiting qualification and workload verification.\n'
+                  '• PGR12-1 Proposal Defence submissions awaiting assessor panel vetting.\n'
+                  '• PGR12-2 Viva Voce submissions awaiting thesis examiner vetting.\n\n'
+                  'Open PD Action Centre to review dossiers and issue official faculty decisions.',
+        },
+      ];
+    }
+
     return const [
       {
         'prompt': 'What needs my attention today?',

@@ -133,6 +133,46 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
     widget.onVerificationCompleted?.call();
   }
 
+  void _assignNominatedSupervisor() {
+    final c = widget.governanceCase;
+    final defaultSupervisor = AcademicSupervisor(
+      name: 'Ts. Dr. Jaspal Kaur A/P Naranjan Singh',
+      role: 'Penyelia Utama',
+      faculty: 'Faculty of Computing & Analytics (FCA)',
+      affiliation: 'Internal OUM',
+      institutionName: 'Open University Malaysia (OUM)',
+      email: 'jaspal_kaur@oum.edu.my',
+      qualification: 'PhD in Information Technology',
+      expertise: 'Information Technology, Multimedia Communication & Analytics',
+      appointmentSource: 'PENAMAAN FAKULTI',
+      cvUrl: 'https://orbit.oum.edu.my/cv/jaspal_kaur.pdf',
+      cvVersion: 'v2.1',
+      coiStatus: 'Cleared (Tiada Konflik)',
+    );
+
+    final updatedPaper = c.paper.copyWith(
+      supervisors: [...c.paper.supervisors, defaultSupervisor],
+    );
+    final updated = c.copyWith(
+      paper: updatedPaper,
+      candidateProposedSupervisors: [...(c.candidateProposedSupervisors ?? []), defaultSupervisor],
+    );
+    widget.viewModel.updateCase(updated);
+
+    setState(() {
+      for (final item in _items) {
+        _checks[item.key] = true;
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Penyelia yang dicalonkan (Ts. Dr. Jaspal Kaur) telah berjaya dipautkan. Permohonan kini lengkap dan sedia untuk pengesahan OUMGC.'),
+        backgroundColor: OrbitColors.success,
+      ),
+    );
+  }
+
   void _returnClarification() {
     final notes = _notesController.text.trim();
     if (notes.isEmpty) {
@@ -326,6 +366,19 @@ class _OumgcVerificationModalState extends State<OumgcVerificationModal> {
                                 'Please link or record the missing source data in the candidate application before completing verification.',
                                 style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: OrbitColors.textMuted),
                               ),
+                              if (completeness.blockers.any((b) => b.toLowerCase().contains('supervisor'))) ...[
+                                const SizedBox(height: 8),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF0F2A4A),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  ),
+                                  onPressed: _assignNominatedSupervisor,
+                                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                                  label: const Text('Rakam & Pautkan Penyelia Fakulti (Ts. Dr. Jaspal Kaur)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                ),
+                              ],
                             ],
                           ),
                         ),

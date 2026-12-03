@@ -7,6 +7,8 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
 import '../../models/governance_models.dart';
 import '../../view_models/governance_view_model.dart';
+import '../../../applications/models/application_models.dart' show ApplicationStage;
+import '../../../applications/view_models/applications_view_model.dart';
 import 'circular_resolution_vote_modal.dart';
 import 'committee_paper_preview_modal.dart';
 import 'oumgc_verification_modal.dart';
@@ -50,6 +52,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
   @override
   void initState() {
     super.initState();
+    widget.viewModel.reconcileWithApplicationsViewModel();
     _tabController = TabController(length: _subTabs.length, vsync: this, initialIndex: 0);
     _tabController.addListener(() {
       if (_tabController.index != _selectedTabIndex) {
@@ -67,6 +70,15 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
   }
 
   void _openPaperPreview(BuildContext context, GovernanceCase c) {
+    if (!widget.viewModel.isEligibleForPgc(c)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+          backgroundColor: OrbitColors.warning,
+        ),
+      );
+      return;
+    }
     CommitteePaperPreviewModal.show(
       context,
       governanceCase: c,
@@ -78,6 +90,15 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
   }
 
   void _openRecordDecisionModal(BuildContext context, GovernanceCase c, String cycleCode) {
+    if (!widget.viewModel.isEligibleForPgc(c)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+          backgroundColor: OrbitColors.warning,
+        ),
+      );
+      return;
+    }
     RecordDecisionModal.show(
       context,
       governanceCase: c,
@@ -127,6 +148,64 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
 
         // Workspace Header Tile with Mode Indicators and Actions
         _buildWorkspaceHeaderCard(summary, isCircular, cycleCode),
+
+        // Unsynchronized Ready for PGC Applications Banner
+        Builder(
+          builder: (context) {
+            final appVm = ApplicationsViewModel.currentInstance ?? widget.viewModel.applicationsViewModel;
+            final unsyncedReadyApps = (appVm?.applications ?? []).where((a) {
+              if (a.stage != ApplicationStage.readyForPgc || !a.isActive) return false;
+              if (!OrbitFaculty.matches(a.faculty, widget.faculty)) return false;
+              return !widget.viewModel.cases.any((c) => c.id == a.id || c.candidateId == a.candidateId);
+            }).toList();
+
+            if (unsyncedReadyApps.isEmpty) return const SizedBox.shrink();
+
+            return Container(
+              margin: const EdgeInsets.only(top: OrbitSpacing.md),
+              padding: const EdgeInsets.all(OrbitSpacing.md),
+              decoration: BoxDecoration(
+                color: OrbitColors.warningLight,
+                borderRadius: OrbitSpacing.borderRadiusMd,
+                border: Border.all(color: OrbitColors.warningBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: OrbitColors.warning, size: 24),
+                  const SizedBox(width: OrbitSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Unsynchronized PGC Staging Records (${unsyncedReadyApps.length})',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: OrbitColors.textPrimary),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'The following applications are verified and Ready for PGC but missing governance records: ${unsyncedReadyApps.map((a) => '${a.candidateName} (${a.id})').join(', ')}.',
+                          style: const TextStyle(fontSize: 12, color: OrbitColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: OrbitColors.warning,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      widget.viewModel.reconcileWithApplicationsViewModel(appVm);
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    label: const Text('Synchronise to PGC staging'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
 
         const SizedBox(height: OrbitSpacing.lg),
 
@@ -194,90 +273,162 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
             ),
           ),
           // Action Buttons
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (!isCircular) ...[
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: OrbitColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () {
-                    widget.viewModel.publishToPgcMembers(
-                      faculty: widget.faculty,
-                      cycleCode: cycleCode,
-                      publishedBy: 'Encik Hafiz bin Yusof (Secretariat Officer)',
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('PGC Master Paper for ${summary.facultyShort} published for PGC Pre-Read.'),
-                        backgroundColor: OrbitColors.success,
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.send_outlined, size: 16),
-                  label: const Text('Publish to PGC Members'),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: OrbitColors.accent,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () {
-                    PresentationWindowService.openPresentationWindow(
-                      context,
-                      type: 'master_paper',
-                      documentId: 'pgc_${summary.facultyShort}_09_2026',
-                      cycleCode: cycleCode,
-                    );
-                  },
-                  icon: const Icon(Icons.tv_rounded, size: 16),
-                  label: const Text('Present PGC Master Paper'),
-                ),
-              ] else ...[
-                Builder(
-                  builder: (context) {
-                    final selectedCount = _selectedCaseIds.length;
-                    return ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: OrbitColors.violet,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: OrbitColors.surfaceSubdued,
-                        disabledForegroundColor: OrbitColors.textMuted,
-                      ),
-                      onPressed: selectedCount == 0
-                          ? null
-                          : () {
-                              final idsToCirculate = _selectedCaseIds.toList();
-                              widget.viewModel.sendForCircularResolution(
-                                caseIds: idsToCirculate,
-                                faculty: widget.faculty,
-                                cycleCode: cycleCode,
-                                openedBy: 'Secretariat Officer (Encik Hafiz bin Yusof)',
-                              );
-                              setState(() => _selectedCaseIds.clear());
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'PGC Paper for ${summary.facultyShort} sent for Circular Resolution ($selectedCount selected case${selectedCount > 1 ? "s" : ""}).',
-                                  ),
-                                  backgroundColor: OrbitColors.violet,
+          Builder(
+            builder: (context) {
+              final selectedId = widget.viewModel.selectedCaseId ?? (_selectedCaseIds.isNotEmpty ? _selectedCaseIds.first : null);
+              final isCaseExplicitlySelected = selectedId != null;
+              final isEligible = isCaseExplicitlySelected && widget.viewModel.isCaseIdEligibleForPgc(selectedId);
+              final ineligibilityTooltip = !isCaseExplicitlySelected
+                  ? 'No application is currently eligible for PGC publication.'
+                  : 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.';
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (!isCircular) ...[
+                        Tooltip(
+                          message: isEligible ? 'Publish to PGC Members' : ineligibilityTooltip,
+                          child: ElevatedButton.icon(
+                            key: const ValueKey('publish_to_pgc_members_button'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isEligible ? OrbitColors.primary : OrbitColors.surfaceSubdued,
+                              foregroundColor: isEligible ? Colors.white : OrbitColors.textMuted,
+                              disabledBackgroundColor: OrbitColors.surfaceSubdued,
+                              disabledForegroundColor: OrbitColors.textMuted,
+                              elevation: isEligible ? 1 : 0,
+                            ),
+                            onPressed: isEligible
+                                ? () {
+                                    try {
+                                      widget.viewModel.publishToPgcMembers(
+                                        faculty: widget.faculty,
+                                        cycleCode: cycleCode,
+                                        publishedBy: 'Encik Hafiz bin Yusof (Secretariat Officer)',
+                                      );
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('PGC Master Paper for ${summary.facultyShort} published for PGC Pre-Read.'),
+                                          backgroundColor: OrbitColors.success,
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(e is StateError ? e.message : 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+                                          backgroundColor: OrbitColors.warning,
+                                        ),
+                                      );
+                                    }
+                                  }
+                                : null,
+                            icon: const Icon(Icons.send_outlined, size: 16),
+                            label: const Text('Publish to PGC Members'),
+                          ),
+                        ),
+                        Tooltip(
+                          message: isEligible ? 'Present PGC Master Paper' : ineligibilityTooltip,
+                          child: ElevatedButton.icon(
+                            key: const ValueKey('present_pgc_master_paper_button'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isEligible ? OrbitColors.accent : OrbitColors.surfaceSubdued,
+                              foregroundColor: isEligible ? Colors.white : OrbitColors.textMuted,
+                              disabledBackgroundColor: OrbitColors.surfaceSubdued,
+                              disabledForegroundColor: OrbitColors.textMuted,
+                              elevation: isEligible ? 1 : 0,
+                            ),
+                            onPressed: isEligible
+                                ? () {
+                                    PresentationWindowService.openPresentationWindow(
+                                      context,
+                                      type: 'master_paper',
+                                      documentId: 'pgc_${summary.facultyShort}_09_2026',
+                                      cycleCode: cycleCode,
+                                    );
+                                  }
+                                : null,
+                            icon: const Icon(Icons.tv_rounded, size: 16),
+                            label: const Text('Present PGC Master Paper'),
+                          ),
+                        ),
+                      ] else ...[
+                        Builder(
+                          builder: (context) {
+                            final selectedCount = _selectedCaseIds.length;
+                            final idsToCirculate = _selectedCaseIds.toList();
+                            final allEligible = idsToCirculate.isNotEmpty &&
+                                idsToCirculate.every((id) => widget.viewModel.isCaseIdEligibleForPgc(id));
+                            final circularTooltip = selectedCount == 0
+                                ? 'No application is currently eligible for PGC publication.'
+                                : (!allEligible
+                                    ? 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'
+                                    : 'Send $selectedCount case(s) for Circular Resolution');
+
+                            return Tooltip(
+                              message: circularTooltip,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: allEligible ? OrbitColors.violet : OrbitColors.surfaceSubdued,
+                                  foregroundColor: allEligible ? Colors.white : OrbitColors.textMuted,
+                                  disabledBackgroundColor: OrbitColors.surfaceSubdued,
+                                  disabledForegroundColor: OrbitColors.textMuted,
                                 ),
-                              );
-                            },
-                      icon: const Icon(Icons.forward_to_inbox_rounded, size: 16),
-                      label: Text(
-                        selectedCount > 0
-                            ? 'Send $selectedCount Selected Case${selectedCount > 1 ? "s" : ""} for Circular Resolution'
-                            : 'Send 0 Selected Cases for Circular Resolution',
+                                onPressed: allEligible
+                                    ? () {
+                                        widget.viewModel.sendForCircularResolution(
+                                          caseIds: idsToCirculate,
+                                          faculty: widget.faculty,
+                                          cycleCode: cycleCode,
+                                          openedBy: 'Secretariat Officer (Encik Hafiz bin Yusof)',
+                                        );
+                                        setState(() {
+                                          _selectedCaseIds.clear();
+                                          widget.viewModel.selectCase(null);
+                                        });
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'PGC Paper for ${summary.facultyShort} sent for Circular Resolution ($selectedCount selected case${selectedCount > 1 ? "s" : ""}).',
+                                            ),
+                                            backgroundColor: OrbitColors.violet,
+                                          ),
+                                        );
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.forward_to_inbox_rounded, size: 16),
+                                label: Text(
+                                  selectedCount > 0
+                                      ? 'Send $selectedCount Selected Case${selectedCount > 1 ? "s" : ""} for Circular Resolution'
+                                      : 'Send 0 Selected Cases for Circular Resolution',
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (!isEligible)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        ineligibilityTooltip,
+                        key: const ValueKey('pgc_publication_ineligibility_helper_text'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: OrbitColors.textMuted,
+                          fontStyle: FontStyle.italic,
+                        ),
                       ),
-                    );
-                  },
-                ),
-              ],
-            ],
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -396,7 +547,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                     backgroundColor: isCircular ? OrbitColors.violet : OrbitColors.primary,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: _selectedCaseIds.isEmpty
+                  onPressed: (_selectedCaseIds.isEmpty || !_selectedCaseIds.every((id) => widget.viewModel.isCaseIdEligibleForPgc(id)))
                       ? null
                       : () {
                           final count = _selectedCaseIds.length;
@@ -404,7 +555,10 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                             _selectedCaseIds.toList(),
                             cycleCode,
                           );
-                          setState(() => _selectedCaseIds.clear());
+                          setState(() {
+                            _selectedCaseIds.clear();
+                            widget.viewModel.selectCase(null);
+                          });
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('Added $count case(s) to $cycleCode agenda.'),
@@ -433,6 +587,10 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                 width: effectiveWidth,
                 child: Table(
                   defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                  border: const TableBorder(
+                    horizontalInside: BorderSide(color: OrbitColors.border, width: 0.5),
+                    bottom: BorderSide(color: OrbitColors.border, width: 0.5),
+                  ),
                   columnWidths: {
                     if (isStagingTab) 0: const FixedColumnWidth(44),
                     (isStagingTab ? 1 : 0): const FlexColumnWidth(2.6),
@@ -447,7 +605,6 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                     TableRow(
                       decoration: const BoxDecoration(
                         color: OrbitColors.surfaceSubdued,
-                        border: Border(bottom: BorderSide(color: OrbitColors.border, width: 1.0)),
                       ),
                       children: [
                         if (isStagingTab)
@@ -459,8 +616,12 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                 setState(() {
                                   if (val == true) {
                                     _selectedCaseIds.addAll(cases.map((c) => c.id));
+                                    if (cases.isNotEmpty) {
+                                      widget.viewModel.selectCase(cases.first.id);
+                                    }
                                   } else {
                                     _selectedCaseIds.clear();
+                                    widget.viewModel.selectCase(null);
                                   }
                                 });
                               },
@@ -476,12 +637,12 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                       ],
                     ),
                     ...cases.map((c) {
-                      final isSelected = _selectedCaseIds.contains(c.id);
+                      final isSelected = _selectedCaseIds.contains(c.id) || widget.viewModel.selectedCaseId == c.id;
+                      final isRowEligible = widget.viewModel.isEligibleForPgc(c);
 
                       return TableRow(
                         decoration: BoxDecoration(
-                          border: const Border(bottom: BorderSide(color: OrbitColors.border, width: 0.5)),
-                          color: isSelected ? OrbitColors.blueHorizon.withValues(alpha: 0.04) : null,
+                          color: isSelected ? OrbitColors.blueHorizon.withValues(alpha: 0.08) : null,
                         ),
                         children: [
                           if (isStagingTab)
@@ -493,8 +654,12 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                   setState(() {
                                     if (val == true) {
                                       _selectedCaseIds.add(c.id);
+                                      widget.viewModel.selectCase(c.id);
                                     } else {
                                       _selectedCaseIds.remove(c.id);
+                                      if (widget.viewModel.selectedCaseId == c.id) {
+                                        widget.viewModel.selectCase(_selectedCaseIds.isNotEmpty ? _selectedCaseIds.last : null);
+                                      }
                                     }
                                   });
                                 },
@@ -503,12 +668,26 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                           // Candidate
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(c.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                Text('${c.candidateId} • ${c.orbitCaseRef}', style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted)),
-                              ],
+                            child: InkWell(
+                              onTap: () {
+                                setState(() {
+                                  if (widget.viewModel.selectedCaseId == c.id) {
+                                    _selectedCaseIds.remove(c.id);
+                                    widget.viewModel.selectCase(null);
+                                  } else {
+                                    _selectedCaseIds.clear();
+                                    _selectedCaseIds.add(c.id);
+                                    widget.viewModel.selectCase(c.id);
+                                  }
+                                });
+                              },
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(c.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                  Text('${c.candidateId} • ${c.orbitCaseRef}', style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted)),
+                                ],
+                              ),
                             ),
                           ),
                           // Application
@@ -531,7 +710,6 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                       ? 'Program Director Endorsed'
                                       : (c.isGrandfatheredLegacyCase ? 'Grandfathered: Scheduled in legacy PGC workflow' : 'Awaiting Program Director Endorsement')),
                               child: Row(
-                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
                                     c.isPdConflicted
@@ -547,7 +725,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                     size: 16,
                                   ),
                                   const SizedBox(width: 4),
-                                  Flexible(
+                                  Expanded(
                                     child: Text(
                                       c.isPdConflicted
                                           ? 'Program Director COI'
@@ -573,7 +751,6 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   c.isOumgcVerified
@@ -589,7 +766,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
-                                Flexible(
+                                Expanded(
                                   child: Text(
                                     c.isOumgcVerified
                                         ? 'Verified'
@@ -704,24 +881,39 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                     label: const Text('Verify Application', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                   )
                                 else
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: OrbitColors.success,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                      minimumSize: const Size(0, 32),
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  Tooltip(
+                                    message: isRowEligible
+                                        ? 'Open Case'
+                                        : 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: isRowEligible ? OrbitColors.success : OrbitColors.surfaceSubdued,
+                                        foregroundColor: isRowEligible ? Colors.white : OrbitColors.textMuted,
+                                        disabledBackgroundColor: OrbitColors.surfaceSubdued,
+                                        disabledForegroundColor: OrbitColors.textMuted,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: isRowEligible ? () => _openPaperPreview(context, c) : null,
+                                      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                                      label: const Text('Open Case', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                     ),
-                                    onPressed: () => _openPaperPreview(context, c),
-                                    icon: const Icon(Icons.open_in_new_rounded, size: 14),
-                                    label: const Text('Open Case', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                   ),
-                                IconButton(
-                                  icon: const Icon(Icons.visibility_outlined, size: 16, color: OrbitColors.textMuted),
-                                  tooltip: 'Preview Committee Paper',
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                  onPressed: () => _openPaperPreview(context, c),
+                                Tooltip(
+                                  message: isRowEligible
+                                      ? 'Preview Committee Paper'
+                                      : 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+                                  child: IconButton(
+                                    icon: Icon(
+                                      Icons.visibility_outlined,
+                                      size: 16,
+                                      color: isRowEligible ? OrbitColors.textMuted : OrbitColors.border,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    onPressed: isRowEligible ? () => _openPaperPreview(context, c) : null,
+                                  ),
                                 ),
                                 if (c.isCircularResolution && (c.isReadyForPgcStaging || c.isGrandfatheredLegacyCase) && c.circularResolution != null && !c.circularResolution!.isClosed) ...[
                                   IconButton(

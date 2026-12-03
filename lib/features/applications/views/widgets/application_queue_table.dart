@@ -286,15 +286,23 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                   children: [
                     Flexible(
                       child: OrbitBadge(
-                        label: app.formCode,
-                        variant: app.applicationType.badgeVariant,
+                        label: app.isHistorical
+                            ? 'PGR01'
+                            : (app.id == 'APP-2026-SAZRIN-PGR12-1' ? 'PGR12-1' : app.formCode),
+                        variant: app.isHistorical
+                            ? OrbitBadgeVariant.secondary
+                            : app.applicationType.badgeVariant,
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                       ),
                     ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        app.applicationType.shortLabel,
+                        app.isHistorical
+                            ? 'PGR01 — Supervisor Nomination · Completed / Historical'
+                            : (app.id == 'APP-2026-SAZRIN-PGR12-1'
+                                ? 'PGR12-1 — Proposal Defence Application · Ready for PGC'
+                                : app.applicationType.shortLabel),
                         style: OrbitTypography.tableCell(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -321,8 +329,12 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: OrbitBadge(
-                    label: app.stage.label,
-                    variant: app.stage.badgeVariant,
+                    label: app.isHistorical
+                        ? 'Completed / Historical'
+                        : app.stage.label,
+                    variant: app.isHistorical
+                        ? OrbitBadgeVariant.neutral
+                        : app.stage.badgeVariant,
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.visible,
@@ -337,26 +349,34 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                 child: Row(
                   children: [
                     Icon(
-                      app.ownership.isUnassigned
+                      app.isHistorical || app.ownership.isUnassigned
                           ? Icons.person_outline
                           : Icons.account_circle_outlined,
                       size: 14,
-                      color: app.ownership.isUnassigned
-                          ? OrbitColors.crimson
-                          : OrbitColors.blueHorizon,
+                      color: app.isHistorical
+                          ? OrbitColors.textMuted
+                          : (app.ownership.isUnassigned
+                              ? OrbitColors.crimson
+                              : OrbitColors.blueHorizon),
                     ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        app.ownership.primaryOwner,
+                        app.isHistorical
+                            ? '—'
+                            : (app.ownership.primaryOwner.isEmpty
+                                ? 'Unassigned'
+                                : app.ownership.primaryOwner),
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: app.ownership.isUnassigned
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: app.ownership.isUnassigned
-                              ? OrbitColors.crimson
-                              : OrbitColors.textPrimary,
+                          fontWeight: (app.isHistorical || !app.ownership.isUnassigned)
+                              ? FontWeight.w500
+                              : FontWeight.w700,
+                          color: app.isHistorical
+                              ? OrbitColors.textMuted
+                              : (app.ownership.isUnassigned
+                                  ? OrbitColors.crimson
+                                  : OrbitColors.textPrimary),
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -371,8 +391,15 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
               Expanded(
                 flex: 12,
                 child: Text(
-                  app.waitingWith.label,
-                  style: OrbitTypography.tableCell().copyWith(fontSize: 11.5),
+                  app.isHistorical || app.waitingWith == WaitingWithParty.none
+                      ? '—'
+                      : app.waitingWith.label,
+                  style: OrbitTypography.tableCell().copyWith(
+                    fontSize: 11.5,
+                    color: (app.isHistorical || app.waitingWith == WaitingWithParty.none)
+                        ? OrbitColors.textMuted
+                        : OrbitColors.textPrimary,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -387,19 +414,26 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${app.ageDays}d old',
-                      style: OrbitTypography.tableCell(isBold: true).copyWith(fontSize: 11.5),
+                      app.isHistorical ? 'Completed' : '${app.ageDays}d old',
+                      style: OrbitTypography.tableCell(isBold: !app.isHistorical).copyWith(
+                        fontSize: 11.5,
+                        color: app.isHistorical ? OrbitColors.textSecondary : null,
+                      ),
                     ),
                     Text(
-                      app.isOverdue
-                          ? 'Overdue'
-                          : (app.dueDays == 0 ? 'Due today' : '${app.dueDays}d left'),
+                      app.isHistorical
+                          ? (app.completedDate ?? '18 Jan 2026')
+                          : (app.isOverdue
+                              ? 'Overdue'
+                              : (app.dueDays == 0 ? 'Due today' : '${app.dueDays}d left')),
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
-                        color: app.isOverdue
-                            ? OrbitColors.crimson
-                            : (app.dueDays <= 1 ? OrbitColors.sunset : OrbitColors.textMuted),
+                        color: app.isHistorical
+                            ? OrbitColors.textMuted
+                            : (app.isOverdue
+                                ? OrbitColors.crimson
+                                : (app.dueDays <= 1 ? OrbitColors.sunset : OrbitColors.textMuted)),
                       ),
                     ),
                   ],
@@ -413,8 +447,12 @@ class _ApplicationTableRowState extends State<_ApplicationTableRow> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: OrbitBadge(
-                    label: app.readiness.label,
-                    variant: app.readiness.badgeVariant,
+                    label: app.isHistorical
+                        ? 'Completed / Historical'
+                        : app.readiness.label,
+                    variant: app.isHistorical
+                        ? OrbitBadgeVariant.neutral
+                        : app.readiness.badgeVariant,
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.visible,

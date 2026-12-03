@@ -1,0 +1,29 @@
+2026/09/26-08:49:08.020 6fd0 Creating DB C:\Users\OUM\AppData\Local\Google\Chrome\User Data\Profile 12\Local Storage\leveldb since it was missing.
+2026/09/26-08:49:08.045 6fd0 Reusing MANIFEST C:\Users\OUM\AppData\Local\Google\Chrome\User Data\Profile 12\Local Storage\leveldb/MANIFEST-000001
+2026/09/26-08:51:59.426 62a8 Level-0 table #5: started
+2026/09/26-08:51:59.433 62a8 Level-0 table #5: 29292 bytes OK
+2026/09/26-08:51:59.437 62a8 Delete type=0 #3
+2026/09/26-09:09:11.279 62a8 Level-0 table #7: started
+2026/09/26-09:09:11.284 62a8 Level-0 table #7: 25455 bytes OK
+2026/09/26-09:09:11.286 62a8 Delete type=0 #4
+2026/09/26-09:58:41.758 62a8 Level-0 table #9: started
+2026/09/26-09:58:41.765 62a8 Level-0 table #9: 21050 bytes OK
+2026/09/26-09:58:41.771 62a8 Delete type=0 #6
+2026/09/26-10:33:34.482 62a8 Level-0 table #11: started
+2026/09/26-10:33:34.487 62a8 Level-0 table #11: 29039 bytes OK
+2026/09/26-10:33:34.490 62a8 Delete type=0 #8
+2026/09/26-11:24:16.195 62a8 Level-0 table #13: started
+2026/09/26-11:24:16.202 62a8 Level-0 table #13: 23771 bytes OK
+2026/09/26-11:24:16.207 62a8 Delete type=0 #10
+2026/09/26-12:35:44.179 62a8 Level-0 table #15: started
+2026/09/26-12:35:44.189 62a8 Level-0 table #15: 36630 bytes OK
+2026/09/26-12:35:44.192 62a8 Delete type=0 #12
+2026/09/26-12:35:44.193 62a8 Compacting 4@0 + 1@1 files
+2026/09/26-12:35:44.201 62a8 Generated table #16@0: 548 keys, 31363 bytes
+2026/09/26-12:35:44.201 62a8 Compacted 4@0 + 1@1 files => 31363 bytes
+2026/09/26-12:35:44.203 62a8 compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/09/26-12:35:44.205 62a8 Delete type=2 #7
+2026/09/26-12:35:44.205 62a8 Delete type=2 #9
+2026/09/26-12:35:44.205 62a8 Delete type=2 #11
+2026/09/26-12:35:44.205 62a8 Delete type=2 #13
+2026/09/26-12:35:44.205 62a8 Delete type=2 #15

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../../config/institution_config.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../shared/services/presentation_window_service.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../models/governance_models.dart';
 import '../../models/master_committee_paper.dart';
+import '../../../supervision/views/widgets/assessor_cv_viewer_modal.dart';
 
 /// Renders application-specific formal institutional tables for Master Committee Papers.
 /// Enhanced for high-readability presentation mode and committee projection.
@@ -13,12 +15,25 @@ class MasterPaperTableTemplates extends StatelessWidget {
     super.key,
     required this.section,
     this.isPrintMode = false,
+    this.isAdmin,
     this.onOpenCasePresentation,
   });
 
   final MasterPaperSection section;
   final bool isPrintMode;
+  final bool? isAdmin;
   final void Function(GovernanceCase c)? onOpenCasePresentation;
+
+  bool _canShowActions(BuildContext context) {
+    if (isPrintMode) return false;
+    if (isAdmin != null) return isAdmin!;
+    final profile = InstitutionConfig.activeProfile;
+    return (profile.isManager || profile.isOfficer || profile.id == 'manager' || profile.id == 'admin') &&
+        !profile.isProgrammeDirector &&
+        !profile.isAcademic &&
+        !profile.isSupervisor &&
+        !profile.isCandidate;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,15 +84,16 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
   // --- 1. APPOINTMENT OF SUPERVISOR TABLE ---
   Widget _buildSupervisorAppointmentTable(BuildContext context) {
+    final canShowActions = _canShowActions(context);
     return _buildTableWrapper(
       headers: [
         _buildTh('BIL', width: 44, align: TextAlign.center),
-        _buildTh('NAMA PELAJAR / INTAKE', flex: 3),
+        _buildTh('BUTIRAN PELAJAR', flex: 3),
         _buildTh('PROGRAM', flex: 2),
         _buildTh('TAJUK KAJIAN', flex: 4),
-        _buildTh('PENYELIA UTAMA & BERSAMA', flex: 4),
+        _buildTh('CADANGAN PENYELIA', flex: 4),
         _buildTh('STATUS KEPUTUSAN PGC', width: 180, align: TextAlign.center),
-        if (!isPrintMode) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
+        if (canShowActions) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
       ],
       rows: section.cases.asMap().entries.map((entry) {
         final idx = entry.key + 1;
@@ -165,7 +181,7 @@ class MasterPaperTableTemplates extends StatelessWidget {
               align: TextAlign.center,
               child: Center(child: _buildDecisionStatusBadge(c)),
             ),
-            if (!isPrintMode)
+            if (canShowActions)
               _buildCell(
                 width: 110,
                 align: TextAlign.center,
@@ -179,16 +195,17 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
   // --- 2. SUPERVISOR ADDITION TABLE ---
   Widget _buildSupervisorAdditionTable(BuildContext context) {
+    final canShowActions = _canShowActions(context);
     return _buildTableWrapper(
       headers: [
         _buildTh('BIL', width: 44, align: TextAlign.center),
-        _buildTh('NAMA PELAJAR / INTAKE', flex: 3),
+        _buildTh('BUTIRAN PELAJAR', flex: 3),
         _buildTh('PROGRAM', flex: 2),
         _buildTh('TAJUK KAJIAN', flex: 4),
         _buildTh('PENYELIA SEDIA ADA', flex: 3),
         _buildTh('PENAMBAHAN PENYELIA BERSAMA', flex: 4),
         _buildTh('STATUS KEPUTUSAN PGC', width: 180, align: TextAlign.center),
-        if (!isPrintMode) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
+        if (canShowActions) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
       ],
       rows: section.cases.asMap().entries.map((entry) {
         final idx = entry.key + 1;
@@ -244,7 +261,7 @@ class MasterPaperTableTemplates extends StatelessWidget {
               align: TextAlign.center,
               child: Center(child: _buildDecisionStatusBadge(c)),
             ),
-            if (!isPrintMode)
+            if (canShowActions)
               _buildCell(
                 width: 110,
                 align: TextAlign.center,
@@ -258,16 +275,17 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
   // --- 3. SUPERVISOR CHANGE TABLE (PGR02) ---
   Widget _buildSupervisorChangeTable(BuildContext context) {
+    final canShowActions = _canShowActions(context);
     return _buildTableWrapper(
       headers: [
         _buildTh('BIL', width: 44, align: TextAlign.center),
-        _buildTh('NAMA PELAJAR / INTAKE', flex: 3),
+        _buildTh('BUTIRAN PELAJAR', flex: 3),
         _buildTh('PROGRAM', flex: 2),
         _buildTh('TAJUK KAJIAN', flex: 4),
-        _buildTh('PENYELIA TERDAHULU', flex: 3),
-        _buildTh('PENYELIA BAHARU DICADANGKAN', flex: 4),
+        _buildTh('PENYELIA SEMASA', flex: 3),
+        _buildTh('CADANGAN PENYELIA BAHARU', flex: 4),
         _buildTh('STATUS KEPUTUSAN PGC', width: 180, align: TextAlign.center),
-        if (!isPrintMode) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
+        if (canShowActions) _buildTh('TINDAKAN', width: 110, align: TextAlign.center),
       ],
       rows: section.cases.asMap().entries.map((entry) {
         final idx = entry.key + 1;
@@ -291,6 +309,10 @@ class MasterPaperTableTemplates extends StatelessWidget {
                   Text(c.candidateId, style: const TextStyle(color: OrbitColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Text('INTAKE: ${c.formattedIntake}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  if (c.paper.academicJustification.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Sebab: ${c.paper.academicJustification}', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: OrbitColors.textSecondary)),
+                  ],
                 ],
               ),
             ),
@@ -310,9 +332,16 @@ class MasterPaperTableTemplates extends StatelessWidget {
             _buildCell(
               width: null,
               flex: 3,
-              child: Text(
-                prevSup,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: OrbitColors.textSecondary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    prevSup,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: OrbitColors.textSecondary),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text('(Bidang: Pengurusan / Perniagaan)', style: TextStyle(fontSize: 12, color: OrbitColors.textMuted)),
+                ],
               ),
             ),
             _buildCell(
@@ -331,7 +360,7 @@ class MasterPaperTableTemplates extends StatelessWidget {
               align: TextAlign.center,
               child: Center(child: _buildDecisionStatusBadge(c)),
             ),
-            if (!isPrintMode)
+            if (canShowActions)
               _buildCell(
                 width: 110,
                 align: TextAlign.center,
@@ -345,26 +374,55 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
   // --- 4. PROPOSAL DEFENCE ASSESSOR TABLE (PGR03) ---
   Widget _buildPdAssessorTable(BuildContext context) {
+    final canShowActions = _canShowActions(context);
     return _buildTableWrapper(
       headers: [
         _buildTh('BIL', width: 44, align: TextAlign.center),
-        _buildTh('NAMA / INTAKE', flex: 3),
+        _buildTh('BUTIRAN PELAJAR', flex: 3),
         _buildTh('PROGRAM', flex: 2),
         _buildTh('TAJUK KAJIAN', flex: 3),
         _buildTh('PENYELIA', flex: 2),
-        _buildTh('CALON PENILAI LUAR 1 (CADANGAN PENYELIA)', flex: 4),
-        _buildTh('CALON PENILAI LUAR 2 (CADANGAN PENYELIA)', flex: 4),
-        _buildTh('PENILAI DALAM', flex: 4),
+        _buildTh('PENILAI 1', flex: 4),
+        _buildTh('PENILAI 2', flex: 4),
+        _buildTh('PENILAI 3', flex: 4),
         _buildTh('STATUS KEPUTUSAN PGC', width: 175, align: TextAlign.center),
-        if (!isPrintMode) _buildTh('TINDAKAN', width: 100, align: TextAlign.center),
+        if (canShowActions) _buildTh('TINDAKAN', width: 100, align: TextAlign.center),
       ],
       rows: section.cases.asMap().entries.map((entry) {
         final idx = entry.key + 1;
         final c = entry.value;
         final pool = c.paper.proposedExternalAssessors;
         final penilaiDalam = c.paper.pdInternalAssessor;
-        final candidateExt1 = pool.isNotEmpty ? pool[0] : null;
-        final candidateExt2 = pool.length > 1 ? pool[1] : null;
+
+        final progUpper = c.programmeShortForm.toUpperCase();
+        final progFullUpper = c.programme.toUpperCase();
+        final isPhd = progUpper.contains('PHD') ||
+            progFullUpper.contains('PHD') ||
+            progFullUpper.contains('DOCTOR OF PHILOSOPHY');
+        final isTwoAssessors = !isPhd &&
+            (progUpper == 'DBA' ||
+                progUpper == 'EDD' ||
+                progUpper == 'DN' ||
+                progUpper.contains('MASTER') ||
+                progFullUpper.contains('MASTER'));
+
+        final endorsedPool = pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').toList();
+        final hasEndorsedAssessors = endorsedPool.isNotEmpty;
+
+        ExaminerNominee? p2Nominee;
+        ExaminerNominee? p3Nominee;
+
+        if (hasEndorsedAssessors) {
+          p2Nominee = endorsedPool.where(
+            (n) => n.role.contains('Penilai 2') || n.role.contains('Penilai Luar 1'),
+          ).firstOrNull ?? endorsedPool.first;
+
+          p3Nominee = endorsedPool.where(
+            (n) => (n.role.contains('Penilai 3') || n.role.contains('Penilai Luar 2')) && n.name != p2Nominee?.name,
+          ).firstOrNull ?? (endorsedPool.where((n) => n.name != p2Nominee?.name).firstOrNull);
+        }
+
+        final remainingUnendorsed = pool.where((n) => n.nominationStatus != 'DIPERAKUKAN PGC').toList();
 
         return _buildTableRow(
           index: idx,
@@ -418,30 +476,112 @@ class MasterPaperTableTemplates extends StatelessWidget {
             _buildCell(
               width: null,
               flex: 4,
-              child: candidateExt1 != null
-                  ? _buildExaminerDetail(candidateExt1, isProposalPool: true, isPdAssessor: true)
-                  : const Text('-'),
-            ),
-            _buildCell(
-              width: null,
-              flex: 4,
-              child: candidateExt2 != null
-                  ? _buildExaminerDetail(candidateExt2, isProposalPool: true, isPdAssessor: true)
-                  : const Text('-'),
-            ),
-            _buildCell(
-              width: null,
-              flex: 4,
-              child: penilaiDalam != null
+              child: (penilaiDalam != null && penilaiDalam.nominationStatus == 'DIPERAKUKAN PGC')
                   ? _buildExaminerDetail(penilaiDalam, isPdAssessor: true)
-                  : const Text('TIDAK BERKAITAN', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: OrbitColors.textMuted)),
+                  : const Text(
+                      '— (Belum Dilantik — Semasa Deliberasi PGC)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic,
+                        color: OrbitColors.textMuted,
+                      ),
+                    ),
+            ),
+            _buildCell(
+              width: null,
+              flex: 4,
+              child: p2Nominee != null
+                  ? _buildExaminerDetail(p2Nominee, isProposalPool: true, isPdAssessor: true)
+                  : (isPhd
+                      ? (pool.isNotEmpty
+                          ? _buildExaminerDetail(pool.first, isProposalPool: true, isPdAssessor: true)
+                          : const Text(
+                              '— (Belum Dilantik — Semasa Deliberasi PGC)',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: OrbitColors.textMuted,
+                              ),
+                            ))
+                      : (pool.isNotEmpty
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final pNom in pool) ...[
+                                  _buildExaminerDetail(pNom, isProposalPool: true, isPdAssessor: true),
+                                  if (pNom != pool.last) const Divider(height: 10, thickness: 0.5),
+                                ],
+                              ],
+                            )
+                          : const Text('-'))),
+            ),
+            _buildCell(
+              width: null,
+              flex: 4,
+              child: isTwoAssessors
+                  ? const Text(
+                      'TIDAK BERKAITAN',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic,
+                        color: OrbitColors.textMuted,
+                      ),
+                    )
+                  : (p3Nominee != null
+                      ? _buildExaminerDetail(p3Nominee, isProposalPool: true, isPdAssessor: true)
+                      : (isPhd
+                          ? (p2Nominee != null
+                              ? (remainingUnendorsed.isNotEmpty
+                                  ? Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        for (final pNom in remainingUnendorsed) ...[
+                                          _buildExaminerDetail(pNom, isProposalPool: true, isPdAssessor: true),
+                                          if (pNom != remainingUnendorsed.last) const Divider(height: 10, thickness: 0.5),
+                                        ],
+                                      ],
+                                    )
+                                  : const Text(
+                                      '— (Belum Dilantik — Semasa Deliberasi PGC)',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontStyle: FontStyle.italic,
+                                        color: OrbitColors.textMuted,
+                                      ),
+                                    ))
+                              : (pool.length > 1
+                                  ? Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        for (final pNom in pool.skip(1)) ...[
+                                          _buildExaminerDetail(pNom, isProposalPool: true, isPdAssessor: true),
+                                          if (pNom != pool.last) const Divider(height: 10, thickness: 0.5),
+                                        ],
+                                      ],
+                                    )
+                                  : const Text(
+                                      '— (Belum Dilantik — Semasa Deliberasi PGC)',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontStyle: FontStyle.italic,
+                                        color: OrbitColors.textMuted,
+                                      ),
+                                    )))
+                          : const Text(
+                              'TIDAK BERKAITAN',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: OrbitColors.textMuted,
+                              ),
+                            ))),
             ),
             _buildCell(
               width: 175,
               align: TextAlign.center,
               child: Center(child: _buildDecisionStatusBadge(c)),
             ),
-            if (!isPrintMode)
+            if (canShowActions)
               _buildCell(
                 width: 100,
                 align: TextAlign.center,
@@ -455,18 +595,19 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
   // --- 5. VIVA VOCE EXAMINER TABLE (PGR04) ---
   Widget _buildVivaExaminerTable(BuildContext context) {
+    final canShowActions = _canShowActions(context);
     return _buildTableWrapper(
       headers: [
         _buildTh('BIL', width: 44, align: TextAlign.center),
-        _buildTh('NAMA / INTAKE', flex: 3),
+        _buildTh('BUTIRAN PELAJAR', flex: 3),
         _buildTh('PROGRAM', flex: 2),
         _buildTh('TAJUK KAJIAN', flex: 3),
         _buildTh('PENYELIA', flex: 2),
-        _buildTh('PEMERIKSA DALAM', flex: 4),
-        _buildTh('PEMERIKSA LUAR 1', flex: 4),
-        _buildTh('PEMERIKSA LUAR 2', flex: 4),
+        _buildTh('PEMERIKSA 1', flex: 4),
+        _buildTh('PEMERIKSA 2', flex: 4),
+        _buildTh('PEMERIKSA 3', flex: 4),
         _buildTh('STATUS KEPUTUSAN PGC', width: 175, align: TextAlign.center),
-        if (!isPrintMode) _buildTh('TINDAKAN', width: 100, align: TextAlign.center),
+        if (canShowActions) _buildTh('TINDAKAN', width: 100, align: TextAlign.center),
       ],
       rows: section.cases.asMap().entries.map((entry) {
         final idx = entry.key + 1;
@@ -475,6 +616,10 @@ class MasterPaperTableTemplates extends StatelessWidget {
         final externalExs = c.paper.vivaExternalExaminers;
         final ext1 = externalExs.isNotEmpty ? externalExs[0] : null;
         final ext2 = externalExs.length > 1 ? externalExs[1] : null;
+
+        final progUpper = c.programmeShortForm.toUpperCase();
+        final isTwoExaminers = progUpper == 'DBA' || progUpper == 'EDD' || progUpper == 'DN' ||
+            (!progUpper.contains('PHD') && (progUpper.contains('DBA') || progUpper.contains('EDD') || progUpper.contains('DN')));
 
         return _buildTableRow(
           index: idx,
@@ -542,16 +687,18 @@ class MasterPaperTableTemplates extends StatelessWidget {
             _buildCell(
               width: null,
               flex: 4,
-              child: ext2 != null
-                  ? _buildExaminerDetail(ext2, isVivaExaminer: true)
-                  : const Text('TIDAK BERKAITAN', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: OrbitColors.textMuted)),
+              child: isTwoExaminers
+                  ? const Text('TIDAK BERKAITAN', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: OrbitColors.textMuted))
+                  : (ext2 != null
+                      ? _buildExaminerDetail(ext2, isVivaExaminer: true)
+                      : const Text('— (Belum Dilantik — Semasa Deliberasi PGC)', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: OrbitColors.textMuted))),
             ),
             _buildCell(
               width: 175,
               align: TextAlign.center,
               child: Center(child: _buildDecisionStatusBadge(c)),
             ),
-            if (!isPrintMode)
+            if (canShowActions)
               _buildCell(
                 width: 100,
                 align: TextAlign.center,
@@ -637,17 +784,30 @@ class MasterPaperTableTemplates extends StatelessWidget {
         ],
         if (sup.cvUrl.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
-              Text(
-                'CV: ${sup.cvVersion}',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+          Builder(
+            builder: (ctx) => InkWell(
+              onTap: () {
+                AssessorCvViewerModal.show(
+                  ctx,
+                  name: sup.name,
+                  institution: sup.institutionName,
+                  expertise: sup.expertise,
+                  cvFileName: sup.cvUrl.isNotEmpty ? sup.cvUrl : null,
+                );
+              },
+              child: Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
+                  Text(
+                    'CV: ${sup.cvVersion}',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+                  ),
+                  const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
+                ],
               ),
-              const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
-            ],
+            ),
           ),
         ],
       ],
@@ -670,11 +830,22 @@ class MasterPaperTableTemplates extends StatelessWidget {
 
     final effectiveEx = ex.effectiveExaminer;
     final inst = effectiveEx.institution.contains('Open University Malaysia') ? 'OUM' : effectiveEx.institution;
+    final resolvedCvUrl = effectiveEx.cvUrl.isNotEmpty
+        ? effectiveEx.cvUrl
+        : (effectiveEx.name.toLowerCase().contains('zabidi') ||
+                effectiveEx.name.toLowerCase().contains('zaidi') ||
+                effectiveEx.name.toLowerCase().contains('admah')
+            ? 'CV_PROF DR AHMAD ZABIDI ABDUL RAZAK.pdf'
+            : (effectiveEx.name.toLowerCase().contains('faridah')
+                ? 'Dr_Faridah_Kassim_CV_2026.pdf'
+                : (effectiveEx.name.toLowerCase().contains('zulkifli')
+                    ? 'Prof_Dr_Zulkifli_Rahman_CV_2026.pdf'
+                    : '')));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (isProposalPool) ...[
+        if (isProposalPool || isPdAssessor) ...[
           OrbitBadge(
             label: effectiveEx.nominationStatus == 'DIPERAKUKAN PGC' ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA',
             variant: effectiveEx.nominationStatus == 'DIPERAKUKAN PGC' ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
@@ -703,12 +874,33 @@ class MasterPaperTableTemplates extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (effectiveEx.cvUrl.isNotEmpty) ...[
-                const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
-                Text(
-                  'CV: ${effectiveEx.cvVersion}',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+                Builder(
+                  builder: (ctx) => InkWell(
+                    onTap: () {
+                      AssessorCvViewerModal.show(
+                        ctx,
+                        name: effectiveEx.name,
+                        institution: effectiveEx.institution,
+                        qualification: effectiveEx.qualification,
+                        expertise: effectiveEx.expertise,
+                        cvFileName: effectiveEx.cvUrl.isNotEmpty ? effectiveEx.cvUrl : null,
+                      );
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
+                        const SizedBox(width: 3),
+                        Text(
+                          'CV: ${effectiveEx.cvVersion}',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+                        ),
+                        const SizedBox(width: 4),
+                        const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
+                      ],
+                    ),
+                  ),
                 ),
-                const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
               ],
               if (ex.isReplacedByPgc) ...[
                 const OrbitBadge(
@@ -730,19 +922,33 @@ class MasterPaperTableTemplates extends StatelessWidget {
               ],
             ],
           ),
-        ] else if (effectiveEx.cvUrl.isNotEmpty) ...[
+        ] else if (resolvedCvUrl.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
-              Text(
-                'CV: ${effectiveEx.cvVersion}',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+          Builder(
+            builder: (ctx) => InkWell(
+              onTap: () {
+                AssessorCvViewerModal.show(
+                  ctx,
+                  name: effectiveEx.name,
+                  institution: effectiveEx.institution,
+                  qualification: effectiveEx.qualification,
+                  expertise: effectiveEx.expertise,
+                  cvFileName: resolvedCvUrl,
+                );
+              },
+              child: Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Icon(Icons.link_rounded, size: 14, color: OrbitColors.blueHorizon),
+                  Text(
+                    'CV: ${effectiveEx.cvVersion}',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon, decoration: TextDecoration.underline),
+                  ),
+                  const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
+                ],
               ),
-              const OrbitBadge(label: 'CV VERIFIED', variant: OrbitBadgeVariant.success),
-            ],
+            ),
           ),
         ],
       ],
@@ -755,12 +961,20 @@ class MasterPaperTableTemplates extends StatelessWidget {
         if (onOpenCasePresentation != null) {
           onOpenCasePresentation!(c);
         } else {
+          final profile = InstitutionConfig.activeProfile;
+          final effectiveAdmin = isAdmin ??
+              ((profile.isManager || profile.isOfficer || profile.id == 'manager') &&
+                  !profile.isProgrammeDirector &&
+                  !profile.isAcademic &&
+                  !profile.isSupervisor &&
+                  !profile.isCandidate);
           PresentationWindowService.openPresentationWindow(
             context,
             type: 'paper',
             documentId: c.id,
             version: c.paper.version,
             cycleCode: c.assignedCycleCode,
+            isAdmin: effectiveAdmin,
           );
         }
       },

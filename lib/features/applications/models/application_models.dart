@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../../shared/services/file_service/orbit_platform_file.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
+import '../../supervision/models/academic_report_forms.dart'
+    show
+        ProposalFormattingChecklistItem,
+        ThesisFormattingChecklistItem,
+        isValidPgr12WordCount,
+        SupervisorItemVerificationStatus;
 
 /// Supported application types across OUM postgraduate research lifecycle.
 enum ApplicationType {
@@ -7,6 +14,8 @@ enum ApplicationType {
   pgr02Change,
   pgr12_1ProposalDefence,
   pgr12_2VivaVoce;
+
+  static const ApplicationType pgr12_2Viva = ApplicationType.pgr12_2VivaVoce;
 
   String get formCode {
     switch (this) {
@@ -83,6 +92,7 @@ enum ApplicationStage {
   oumgcVerification,
   blockedAdditionalInfo,
   returnedForAction,
+  returnedForAmendment,
   readyForPgc,
   submittedToPgc,
   approved,
@@ -104,6 +114,8 @@ enum ApplicationStage {
         return 'Blocked — Info Required';
       case ApplicationStage.returnedForAction:
         return 'Returned for Action';
+      case ApplicationStage.returnedForAmendment:
+        return 'Returned for Amendment';
       case ApplicationStage.readyForPgc:
         return 'Ready for PGC';
       case ApplicationStage.submittedToPgc:
@@ -127,6 +139,7 @@ enum ApplicationStage {
         return OrbitBadgeVariant.primary;
       case ApplicationStage.blockedAdditionalInfo:
       case ApplicationStage.returnedForAction:
+      case ApplicationStage.returnedForAmendment:
       case ApplicationStage.rejected:
         return OrbitBadgeVariant.critical;
       case ApplicationStage.readyForPgc:
@@ -144,7 +157,9 @@ enum ReadinessStatus {
   pendingExternal,
   pendingFaculty,
   blocked,
-  readyForPgc;
+  readyForPgc,
+  readyForStaging,
+  completedHistorical;
 
   String get label {
     switch (this) {
@@ -160,6 +175,10 @@ enum ReadinessStatus {
         return 'Blocked / Incomplete';
       case ReadinessStatus.readyForPgc:
         return 'Ready for PGC';
+      case ReadinessStatus.readyForStaging:
+        return 'Ready for Staging';
+      case ReadinessStatus.completedHistorical:
+        return 'Completed / Historical';
     }
   }
 
@@ -167,6 +186,7 @@ enum ReadinessStatus {
     switch (this) {
       case ReadinessStatus.ready:
       case ReadinessStatus.readyForPgc:
+      case ReadinessStatus.readyForStaging:
         return OrbitBadgeVariant.success;
       case ReadinessStatus.actionRequired:
         return OrbitBadgeVariant.warning;
@@ -175,6 +195,8 @@ enum ReadinessStatus {
         return OrbitBadgeVariant.info;
       case ReadinessStatus.blocked:
         return OrbitBadgeVariant.critical;
+      case ReadinessStatus.completedHistorical:
+        return OrbitBadgeVariant.secondary;
     }
   }
 }
@@ -188,7 +210,8 @@ enum WaitingWithParty {
   candidate,
   externalAssessor,
   externalExaminer,
-  pgcCommittee;
+  pgcCommittee,
+  none;
 
   String get label {
     switch (this) {
@@ -208,6 +231,8 @@ enum WaitingWithParty {
         return 'External Examiner';
       case WaitingWithParty.pgcCommittee:
         return 'PGC Secretariat';
+      case WaitingWithParty.none:
+        return 'None';
     }
   }
 }
@@ -246,15 +271,17 @@ enum DocumentStatus {
   }
 }
 
-/// Academic Supervisor or Co-Supervisor profile for PGR01 / PGR02.
+/// Canonical Academic Supervisor or Co-Supervisor profile for Candidate Applications
+/// (PGR01 / PGR02), Supervisee Roster Dockets, and Supervisory Workbench interactions.
 class AcademicSupervisor {
   const AcademicSupervisor({
     required this.name,
     required this.role,
     required this.affiliation,
-    required this.institutionName,
-    required this.email,
-    required this.qualification,
+    this.institutionName,
+    this.email,
+    this.qualification = '',
+    this.academicCategory,
     this.expertiseKeywords = const ['Postgraduate Research'],
     this.mainSupervisionCount = 1,
     this.coSupervisionCount = 0,
@@ -267,14 +294,33 @@ class AcademicSupervisor {
     this.eligibilityRationale,
     this.previousSupervisionHistory,
     this.replacementJustification,
+    this.canonicalAcademicId,
   });
 
   final String name;
   final String role; // 'Main Supervisor' or 'Co-Supervisor'
   final String affiliation; // 'Internal OUM' or 'External'
-  final String institutionName;
-  final String email;
+  final String? institutionName;
+  final String? email;
   final String qualification;
+  final String? academicCategory;
+  final String? canonicalAcademicId;
+
+  String get displayCategory {
+    if (academicCategory != null && academicCategory!.isNotEmpty) {
+      return academicCategory!;
+    }
+    if (name.contains('Hamzah')) {
+      return 'External Malaysian Academic';
+    }
+    return affiliation;
+  }
+
+  String get displayInstitutionName =>
+      (institutionName != null && institutionName!.trim().isNotEmpty)
+          ? institutionName!
+          : (isInternal ? 'Open University Malaysia' : displayCategory);
+  String get displayEmail => email ?? 'Not Recorded';
   final List<String> expertiseKeywords;
   final int mainSupervisionCount;
   final int coSupervisionCount;
@@ -310,6 +356,12 @@ class ExaminerNominee {
     this.isPriorPdAssessor = false,
     this.continuityRationale,
     this.nominationSource = 'Main Supervisor',
+    this.email,
+    this.remarks,
+    this.submittedAt,
+    this.governanceStatus,
+    this.isExternal = true,
+    this.phone,
   });
 
   final String name;
@@ -326,6 +378,58 @@ class ExaminerNominee {
   final bool isPriorPdAssessor;
   final String? continuityRationale;
   final String nominationSource; // 'Main Supervisor' or 'PGC Committee'
+  final String? email;
+  final String? phone;
+  final String? remarks;
+  final DateTime? submittedAt;
+  final String? governanceStatus;
+  final bool isExternal;
+
+  ExaminerNominee copyWith({
+    String? name,
+    String? role,
+    String? institution,
+    String? designation,
+    String? qualification,
+    String? expertise,
+    bool? isCvAttached,
+    String? cvFileName,
+    String? coiStatus,
+    bool? isCoiCleared,
+    String? coiDetails,
+    bool? isPriorPdAssessor,
+    String? continuityRationale,
+    String? nominationSource,
+    String? email,
+    String? phone,
+    String? remarks,
+    DateTime? submittedAt,
+    String? governanceStatus,
+    bool? isExternal,
+  }) {
+    return ExaminerNominee(
+      name: name ?? this.name,
+      role: role ?? this.role,
+      institution: institution ?? this.institution,
+      designation: designation ?? this.designation,
+      qualification: qualification ?? this.qualification,
+      expertise: expertise ?? this.expertise,
+      isCvAttached: isCvAttached ?? this.isCvAttached,
+      cvFileName: cvFileName ?? this.cvFileName,
+      coiStatus: coiStatus ?? this.coiStatus,
+      isCoiCleared: isCoiCleared ?? this.isCoiCleared,
+      coiDetails: coiDetails ?? this.coiDetails,
+      isPriorPdAssessor: isPriorPdAssessor ?? this.isPriorPdAssessor,
+      continuityRationale: continuityRationale ?? this.continuityRationale,
+      nominationSource: nominationSource ?? this.nominationSource,
+      email: email ?? this.email,
+      phone: phone ?? this.phone,
+      remarks: remarks ?? this.remarks,
+      submittedAt: submittedAt ?? this.submittedAt,
+      governanceStatus: governanceStatus ?? this.governanceStatus,
+      isExternal: isExternal ?? this.isExternal,
+    );
+  }
 }
 
 /// Title control model enforcing the 16-counted-word rule.
@@ -918,6 +1022,30 @@ class VersionedDocument {
   final String sizeBytesString;
   final DocumentStatus status;
   final String? notes;
+
+  VersionedDocument copyWith({
+    String? id,
+    String? name,
+    String? version,
+    String? fileType,
+    String? uploadedBy,
+    String? uploadedDate,
+    String? sizeBytesString,
+    DocumentStatus? status,
+    String? notes,
+  }) {
+    return VersionedDocument(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      version: version ?? this.version,
+      fileType: fileType ?? this.fileType,
+      uploadedBy: uploadedBy ?? this.uploadedBy,
+      uploadedDate: uploadedDate ?? this.uploadedDate,
+      sizeBytesString: sizeBytesString ?? this.sizeBytesString,
+      status: status ?? this.status,
+      notes: notes ?? this.notes,
+    );
+  }
 }
 
 /// Communication / message in the application case log.
@@ -931,6 +1059,8 @@ class CommunicationMessage {
     required this.subject,
     required this.body,
     this.isAutomaticReminder = false,
+    this.attachmentName,
+    this.attachmentFile,
   });
 
   final String id;
@@ -941,6 +1071,8 @@ class CommunicationMessage {
   final String subject;
   final String body;
   final bool isAutomaticReminder;
+  final String? attachmentName;
+  final OrbitPlatformFile? attachmentFile;
 }
 
 /// Lifecycle timeline audit event.
@@ -1006,7 +1138,7 @@ class ApplicationCase {
     required this.applicationType,
     required this.candidateId,
     required this.candidateName,
-    required this.candidateEmail,
+    this.candidateEmail,
     required this.faculty,
     required this.programme,
     required this.stage,
@@ -1041,14 +1173,89 @@ class ApplicationCase {
     this.timeline = const [],
     this.lastSavedAt,
     this.isAutosaved = true,
-  });
+    this.actualWordCount,
+    this.isCandidateDeclared = false,
+    List<ProposalFormattingChecklistItem>? proposalChecklist,
+    this.thesisChecklist,
+    bool? isOumgcVerified,
+    this.completedDate,
+    this.queueVisibility = 'operational',
+    bool? completed,
+    bool? isCompleted,
+    bool? historical,
+    bool? isHistorical,
+  })  : _proposalChecklist = proposalChecklist,
+        _explicitIsOumgcVerified = isOumgcVerified,
+        _explicitIsCompleted = completed ?? isCompleted,
+        _explicitIsHistorical = historical ?? isHistorical;
+
+  final bool? _explicitIsOumgcVerified;
+  final bool? _explicitIsCompleted;
+  final bool? _explicitIsHistorical;
+
+  final String? completedDate;
+  final String queueVisibility;
+
+  bool get isOumgcVerified =>
+      _explicitIsOumgcVerified ??
+      ((stage == ApplicationStage.readyForPgc ||
+              stage == ApplicationStage.submittedToPgc ||
+              stage == ApplicationStage.approved) &&
+          verification.isFullyVerified);
+
+  /// Status display string: 'Completed / Historical' for completed records, otherwise stage.label
+  String get status => isHistorical ? 'Completed / Historical' : stage.label;
+
+  /// Owner string: null if unassigned or empty
+  String? get owner =>
+      (ownership.isUnassigned || ownership.primaryOwner.trim().isEmpty)
+          ? null
+          : ownership.primaryOwner;
+
+  /// Primary owner convenience getter
+  String get primaryOwner => ownership.primaryOwner;
+
+  /// Completed getter aliases
+  bool get completed => isCompleted;
+  bool get isCompleted =>
+      _explicitIsCompleted ??
+      (queueVisibility == 'archived' ||
+          completedDate != null ||
+          (stage == ApplicationStage.approved && !isReturnedResubmission) ||
+          (stage == ApplicationStage.rejected && !isReturnedResubmission));
+
+  /// Historical getter aliases
+  bool get historical => isHistorical;
+  bool get isHistorical =>
+      _explicitIsHistorical ??
+      (id == 'APP-2026-SAZRIN-PGR01' ||
+          queueVisibility == 'archived' ||
+          isCompleted ||
+          (stage == ApplicationStage.approved && !isReturnedResubmission) ||
+          (stage == ApplicationStage.rejected && !isReturnedResubmission));
+
+  /// Active operational application status
+  bool get active => isActive;
+  bool get isActive =>
+      !isHistorical &&
+      !isCompleted &&
+      queueVisibility != 'archived';
+
+  /// Operational visibility
+  bool get operational => isOperational;
+  bool get isOperational =>
+      isActive &&
+      queueVisibility != 'archived';
+
+  /// Active queue visibility
+  bool get activeQueueVisible => isOperational;
 
   final String id;
   final String orbitCaseRef;
   final ApplicationType applicationType;
   final String candidateId;
   final String candidateName;
-  final String candidateEmail;
+  final String? candidateEmail;
   final String faculty;
   final String programme;
   final ApplicationStage stage;
@@ -1083,8 +1290,77 @@ class ApplicationCase {
   final List<TimelineEvent> timeline;
   final DateTime? lastSavedAt;
   final bool isAutosaved;
+  final int? actualWordCount;
+  final bool isCandidateDeclared;
+  final List<ProposalFormattingChecklistItem>? _proposalChecklist;
+  List<ProposalFormattingChecklistItem>? get proposalChecklist {
+    if (_proposalChecklist == null) return null;
+    if (applicationType == ApplicationType.pgr12_1ProposalDefence &&
+        !isValidPgr12WordCount(actualWordCount)) {
+      return _proposalChecklist.map((it) {
+        if (it.number == 13) {
+          return it.copyWith(supervisorStatus: SupervisorItemVerificationStatus.pendingReview);
+        }
+        return it;
+      }).toList();
+    }
+    return _proposalChecklist;
+  }
+  final List<ThesisFormattingChecklistItem>? thesisChecklist;
 
   String get formCode => applicationType.formCode;
+  String get currentOwner => ownership.primaryOwner;
+
+  /// Authoritative conflict detection checking whether an academic reviewer matches any
+  /// Main Supervisor or Co-Supervisor on this application, or if conflict routing is flagged.
+  bool isSupervisorConflict({
+    String? name,
+    String? email,
+    String? profileId,
+  }) {
+    if (hasConflictRouting) return true;
+
+    bool matches(AcademicSupervisor s) {
+      // 1. Stable email match
+      if (email != null && email.trim().isNotEmpty && s.email != null && s.email!.trim().isNotEmpty) {
+        if (s.email!.trim().toLowerCase() == email.trim().toLowerCase()) {
+          return true;
+        }
+      }
+
+      // 2. Authoritative profile ID match
+      if (profileId != null && profileId.trim().isNotEmpty) {
+        final pid = profileId.toLowerCase();
+        final sNameLower = s.name.toLowerCase();
+        if (pid.contains('hamzah') && sNameLower.contains('hamzah')) return true;
+        if (pid.contains('noraini') && sNameLower.contains('noraini')) return true;
+        if (s.email != null && pid.contains(s.email!.split('@').first.toLowerCase())) return true;
+      }
+
+      // 3. Name matching with academic title normalization
+      if (name != null && name.trim().isNotEmpty) {
+        final n1 = _normalizeReviewerName(name);
+        final n2 = _normalizeReviewerName(s.name);
+        if (n1.isNotEmpty && n2.isNotEmpty) {
+          if (n1 == n2 || n1.contains(n2) || n2.contains(n1)) {
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    return supervisors.any(matches);
+  }
+
+  static String _normalizeReviewerName(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll(RegExp(r'\b(prof|dr|assoc|ir|pm|ts|mr|mrs|ms|bin|binti|a/l|a/p)\b|\.|\,', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
   ApplicationCase copyWith({
     String? id,
@@ -1127,6 +1403,17 @@ class ApplicationCase {
     List<TimelineEvent>? timeline,
     DateTime? lastSavedAt,
     bool? isAutosaved,
+    int? actualWordCount,
+    bool? isCandidateDeclared,
+    List<ProposalFormattingChecklistItem>? proposalChecklist,
+    List<ThesisFormattingChecklistItem>? thesisChecklist,
+    bool? isOumgcVerified,
+    String? completedDate,
+    String? queueVisibility,
+    bool? completed,
+    bool? isCompleted,
+    bool? historical,
+    bool? isHistorical,
   }) {
     return ApplicationCase(
       id: id ?? this.id,
@@ -1172,6 +1459,15 @@ class ApplicationCase {
       timeline: timeline ?? this.timeline,
       lastSavedAt: lastSavedAt ?? this.lastSavedAt,
       isAutosaved: isAutosaved ?? this.isAutosaved,
+      actualWordCount: actualWordCount ?? this.actualWordCount,
+      isCandidateDeclared: isCandidateDeclared ?? this.isCandidateDeclared,
+      proposalChecklist: proposalChecklist ?? this.proposalChecklist,
+      thesisChecklist: thesisChecklist ?? this.thesisChecklist,
+      isOumgcVerified: isOumgcVerified ?? _explicitIsOumgcVerified,
+      completedDate: completedDate ?? this.completedDate,
+      queueVisibility: queueVisibility ?? this.queueVisibility,
+      isCompleted: isCompleted ?? completed ?? _explicitIsCompleted,
+      isHistorical: isHistorical ?? historical ?? _explicitIsHistorical,
     );
   }
 }

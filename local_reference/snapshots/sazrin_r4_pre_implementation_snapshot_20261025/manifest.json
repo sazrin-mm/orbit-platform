@@ -1,0 +1,16 @@
+{
+  "snapshotName": "sazrin_r4_pre_implementation_snapshot_20261025",
+  "timestamp": "2026-10-25T18:12:15.261479",
+  "purpose": "Pre-implementation preservation snapshot for ORB-DOC-PERSISTENCE-001 R4",
+  "applicationId": "APP-2026-SAZRIN-PGR12-1",
+  "candidateId": "CGS-2026-PROP",
+  "stage": "draft",
+  "actualWordCount": 32045,
+  "genuineProposal": {
+    "filename": "Proposal for PD_Sazrin Bin Mohd.pdf",
+    "byteLength": 1003441,
+    "documentVersion": "v1.0",
+    "sha256": "63bfc44258d7310e1af0f0e6ac5503c0960cf303921fde8c93ebe2ab2c746f22"
+  },
+  "restoreInstructions": "DO NOT automatically restore. This snapshot captures the effective draft state and authentic uploaded proposal bytes prior to Defect A (checklist/declaration persistence) and Defect B (in-app PDF rendering) fixes."
+}

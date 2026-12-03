@@ -29,6 +29,11 @@ class StaffWorkload {
     required this.estimatedHours,
     required this.actualHours,
     required this.capacityPercentage,
+    this.isTemporary = false,
+    this.isTenureEnded = false,
+    this.startingDate,
+    this.tenureEndDate,
+    this.offboardRemarks,
   });
 
   final String id;
@@ -40,6 +45,51 @@ class StaffWorkload {
   final double estimatedHours;
   final double actualHours;
   final int capacityPercentage;
+  final bool isTemporary;
+  final bool isTenureEnded;
+  final String? startingDate;
+  final String? tenureEndDate;
+  final String? offboardRemarks;
+
+  bool get isTemporaryStaff =>
+      isTemporary ||
+      id.startsWith('temp') ||
+      name.toLowerCase().contains('(temp)') ||
+      role.toLowerCase().contains('temporary');
+
+  StaffWorkload copyWith({
+    String? id,
+    String? name,
+    String? role,
+    int? openTasks,
+    int? dueSoon,
+    int? overdue,
+    double? estimatedHours,
+    double? actualHours,
+    int? capacityPercentage,
+    bool? isTemporary,
+    bool? isTenureEnded,
+    String? startingDate,
+    String? tenureEndDate,
+    String? offboardRemarks,
+  }) {
+    return StaffWorkload(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      role: role ?? this.role,
+      openTasks: openTasks ?? this.openTasks,
+      dueSoon: dueSoon ?? this.dueSoon,
+      overdue: overdue ?? this.overdue,
+      estimatedHours: estimatedHours ?? this.estimatedHours,
+      actualHours: actualHours ?? this.actualHours,
+      capacityPercentage: capacityPercentage ?? this.capacityPercentage,
+      isTemporary: isTemporary ?? this.isTemporary,
+      isTenureEnded: isTenureEnded ?? this.isTenureEnded,
+      startingDate: startingDate ?? this.startingDate,
+      tenureEndDate: tenureEndDate ?? this.tenureEndDate,
+      offboardRemarks: offboardRemarks ?? this.offboardRemarks,
+    );
+  }
 
   OrbitBadgeVariant get capacityVariant {
     if (capacityPercentage >= 90) return OrbitBadgeVariant.critical;
@@ -89,6 +139,7 @@ class TeamTask {
     this.evidenceCapturedAt,
     this.evidenceCapturedBy,
     this.completedAt,
+    this.progressPercentage,
   });
 
   final String id;
@@ -120,6 +171,27 @@ class TeamTask {
   final String? evidenceCapturedAt;
   final String? evidenceCapturedBy;
   final String? completedAt;
+  final int? progressPercentage;
+
+  int get progress {
+    if (progressPercentage != null) return progressPercentage!;
+    switch (status) {
+      case TaskStatus.completed:
+        return 100;
+      case TaskStatus.inProgress:
+        return 65;
+      case TaskStatus.dueSoon:
+        return 75;
+      case TaskStatus.overdue:
+        return 40;
+      case TaskStatus.assigned:
+        return 20;
+      case TaskStatus.awaitingExternal:
+        return 50;
+      case TaskStatus.unassigned:
+        return 0;
+    }
+  }
 
   bool get isCompleted => status == TaskStatus.completed;
 

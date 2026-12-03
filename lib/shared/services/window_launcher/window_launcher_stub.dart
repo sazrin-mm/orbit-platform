@@ -7,3 +7,5 @@ bool launchWebWindow(String url, String windowName, String windowFeatures) {
 String? getWebWindowHash() {
   return null;
 }
+
+void launchExternalUrl(String url) {}

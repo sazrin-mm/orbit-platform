@@ -19,7 +19,9 @@ void exportFileToBrowser({
     html.document.body?.children.add(anchor);
     anchor.click();
     html.document.body?.children.remove(anchor);
-    html.Url.revokeObjectUrl(url);
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      html.Url.revokeObjectUrl(url);
+    });
   } catch (e) {
     html.window.console.error('Error exporting file: $e');
   }
@@ -41,7 +43,9 @@ void exportBytesToBrowser({
     html.document.body?.children.add(anchor);
     anchor.click();
     html.document.body?.children.remove(anchor);
-    html.Url.revokeObjectUrl(url);
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      html.Url.revokeObjectUrl(url);
+    });
   } catch (e) {
     html.window.console.error('Error exporting binary file: $e');
   }

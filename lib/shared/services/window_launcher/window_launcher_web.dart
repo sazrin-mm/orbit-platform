@@ -23,3 +23,9 @@ String? getWebWindowHash() {
   } catch (_) {}
   return null;
 }
+
+void launchExternalUrl(String url) {
+  try {
+    html.window.open(url, '_blank');
+  } catch (_) {}
+}

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
+import '../../../../shared/services/file_service/orbit_file_preview_modal.dart';
+import '../../../../shared/services/file_service/orbit_platform_file.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
+import '../../../../shared/widgets/orbit_chat_composer.dart';
 import '../../models/application_models.dart';
 
 /// Tab 8 of Application Case Workspace: Threaded Communications, Reminders and Exception Follow-Up.
@@ -15,7 +18,7 @@ class CaseCommunicationsTab extends StatelessWidget {
   });
 
   final ApplicationCase application;
-  final Function(String recipient, String message) onSendFollowUp;
+  final void Function(String recipient, String message, [OrbitPlatformFile? attachment]) onSendFollowUp;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +78,7 @@ class CaseCommunicationsTab extends StatelessWidget {
                   )
                 : Column(
                     children: [
-                      ...application.communications.map((msg) => _buildMessageRow(msg)),
+                      ...application.communications.map((msg) => _buildMessageRow(context, msg)),
                     ],
                   ),
           ),
@@ -84,7 +87,7 @@ class CaseCommunicationsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildMessageRow(CommunicationMessage msg) {
+  Widget _buildMessageRow(BuildContext context, CommunicationMessage msg) {
     return Container(
       margin: const EdgeInsets.only(bottom: OrbitSpacing.md),
       padding: const EdgeInsets.all(OrbitSpacing.md),
@@ -134,14 +137,54 @@ class CaseCommunicationsTab extends StatelessWidget {
             msg.body,
             style: OrbitTypography.bodySmall(color: OrbitColors.textSecondary),
           ),
+          if (msg.attachmentFile != null || msg.attachmentName != null) ...[
+            const SizedBox(height: OrbitSpacing.xs),
+            InkWell(
+              onTap: () {
+                final file = msg.attachmentFile ??
+                    OrbitPlatformFile(
+                      name: msg.attachmentName ?? 'Document',
+                      size: 0,
+                    );
+                OrbitFilePreviewModal.show(context, file: file);
+              },
+              borderRadius: BorderRadius.circular(4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: OrbitColors.surfaceSubdued,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: OrbitColors.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.attach_file, size: 13, color: OrbitColors.blueHorizon),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        msg.attachmentName ?? msg.attachmentFile?.name ?? 'Attachment',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: OrbitColors.blueHorizon,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
   void _showQuickSendModal(BuildContext context) {
-    final msgCtrl = TextEditingController();
-    String recipient = application.waitingWith.label;
+    final recipient = application.waitingWith.label;
 
     showDialog(
       context: context,
@@ -158,22 +201,29 @@ class CaseCommunicationsTab extends StatelessWidget {
             ],
           ),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Recipient: $recipient', style: OrbitTypography.body(fontWeight: FontWeight.w600)),
                 const SizedBox(height: OrbitSpacing.md),
-                const Text('MESSAGE *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: msgCtrl,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    hintText: 'Enter follow-up instructions or request details...',
-                    border: OutlineInputBorder(borderRadius: OrbitSpacing.borderRadiusSm),
-                  ),
+                OrbitChatComposer(
+                  hintText: 'Enter follow-up instructions or request details...',
+                  sendButtonLabel: 'Send Notice',
+                  showStorageNote: true,
+                  onSend: (text, file) {
+                    final trimmed = text.trim();
+                    if (trimmed.isEmpty && file == null) return;
+                    Navigator.of(ctx).pop();
+                    onSendFollowUp(recipient, trimmed, file);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Notice dispatched to $recipient.'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -182,24 +232,6 @@ class CaseCommunicationsTab extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: OrbitColors.blueHorizon,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                if (msgCtrl.text.trim().isEmpty) return;
-                Navigator.of(ctx).pop();
-                onSendFollowUp(recipient, msgCtrl.text.trim());
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Notice dispatched to $recipient.'),
-                    duration: const Duration(seconds: 2),
-                  ),
-                );
-              },
-              child: const Text('Send Message'),
             ),
           ],
         );

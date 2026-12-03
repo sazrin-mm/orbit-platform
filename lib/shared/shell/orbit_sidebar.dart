@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import '../../canonical/registries/organisational_assignment_resolver.dart';
+import '../../canonical/services/assessor_appointment_service.dart';
 import '../../config/institution_config.dart';
 import '../../design_system/orbit_colors.dart';
 import '../../design_system/orbit_spacing.dart';
 import '../../design_system/orbit_typography.dart';
-import '../widgets/munira_panel.dart';
+import '../../features/supervision/models/academic_profile_models.dart';
+import '../../features/supervision/models/supervisee_models.dart';
+import '../services/window_launcher/window_launcher.dart';
 
 class NavSubItemData {
   const NavSubItemData({
@@ -52,34 +56,21 @@ class OrbitSidebar extends StatefulWidget {
     required this.selectedRoute,
     required this.onRouteSelected,
     this.isCollapsed = false,
+    this.customWidth,
     this.onToggleCollapse,
   });
 
   final String selectedRoute;
   final ValueChanged<String> onRouteSelected;
   final bool isCollapsed;
+  final double? customWidth;
   final VoidCallback? onToggleCollapse;
 
-  @override
-  State<OrbitSidebar> createState() => _OrbitSidebarState();
-}
-
-class _OrbitSidebarState extends State<OrbitSidebar> {
-  final Set<String> _expandedNavItems = {'applications'};
-
-  @override
-  void didUpdateWidget(covariant OrbitSidebar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.selectedRoute == 'applications' ||
-        widget.selectedRoute == 'app_supervisor' ||
-        widget.selectedRoute == 'app_pd' ||
-        widget.selectedRoute == 'app_viva') {
-      _expandedNavItems.add('applications');
-    }
-  }
-
-  List<NavGroupData> _buildNavGroups(InstitutionConfig config, OrbitUserProfile activeProfile) {
-    if (activeProfile.isCandidate) {
+  static List<NavGroupData> getNavGroupsForProfile(
+    OrbitUserProfile activeProfile, [
+    InstitutionConfig config = const InstitutionConfig(),
+  ]) {
+    if (activeProfile.isCandidate && activeProfile.candidateId != null) {
       return [
         const NavGroupData(
           title: 'MY CANDIDATURE',
@@ -129,46 +120,197 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
       ];
     }
 
-    if (activeProfile.isSupervisor || activeProfile.isCoSupervisor) {
+    final isAuthorizedPd = activeProfile.isProgrammeDirector &&
+        activeProfile.id != 'assessor_mutalib' &&
+        OrganisationalAssignmentResolver.getAuthorizedProgrammesForAcademic(
+          academicId: activeProfile.academicId ?? activeProfile.id,
+          name: activeProfile.displayName,
+          email: activeProfile.email,
+        ).isNotEmpty;
+
+    final academicProfile = AcademicProfileRepository.getProfileByName(activeProfile.displayName);
+    final isHonorariumEligible = InstitutionalHonorariumPolicy.isAcademicEligibleForHonorarium(academicProfile.academicCategory);
+
+    if (isAuthorizedPd) {
       return [
-        const NavGroupData(
-          title: 'SUPERVISION WORKSPACE',
+        NavGroupData(
+          title: 'PROGRAMME DIRECTOR',
           items: [
-            NavItemData(
-              id: 'supervision',
+            const NavItemData(
+              id: 'academic_home',
+              label: 'Home',
+              icon: Icons.dashboard_outlined,
+            ),
+            const NavItemData(
+              id: 'programme_director',
+              label: 'PD Action Centre',
+              icon: Icons.school_outlined,
+            ),
+
+            const NavItemData(
+              id: 'academic_profile',
+              label: 'My Profile',
+              icon: Icons.person_outline_rounded,
+            ),
+            if (activeProfile.isPgcMember)
+              const NavItemData(
+                id: 'pgc_papers',
+                label: 'View PGC Paper',
+                icon: Icons.article_outlined,
+              ),
+            if (activeProfile.isChairperson)
+              const NavItemData(
+                id: 'chairperson_workspace',
+                label: 'Chairperson Workspace',
+                icon: Icons.how_to_reg_outlined,
+              ),
+            const NavItemData(
+              id: 'supervisor_workspace',
               label: 'Supervisor Workspace',
               icon: Icons.supervisor_account_outlined,
             ),
-            NavItemData(
-              id: 'candidates',
-              label: 'Candidate Portal',
-              icon: Icons.person_pin_outlined,
+            const NavItemData(
+              id: 'assessor_workspace',
+              label: 'Assessor Workspace',
+              icon: Icons.assignment_turned_in_outlined,
             ),
+            const NavItemData(
+              id: 'examiner_workspace',
+              label: 'Examiner Workspace',
+              icon: Icons.gavel_rounded,
+            ),
+            const NavItemData(
+              id: 'notifications',
+              label: 'Notifications',
+              icon: Icons.notifications_outlined,
+            ),
+            const NavItemData(
+              id: 'help_account',
+              label: 'Help / Account',
+              icon: Icons.help_outline_rounded,
+            ),
+            if (isHonorariumEligible)
+              const NavItemData(
+                id: 'honorarium_payments',
+                label: 'My Honorarium & Payments',
+                icon: Icons.payments_outlined,
+              ),
           ],
         ),
       ];
     }
 
-    if (activeProfile.isProgrammeDirector) {
+    if (activeProfile.isAcademic ||
+        activeProfile.isSupervisor ||
+        activeProfile.isCoSupervisor ||
+        activeProfile.isAssessor ||
+        activeProfile.isExaminer) {
+      final isZabeda = activeProfile.id == 'assessor_zabeda' ||
+          activeProfile.academicId == 'ACAD-EXT-ZABEDA' ||
+          activeProfile.displayName.contains('Zabeda');
+      final isStandaloneAssessor = isZabeda ||
+          (activeProfile.isAssessor &&
+              !activeProfile.isSupervisor &&
+              !activeProfile.isCoSupervisor &&
+              !activeProfile.isProgrammeDirector &&
+              !activeProfile.isExaminer);
+
+      if (isStandaloneAssessor) {
+        return [
+          NavGroupData(
+            title: 'ASSESSOR PORTAL',
+            items: [
+              const NavItemData(
+                id: 'academic_home',
+                label: 'Home',
+                icon: Icons.dashboard_outlined,
+              ),
+              const NavItemData(
+                id: 'academic_profile',
+                label: 'Profile',
+                icon: Icons.person_outline_rounded,
+              ),
+              const NavItemData(
+                id: 'assessor_workspace',
+                label: 'Assessor Workspace',
+                icon: Icons.assignment_turned_in_outlined,
+              ),
+              const NavItemData(
+                id: 'notifications',
+                label: 'Notifications',
+                icon: Icons.notifications_outlined,
+              ),
+              const NavItemData(
+                id: 'help_account',
+                label: 'Help / Account',
+                icon: Icons.help_outline_rounded,
+              ),
+            ],
+          ),
+        ];
+      }
+
+      final isHamzah = activeProfile.id == 'supervisor_hamzah' || activeProfile.id == 'assessor_examiner_hamzah';
+      final isNoraini = activeProfile.id == 'co_supervisor_noraini';
       return [
-        const NavGroupData(
-          title: 'PROGRAMME DIRECTOR',
+        NavGroupData(
+          title: 'ACADEMIC PORTAL',
           items: [
-            NavItemData(
-              id: 'programme_director',
-              label: 'PD Action Centre',
-              icon: Icons.school_outlined,
+            const NavItemData(
+              id: 'academic_home',
+              label: 'Home',
+              icon: Icons.dashboard_outlined,
             ),
+            const NavItemData(
+              id: 'academic_profile',
+              label: 'My Profile',
+              icon: Icons.person_outline_rounded,
+            ),
+            if (activeProfile.isPgcMember)
+              const NavItemData(
+                id: 'pgc_papers',
+                label: 'View PGC Paper',
+                icon: Icons.article_outlined,
+              ),
+            if (activeProfile.isChairperson)
+              const NavItemData(
+                id: 'chairperson_workspace',
+                label: 'Chairperson Workspace',
+                icon: Icons.how_to_reg_outlined,
+              ),
             NavItemData(
-              id: 'supervision',
-              label: 'Supervision',
+              id: 'supervisor_workspace',
+              label: 'Supervisor Workspace',
               icon: Icons.supervisor_account_outlined,
+              badge: isHamzah ? '4' : (isNoraini ? '2' : null),
+            ),
+            const NavItemData(
+              id: 'assessor_workspace',
+              label: 'Assessor Workspace',
+              icon: Icons.assignment_turned_in_outlined,
             ),
             NavItemData(
-              id: 'candidates',
-              label: 'Candidate Portal',
-              icon: Icons.person_pin_outlined,
+              id: 'examiner_workspace',
+              label: 'Examiner Workspace',
+              icon: Icons.gavel_rounded,
+              badge: isHamzah ? '2' : null,
             ),
+            const NavItemData(
+              id: 'notifications',
+              label: 'Notifications',
+              icon: Icons.notifications_outlined,
+            ),
+            const NavItemData(
+              id: 'help_account',
+              label: 'Help / Account',
+              icon: Icons.help_outline_rounded,
+            ),
+            if (isHonorariumEligible)
+              const NavItemData(
+                id: 'honorarium_payments',
+                label: 'My Honorarium & Payments',
+                icon: Icons.payments_outlined,
+              ),
           ],
         ),
       ];
@@ -221,7 +363,7 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
             id: 'applications',
             label: 'Applications',
             icon: Icons.assignment_turned_in_outlined,
-            badge: '14',
+            badge: '16',
             subItems: [
               NavSubItemData(
                 id: 'app_supervisor',
@@ -241,26 +383,25 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
             ],
           ),
           const NavItemData(
-            id: 'supervision',
-            label: 'Supervision',
+            id: 'supervision_monitoring',
+            label: 'Supervision Monitoring',
             icon: Icons.supervisor_account_outlined,
           ),
           const NavItemData(
-            id: 'programme_director',
-            label: 'Programme Director',
-            icon: Icons.school_outlined,
+            id: 'assessor_monitoring',
+            label: 'Assessor Monitoring',
+            icon: Icons.assignment_turned_in_outlined,
           ),
           const NavItemData(
-            id: 'proposal_defence',
-            label: 'Proposal Defence',
-            icon: Icons.assignment_outlined,
-            badge: '53',
+            id: 'examiner_monitoring',
+            label: 'Examiner Monitoring',
+            icon: Icons.gavel_rounded,
           ),
           const NavItemData(
-            id: 'viva_voce',
-            label: 'Viva Voce',
-            icon: Icons.gavel_outlined,
-            badge: '18',
+            id: 'pd_viva',
+            label: 'PD & Viva',
+            icon: Icons.event_available_outlined,
+            badge: '71',
           ),
           const NavItemData(
             id: 'corrections',
@@ -275,19 +416,34 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
           ),
         ],
       ),
-      const NavGroupData(
+      NavGroupData(
         title: 'GOVERNANCE',
         items: [
-          NavItemData(
+          if (activeProfile.canVerifyAcademicProfiles)
+            NavItemData(
+              id: 'academic_profile_verification',
+              label: 'Academic Profile Verification',
+              icon: Icons.verified_user_outlined,
+              badge: AcademicProfileRepository.getPendingVerificationCount() > 0
+                  ? '${AcademicProfileRepository.getPendingVerificationCount()}'
+                  : null,
+            ),
+          const NavItemData(
             id: 'pgc',
             label: 'PGC / MJPAU',
             icon: Icons.account_balance_outlined,
           ),
-          NavItemData(
+          const NavItemData(
             id: 'documents',
             label: 'Documents',
             icon: Icons.folder_open_outlined,
           ),
+          if (activeProfile.isManager || activeProfile.isOfficer)
+            const NavItemData(
+              id: 'templates',
+              label: 'Templates',
+              icon: Icons.source_outlined,
+            ),
           NavItemData(
             id: 'compliance',
             label: 'Compliance',
@@ -300,13 +456,18 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
         items: [
           NavItemData(
             id: 'payments',
-            label: 'Payments',
+            label: 'Payment Operations',
             icon: Icons.credit_card_outlined,
           ),
           NavItemData(
             id: 'digital_library',
             label: 'Digital Library',
             icon: Icons.local_library_outlined,
+          ),
+          NavItemData(
+            id: 'knowledge_centre',
+            label: 'Knowledge Centre',
+            icon: Icons.school_outlined,
           ),
           NavItemData(
             id: 'enquiries',
@@ -325,17 +486,17 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
           ),
           NavItemData(
             id: 'kpi',
-            label: 'KPI',
+            label: 'Departmental KPI',
             icon: Icons.speed_outlined,
           ),
           NavItemData(
             id: 'cost_roi',
-            label: 'Cost & ROI',
+            label: 'Cost and ROI',
             icon: Icons.trending_up_rounded,
           ),
           NavItemData(
             id: 'munira',
-            label: 'MUNIRA',
+            label: 'MUNIRA AI Agent',
             icon: Icons.auto_awesome_outlined,
             isAi: true,
           ),
@@ -344,11 +505,6 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
       const NavGroupData(
         title: 'SYSTEM',
         items: [
-          NavItemData(
-            id: 'knowledge_centre',
-            label: 'Knowledge Centre',
-            icon: Icons.school_outlined,
-          ),
           NavItemData(
             id: 'configuration',
             label: 'Configuration',
@@ -360,9 +516,31 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
   }
 
   @override
+  State<OrbitSidebar> createState() => _OrbitSidebarState();
+}
+
+class _OrbitSidebarState extends State<OrbitSidebar> {
+  final Set<String> _expandedNavItems = {'applications'};
+
+  @override
+  void didUpdateWidget(covariant OrbitSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedRoute == 'applications' ||
+        widget.selectedRoute == 'app_supervisor' ||
+        widget.selectedRoute == 'app_pd' ||
+        widget.selectedRoute == 'app_viva') {
+      _expandedNavItems.add('applications');
+    }
+  }
+
+  List<NavGroupData> _buildNavGroups(InstitutionConfig config, OrbitUserProfile activeProfile) {
+    return OrbitSidebar.getNavGroupsForProfile(activeProfile, config);
+  }
+
+  @override
   Widget build(BuildContext context) {
     const config = InstitutionConfig.current;
-    final width = widget.isCollapsed ? 68.0 : 268.0;
+    final width = widget.isCollapsed ? 68.0 : (widget.customWidth ?? 268.0);
 
     return ValueListenableBuilder<OrbitUserProfile>(
       valueListenable: InstitutionConfig.activeProfileNotifier,
@@ -379,127 +557,133 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
               right: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
             ),
           ),
-          child: Column(
-            children: [
-              // -------------------------------------------------------------------
-              // Enhanced Institutional Brand Area (OUM Logo + Expansion + Tagline)
-              // -------------------------------------------------------------------
-              Container(
-                padding: EdgeInsets.all(
-                  widget.isCollapsed ? OrbitSpacing.sm : OrbitSpacing.md,
-                ),
-                decoration: const BoxDecoration(
-                  color: OrbitColors.sidebarSurface,
-                  border: Border(
-                    bottom: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
-                  ),
-                ),
-                child: widget.isCollapsed
-                    ? _buildCollapsedBrandBlock(config)
-                    : _buildExpandedBrandBlock(config),
-              ),
+          child: LayoutBuilder(
+            builder: (context, sidebarConstraints) {
+              final isNarrow = sidebarConstraints.maxWidth < 160 || widget.isCollapsed;
 
-              // -------------------------------------------------------------------
-              // Independently Scrollable Navigation Area
-              // -------------------------------------------------------------------
-              Expanded(
-                child: Scrollbar(
-                  thumbVisibility: false,
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: OrbitSpacing.sm,
-                      horizontal: OrbitSpacing.xs + 2,
+              return Column(
+                children: [
+                  // -------------------------------------------------------------------
+                  // Enhanced Institutional Brand Area (OUM Logo + Expansion + Tagline)
+                  // -------------------------------------------------------------------
+                  Container(
+                    padding: EdgeInsets.all(
+                      isNarrow ? OrbitSpacing.sm : OrbitSpacing.md,
                     ),
-                    children: [
-                      for (final group in navGroups) ...[
-                        if (!widget.isCollapsed)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              OrbitSpacing.md,
-                              OrbitSpacing.md,
-                              OrbitSpacing.sm,
-                              OrbitSpacing.xs,
-                            ),
-                            child: Text(
-                              group.title,
-                              style: OrbitTypography.navigationGroupHeader(),
-                            ),
-                          )
-                        else
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 4),
-                            child: Divider(
-                              color: OrbitColors.sidebarBorder,
-                              thickness: 1,
-                              indent: 8,
-                              endIndent: 8,
-                            ),
-                          ),
-                        for (final item in group.items) ...[
-                          _buildNavItem(context, item),
-                          if (!widget.isCollapsed &&
-                              item.subItems.isNotEmpty &&
-                              _expandedNavItems.contains(item.id))
-                            for (final subItem in item.subItems)
-                              _buildSubNavItem(context, subItem),
-                        ],
-                      ],
-                    ],
+                    decoration: const BoxDecoration(
+                      color: OrbitColors.sidebarSurface,
+                      border: Border(
+                        bottom: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
+                      ),
+                    ),
+                    child: isNarrow
+                        ? _buildCollapsedBrandBlock(config)
+                        : _buildExpandedBrandBlock(config),
                   ),
-                ),
-              ),
 
-              // -------------------------------------------------------------------
-              // Stable Bottom Footer (Collapse Toggle + Minimal Version Label)
-              // -------------------------------------------------------------------
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: OrbitSpacing.md,
-                  vertical: OrbitSpacing.xs + 2,
-                ),
-                decoration: const BoxDecoration(
-                  color: OrbitColors.sidebarSurface,
-                  border: Border(
-                    top: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
-                  ),
-                ),
-                child: widget.isCollapsed
-                    ? Center(
-                        child: IconButton(
-                          icon: const Icon(
-                            Icons.chevron_right_rounded,
-                            color: OrbitColors.sidebarTextMuted,
-                            size: 20,
-                          ),
-                          onPressed: widget.onToggleCollapse,
-                          tooltip: 'Expand navigation',
+                  // -------------------------------------------------------------------
+                  // Independently Scrollable Navigation Area
+                  // -------------------------------------------------------------------
+                  Expanded(
+                    child: Scrollbar(
+                      thumbVisibility: false,
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: OrbitSpacing.sm,
+                          horizontal: OrbitSpacing.xs + 2,
                         ),
-                      )
-                    : Row(
                         children: [
-                          Expanded(
-                            child: Text(
-                              config.versionLabel,
-                              style: OrbitTypography.badge(
-                                color: OrbitColors.sidebarTextMuted,
-                                fontWeight: FontWeight.w600,
-                              ).copyWith(fontSize: 11, letterSpacing: 0.5),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.chevron_left_rounded,
-                              color: OrbitColors.sidebarTextMuted,
-                              size: 20,
-                            ),
-                            onPressed: widget.onToggleCollapse,
-                            tooltip: 'Collapse navigation',
-                            splashRadius: 18,
-                          ),
+                          for (final group in navGroups) ...[
+                            if (!isNarrow)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  OrbitSpacing.md,
+                                  OrbitSpacing.md,
+                                  OrbitSpacing.sm,
+                                  OrbitSpacing.xs,
+                                ),
+                                child: Text(
+                                  group.title,
+                                  style: OrbitTypography.navigationGroupHeader(),
+                                ),
+                              )
+                            else
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 4),
+                                child: Divider(
+                                  color: OrbitColors.sidebarBorder,
+                                  thickness: 1,
+                                  indent: 8,
+                                  endIndent: 8,
+                                ),
+                              ),
+                            for (final item in group.items) ...[
+                              _buildNavItem(context, item, isNarrow: isNarrow),
+                              if (!isNarrow &&
+                                  item.subItems.isNotEmpty &&
+                                  _expandedNavItems.contains(item.id))
+                                for (final subItem in item.subItems)
+                                  _buildSubNavItem(context, subItem),
+                            ],
+                          ],
                         ],
                       ),
-              ),
-            ],
+                    ),
+                  ),
+
+                  // -------------------------------------------------------------------
+                  // Stable Bottom Footer (Collapse Toggle + Minimal Version Label)
+                  // -------------------------------------------------------------------
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OrbitSpacing.md,
+                      vertical: OrbitSpacing.xs + 2,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: OrbitColors.sidebarSurface,
+                      border: Border(
+                        top: BorderSide(color: OrbitColors.sidebarBorder, width: 1),
+                      ),
+                    ),
+                    child: isNarrow
+                        ? Center(
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.chevron_right_rounded,
+                                color: OrbitColors.sidebarTextMuted,
+                                size: 20,
+                              ),
+                              onPressed: widget.onToggleCollapse,
+                              tooltip: 'Expand navigation',
+                            ),
+                          )
+                        : Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  config.versionLabel,
+                                  style: OrbitTypography.badge(
+                                    color: OrbitColors.sidebarTextMuted,
+                                    fontWeight: FontWeight.w600,
+                                  ).copyWith(fontSize: 11, letterSpacing: 0.5),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.chevron_left_rounded,
+                                  color: OrbitColors.sidebarTextMuted,
+                                  size: 20,
+                                ),
+                                onPressed: widget.onToggleCollapse,
+                                tooltip: 'Collapse navigation',
+                                splashRadius: 18,
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
@@ -573,28 +757,33 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        config.institutionShortName,
-                        style: OrbitTypography.sectionTitle(
-                          color: Colors.white,
-                        ).copyWith(fontSize: 15, fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        ' | ',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.4),
-                          fontSize: 14,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          config.institutionShortName,
+                          style: OrbitTypography.sectionTitle(
+                            color: Colors.white,
+                          ).copyWith(fontSize: 15, fontWeight: FontWeight.w800),
                         ),
-                      ),
-                      Text(
-                        config.platformName,
-                        style: OrbitTypography.sectionTitle(
-                          color: OrbitColors.tealIlluminate,
-                        ).copyWith(fontSize: 15, fontWeight: FontWeight.w800),
-                      ),
-                    ],
+                        Text(
+                          ' | ',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.4),
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          config.platformName,
+                          style: OrbitTypography.sectionTitle(
+                            color: OrbitColors.tealIlluminate,
+                          ).copyWith(fontSize: 15, fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 1),
                   Text(
@@ -708,30 +897,33 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
             color: OrbitColors.blueHorizon,
             alignment: Alignment.center,
             padding: const EdgeInsets.all(2),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                Text(
-                  'OUM',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.3,
-                    height: 1,
+            child: const FittedBox(
+              fit: BoxFit.contain,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'OUM',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.3,
+                      height: 1,
+                    ),
                   ),
-                ),
-                Text(
-                  'LOGO',
-                  style: TextStyle(
-                    color: OrbitColors.tealIlluminate,
-                    fontSize: 7,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                    height: 1,
+                  Text(
+                    'LOGO',
+                    style: TextStyle(
+                      color: OrbitColors.tealIlluminate,
+                      fontSize: 7,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      height: 1,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -739,24 +931,29 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
     );
   }
 
-  Widget _buildNavItem(BuildContext context, NavItemData item) {
-    final isSelected = widget.selectedRoute == item.id ||
+  Widget _buildNavItem(BuildContext context, NavItemData item, {bool isNarrow = false}) {
+    final currentBaseRoute = widget.selectedRoute.split('?').first;
+    final isSelected = currentBaseRoute == item.id ||
+        (item.id == 'supervision' && currentBaseRoute == 'supervisor_workspace') ||
+        (item.id == 'supervisor_workspace' && currentBaseRoute == 'supervision') ||
+        (item.id == 'assessor_workspace' && currentBaseRoute == 'assessor_examiner') ||
+        (item.id == 'assessor_examiner' && currentBaseRoute == 'assessor_workspace') ||
         (item.id == 'applications' &&
-            (widget.selectedRoute == 'app_supervisor' ||
-                widget.selectedRoute == 'app_pd' ||
-                widget.selectedRoute == 'app_viva' ||
-                widget.selectedRoute == 'applications_ready_pgc')) ||
+            (currentBaseRoute == 'app_supervisor' ||
+                currentBaseRoute == 'app_pd' ||
+                currentBaseRoute == 'app_viva' ||
+                currentBaseRoute == 'applications_ready_pgc')) ||
         (item.id == 'pgc' &&
-            (widget.selectedRoute == 'governance' ||
-                widget.selectedRoute == 'governance_committee' ||
-                widget.selectedRoute == 'governance_pgc' ||
-                widget.selectedRoute == 'governance_mjpau' ||
-                widget.selectedRoute == 'governance_agenda' ||
-                widget.selectedRoute == 'governance_decisions' ||
-                widget.selectedRoute == 'governance_records' ||
-                widget.selectedRoute == 'governance_timeline' ||
-                widget.selectedRoute == 'm03_handoff' ||
-                widget.selectedRoute == 'mjpau_approved_queue'));
+            (currentBaseRoute == 'governance' ||
+                currentBaseRoute == 'governance_committee' ||
+                currentBaseRoute == 'governance_pgc' ||
+                currentBaseRoute == 'governance_mjpau' ||
+                currentBaseRoute == 'governance_agenda' ||
+                currentBaseRoute == 'governance_decisions' ||
+                currentBaseRoute == 'governance_records' ||
+                currentBaseRoute == 'governance_timeline' ||
+                currentBaseRoute == 'm03_handoff' ||
+                currentBaseRoute == 'mjpau_approved_queue'));
     final hasSubItems = item.subItems.isNotEmpty;
     final isExpanded = _expandedNavItems.contains(item.id);
 
@@ -785,15 +982,18 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
       child: Tooltip(
-        message: widget.isCollapsed ? item.label : '',
+        message: isNarrow ? item.label : '',
         waitDuration: const Duration(milliseconds: 300),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: () {
-              if (item.isAi) {
-                MuniraPanel.show(context);
-              } else if (hasSubItems && !widget.isCollapsed) {
+              if (item.id == 'digital_library') {
+                launchExternalUrl('https://digitallibrary.oum.edu.my/');
+                widget.onRouteSelected(item.id);
+              } else if (item.isAi) {
+                widget.onRouteSelected(item.id);
+              } else if (hasSubItems && !isNarrow) {
                 if (item.id == 'applications') {
                   setState(() {
                     _expandedNavItems.add('applications');
@@ -818,7 +1018,7 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
             child: Container(
               height: 38,
               padding: EdgeInsets.symmetric(
-                horizontal: widget.isCollapsed ? 0 : OrbitSpacing.md - 2,
+                horizontal: isNarrow ? 0 : OrbitSpacing.md - 2,
               ),
               decoration: BoxDecoration(
                 color: bgColor,
@@ -831,7 +1031,7 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
                     : null,
               ),
               child: Row(
-                mainAxisAlignment: widget.isCollapsed
+                mainAxisAlignment: isNarrow
                     ? MainAxisAlignment.center
                     : MainAxisAlignment.start,
                 children: [
@@ -840,7 +1040,7 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
                     size: 18,
                     color: iconColor,
                   ),
-                  if (!widget.isCollapsed) ...[
+                  if (!isNarrow) ...[
                     const SizedBox(width: OrbitSpacing.sm),
                     Expanded(
                       child: Text(

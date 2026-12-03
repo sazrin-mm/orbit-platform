@@ -1,20 +1,47 @@
+import '../../applications/models/application_models.dart' show ApplicationType;
 import 'package:flutter/material.dart';
+import '../../../../canonical/services/assessor_appointment_service.dart';
+import '../../../../canonical/services/supervision_handoff_execution_service.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
+import '../../applications/models/application_models.dart' show ApplicationStage;
+import '../../applications/services/application_storage_service.dart';
+import '../../applications/view_models/applications_view_model.dart';
+import '../../candidate/data/academic_directory_repository.dart';
 import '../../workload/data/mock_workload_repository.dart';
 import '../../workload/models/workload_data.dart';
 import '../data/mock_governance_repository.dart';
 import '../models/governance_models.dart';
 import '../models/master_committee_paper.dart';
+import '../services/archived_committee_paper_service.dart';
 
 /// ViewModel managing state, lifecycle transitions, and automatic paper compilation for ORB-UI-M03.
 class GovernanceViewModel extends ChangeNotifier {
-  GovernanceViewModel({MockGovernanceRepository? repository})
-      : _repository = repository ?? MockGovernanceRepository() {
+  static GovernanceViewModel? _currentInstance;
+  static GovernanceViewModel? get currentInstance => _currentInstance;
+
+  GovernanceViewModel({
+    MockGovernanceRepository? repository,
+    ApplicationsViewModel? applicationsViewModel,
+  })  : _repository = repository ?? MockGovernanceRepository() {
+    _currentInstance = this;
+    _applicationsViewModel = applicationsViewModel;
     _loadInitialData();
+    _reconcileSupervisionExecutionOffers();
     MockGovernanceRepository.addStateListener(_onRepositoryStateChanged);
+    SupervisionHandoffExecutionService.instance
+        .addListener(_onSupervisionExecutionChanged);
   }
 
   final MockGovernanceRepository _repository;
+  ApplicationsViewModel? _applicationsViewModel;
+
+  void setApplicationsViewModel(ApplicationsViewModel vm) {
+    _applicationsViewModel = vm;
+    reconcileWithApplicationsViewModel(vm);
+    notifyListeners();
+  }
+
+  ApplicationsViewModel? get applicationsViewModel => _applicationsViewModel;
 
   void _onRepositoryStateChanged() {
     _cases = _repository.getCases();
@@ -25,8 +52,75 @@ class GovernanceViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_currentInstance == this) {
+      _currentInstance = null;
+    }
     MockGovernanceRepository.removeStateListener(_onRepositoryStateChanged);
+    SupervisionHandoffExecutionService.instance
+        .removeListener(_onSupervisionExecutionChanged);
     super.dispose();
+  }
+
+  bool _isReconcilingSupervisionOffers = false;
+
+  void _onSupervisionExecutionChanged() {
+    _reconcileSupervisionExecutionOffers(notify: true);
+  }
+
+  void _reconcileSupervisionExecutionOffers({bool notify = false}) {
+    if (_isReconcilingSupervisionOffers) return;
+    _isReconcilingSupervisionOffers = true;
+    try {
+      bool updatedAny = false;
+      for (final c in List<GovernanceCase>.from(_cases)) {
+        if (!SupervisionHandoffExecutionService.isSupervisionGovernanceCase(c)) {
+          continue;
+        }
+        final handoff = c.operationalHandoff;
+        if (handoff == null || handoff.tasks.isEmpty) continue;
+
+        // If Step 1 was already completed earlier, ensure the offer is materialized as dispatched
+        if (handoff.tasks.first.isCompleted) {
+          SupervisionHandoffExecutionService.instance.previewOrSyncFromCase(c);
+        }
+
+        // If the incoming supervisor accepted digitally, auto-complete Step 2 & update academic registry
+        final acceptedOffer = SupervisionHandoffExecutionService.instance
+            .getAcceptedOfferForCandidate(c.candidateId);
+        if (acceptedOffer != null &&
+            acceptedOffer.governanceCaseId == c.id &&
+            handoff.tasks.length >= 2 &&
+            !handoff.tasks[1].isCompleted) {
+          updateHandoffTaskStatus(
+            caseId: c.id,
+            taskId: handoff.tasks[1].id,
+            isCompleted: true,
+            notes: acceptedOffer.signedAuditText ??
+                'Digitally accepted by ${acceptedOffer.incomingSupervisorName}. Signed Acceptance Slip (${acceptedOffer.acceptanceSlipRef}) filed in Admin Candidate Folder.',
+            actor: acceptedOffer.incomingSupervisorName,
+            evidenceReference:
+                acceptedOffer.acceptanceSlipRef ?? 'SLIP-SVN-${c.candidateId}',
+          );
+          _addTimelineEvent(
+            caseId: c.id,
+            title:
+                'Supervision Appointment Accepted & Slip Filed: ${acceptedOffer.incomingSupervisorName}',
+            description:
+                '${acceptedOffer.incomingSupervisorName} accepted appointment for ${c.candidateName} (${c.candidateId}). Signed Acceptance Slip (${acceptedOffer.acceptanceSlipRef}) filed in Admin Candidate Folder; candidate assigned and outgoing record archived.',
+            actor: acceptedOffer.incomingSupervisorName,
+            eventType: 'supervision_acceptance_recorded',
+            badgeVariant: OrbitBadgeVariant.success,
+          );
+          updatedAny = true;
+        }
+      }
+      if (updatedAny) {
+        MockGovernanceRepository.persistCases(_cases);
+        if (notify) notifyListeners();
+      }
+    } finally {
+      _isReconcilingSupervisionOffers = false;
+    }
   }
 
   int _selectedTabIndex = 0;
@@ -66,6 +160,7 @@ class GovernanceViewModel extends ChangeNotifier {
 
   void selectFaculty(String? faculty) {
     _selectedFaculty = faculty;
+    reconcileWithApplicationsViewModel();
     notifyListeners();
   }
 
@@ -91,6 +186,93 @@ class GovernanceViewModel extends ChangeNotifier {
     if (_selectedCaseId == null) return null;
     final match = _cases.where((c) => c.id == _selectedCaseId);
     return match.isNotEmpty ? match.first : null;
+  }
+
+  /// Inserts or updates a case dynamically in the governance repository and triggers UI update.
+  void upsertCase(GovernanceCase updatedCase) {
+    final idx = _cases.indexWhere((x) => x.id == updatedCase.id);
+    if (idx != -1) {
+      _cases[idx] = updatedCase;
+    } else {
+      _cases.insert(0, updatedCase);
+    }
+    notifyListeners();
+  }
+
+  /// Authoritative rule:
+  /// eligibleForPgc = application.stage == ApplicationStage.readyForPgc
+  ///                  && application.isOumgcVerified == true
+  ///                  && validatePgr12StagingPrerequisites(application).isValid;
+  ///
+  /// Requirement 4: Do not use the existence of a governance record alone as proof of eligibility.
+  bool isEligibleForPgc(GovernanceCase? c) {
+    if (c == null) return false;
+    if (c.isGrandfatheredLegacyCase) return true;
+
+    final appVm = _applicationsViewModel ?? ApplicationsViewModel.currentInstance;
+    if (appVm != null) {
+      final exactMatch = appVm.applications.where((a) => a.id == c.id).firstOrNull;
+      final activeFallback = appVm.applications
+          .where((a) =>
+              a.candidateId == c.candidateId &&
+              a.isActive &&
+              a.stage == ApplicationStage.readyForPgc)
+          .firstOrNull;
+      final app = exactMatch ?? activeFallback;
+      if (app != null) {
+        if (!appVm.isApplicationEligibleForPgc(app)) {
+          return false;
+        }
+      }
+    }
+
+    return (c.stage == GovernanceStage.readyForPgc ||
+            c.stage == GovernanceStage.pgcScheduled ||
+            c.stage == GovernanceStage.pgcDecisionPending ||
+            c.stage == GovernanceStage.readyForMjpau) &&
+        c.isOumgcVerified == true &&
+        c.isReadyForPgcStaging == true;
+  }
+
+  /// Checks eligibility by caseId (even if modern application has not yet been staged into governance)
+  bool isCaseIdEligibleForPgc(String? caseId) {
+    if (caseId == null) return false;
+    final c = _cases.where((item) => item.id == caseId || item.candidateId == caseId).firstOrNull;
+    if (c != null) {
+      return isEligibleForPgc(c);
+    }
+    final appVm = _applicationsViewModel ?? ApplicationsViewModel.currentInstance;
+    if (appVm != null) {
+      final exactMatch = appVm.applications.where((a) => a.id == caseId).firstOrNull;
+      final activeFallback = appVm.applications
+          .where((a) =>
+              a.candidateId == caseId &&
+              a.isActive &&
+              a.stage == ApplicationStage.readyForPgc)
+          .firstOrNull;
+      final app = exactMatch ?? activeFallback;
+      if (app != null) {
+        return appVm.isApplicationEligibleForPgc(app);
+      }
+    }
+    return false;
+  }
+
+  /// Evaluates whether the currently selected case is eligible for PGC publication.
+  bool get isSelectedCaseEligibleForPgc {
+    if (_selectedCaseId == null) return false;
+    return isCaseIdEligibleForPgc(_selectedCaseId);
+  }
+
+  /// Returns user-facing guidance reason if current selection is ineligible for PGC publication.
+  String? get pgcPublicationIneligibilityReason {
+    if (_selectedCaseId == null) {
+      return 'No application is currently eligible for PGC publication.';
+    }
+    if (!isSelectedCaseEligibleForPgc) {
+      return 'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.';
+    }
+    return null;
   }
 
   // Exact 7 Stage Counts for 16 Prototype Cases
@@ -138,11 +320,32 @@ class GovernanceViewModel extends ChangeNotifier {
       _masterPapers.keys.any((k) => k.startsWith('mjpau_')) ||
       isPgcDeliberationClosed;
 
-  bool isMjpauDecided({String? cycleCode}) {
+  bool isMjpauDecided({String? cycleCode, String? faculty}) {
     final code = cycleCode ?? activeMjpauCycleCode;
     final paperKey = 'mjpau_$code';
     if (_masterPapers.containsKey(paperKey)) {
-      return _masterPapers[paperKey]!.status == 'Keputusan MJPAU Direkodkan';
+      final st = _masterPapers[paperKey]!.status;
+      if (st == 'Keputusan MJPAU Direkodkan' || st.startsWith('Approved by MJPAU')) {
+        return true;
+      }
+    }
+    if (faculty != null && faculty.trim().isNotEmpty && faculty != 'All') {
+      final short = OrbitFaculty.shortName(faculty);
+      final facPaper = _masterPapers['mjpau_${short}_$code'];
+      if (facPaper != null &&
+          (facPaper.status == 'Keputusan MJPAU Direkodkan' ||
+              facPaper.status.startsWith('Approved by MJPAU'))) {
+        return true;
+      }
+      final inMeeting = getFacultyMjpauInMeetingCases(faculty, code);
+      if (inMeeting.isNotEmpty &&
+          inMeeting.every((c) =>
+              c.mjpauDecisionSnapshot != null ||
+              c.mjpauMinutesRecord != null ||
+              c.stage == GovernanceStage.mjpauApprovedAwaitingExecution ||
+              c.stage == GovernanceStage.mjpauDeferredRemediation)) {
+        return true;
+      }
     }
     return false;
   }
@@ -205,12 +408,19 @@ class GovernanceViewModel extends ChangeNotifier {
 
   // Filtered Queues
   List<GovernanceCase> get readyForPgcCases => _filterList(
-    _cases.where((c) => c.stage == GovernanceStage.readyForPgc).toList(),
+    _cases.where((c) =>
+      c.stage == GovernanceStage.readyForPgc &&
+      (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
+    ).toList(),
   );
 
   List<GovernanceCase> get currentPgcCycleCases {
     final list = _filterList(
-      _cases.where((c) => (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) && !c.isCircularResolution).toList(),
+      _cases.where((c) =>
+        (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
+        !c.isCircularResolution &&
+        (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
+      ).toList(),
     );
     list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
     return list;
@@ -218,7 +428,10 @@ class GovernanceViewModel extends ChangeNotifier {
 
   List<GovernanceCase> get currentCircularCases {
     final list = _filterList(
-      _cases.where((c) => c.isCircularResolution).toList(),
+      _cases.where((c) =>
+        c.isCircularResolution &&
+        (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
+      ).toList(),
     );
     list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
     return list;
@@ -226,7 +439,10 @@ class GovernanceViewModel extends ChangeNotifier {
 
   List<GovernanceCase> get allPgcAgendaCases {
     final list = _filterList(
-      _cases.where((c) => c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-') || c.isCircularResolution).toList(),
+      _cases.where((c) =>
+        (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-') || c.isCircularResolution) &&
+        (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
+      ).toList(),
     );
     list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
     return list;
@@ -266,6 +482,51 @@ class GovernanceViewModel extends ChangeNotifier {
     return list;
   }
 
+  /// Returns all cases eligible for decision recording in [RecordMjpauOutcomeModal]
+  /// without interference from global faculty/search filters, optionally scoped by [facultyFilter].
+  List<GovernanceCase> getMjpauCasesForOutcomeModal({
+    String? cycleCode,
+    String? facultyFilter,
+  }) {
+    final activeCode = (cycleCode != null && cycleCode.trim().isNotEmpty)
+        ? cycleCode.trim()
+        : activeMjpauCycleCode;
+    final activeMeetingNum = GovernanceMeetingHelper.formatMeetingNumber(activeCode);
+
+    final list = _cases.where((c) {
+      if (facultyFilter != null &&
+          facultyFilter.trim().isNotEmpty &&
+          facultyFilter != 'All' &&
+          !OrbitFaculty.matches(c.faculty, facultyFilter) &&
+          !OrbitFaculty.matches(c.facultyShort, facultyFilter)) {
+        return false;
+      }
+
+      // Exclude cases whose official MJPAU minutes decision has ALREADY been recorded & locked
+      if (c.mjpauMinutesRecord != null ||
+          c.stage == GovernanceStage.mjpauApprovedAwaitingExecution ||
+          c.stage == GovernanceStage.mjpauDeferredRemediation) {
+        return false;
+      }
+
+      final isMjpauAssigned = c.assignedCycleCode?.toUpperCase().contains('MJPAU') ?? false;
+      final assignedMatches = c.assignedCycleCode == activeCode ||
+          (isMjpauAssigned &&
+              GovernanceMeetingHelper.formatMeetingNumber(c.assignedCycleCode!) == activeMeetingNum);
+      final proposedMatches = c.proposedCycleCode == activeCode &&
+          (c.stage == GovernanceStage.mjpauScheduled ||
+              c.stage == GovernanceStage.mjpauDecisionPending);
+      final pgcClosedReady = (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
+          isPgcDeliberationClosed &&
+          c.isReadyForMjpau;
+
+      return assignedMatches || proposedMatches || pgcClosedReady;
+    }).toList();
+
+    list.sort((a, b) => (a.agendaSequence ?? 0).compareTo(b.agendaSequence ?? 0));
+    return list;
+  }
+
   List<GovernanceCase> get decisionsAndHandoffsCases => _filterList(
     _cases.where((c) => c.operationalHandoff != null || c.stage == GovernanceStage.mjpauApprovedAwaitingExecution).toList(),
   );
@@ -280,6 +541,52 @@ class GovernanceViewModel extends ChangeNotifier {
       }
     }
     return _filterList(baseList);
+  }
+
+  // PGC Member Pre-Meeting Feedback & Endorsement Registry
+  final Map<String, List<String>> _pgcMemberFeedback = {};
+  final Map<String, List<String>> _pgcPaperFeedback = {};
+  final Set<String> _pgcEndorsedCaseIds = {};
+
+  List<String> getPgcMemberFeedbackForCase(String caseId) => _pgcMemberFeedback[caseId] ?? [];
+  List<String> getPgcPaperFeedback(String faculty, String cycleCode) {
+    final key = '${OrbitFaculty.shortName(faculty)}_$cycleCode';
+    return _pgcPaperFeedback[key] ?? [];
+  }
+  bool isCaseEndorsedByPgcMember(String caseId) => _pgcEndorsedCaseIds.contains(caseId);
+
+  void recordPgcMemberSupport(String caseId, String memberName) {
+    _pgcEndorsedCaseIds.add(caseId);
+    final list = _pgcMemberFeedback.putIfAbsent(caseId, () => []);
+    list.add('Disokong oleh $memberName pada ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}');
+    notifyListeners();
+  }
+
+  void recordPgcPaperFullSupport(String faculty, String cycleCode, String memberName, List<String> caseIds) {
+    for (final id in caseIds) {
+      _pgcEndorsedCaseIds.add(id);
+      final list = _pgcMemberFeedback.putIfAbsent(id, () => []);
+      list.add('Disokong (Seluruh Kertas Kerja) oleh $memberName pada ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')} (Resolusi Edaran)');
+    }
+    final key = '${OrbitFaculty.shortName(faculty)}_$cycleCode';
+    final pList = _pgcPaperFeedback.putIfAbsent(key, () => []);
+    pList.add('PENGESAHAN KERTAS KERJA: Kertas Kerja dan kesemua perakuan di Lampiran 1 DISOKONG PENUH oleh $memberName.');
+    notifyListeners();
+  }
+
+  void submitPgcMemberCaseFeedback(String caseId, String memberName, String comment) {
+    if (comment.trim().isEmpty) return;
+    final list = _pgcMemberFeedback.putIfAbsent(caseId, () => []);
+    list.add('$memberName: "$comment"');
+    notifyListeners();
+  }
+
+  void submitPgcPaperFeedback(String faculty, String cycleCode, String memberName, String comment) {
+    if (comment.trim().isEmpty) return;
+    final key = '${OrbitFaculty.shortName(faculty)}_$cycleCode';
+    final list = _pgcPaperFeedback.putIfAbsent(key, () => []);
+    list.add('$memberName: "$comment"');
+    notifyListeners();
   }
 
   void _loadInitialData() {
@@ -358,6 +665,384 @@ class GovernanceViewModel extends ChangeNotifier {
         nextStage: GovernanceStage.mjpauApprovedAwaitingExecution,
       ),
     ];
+    reconcileWithApplicationsViewModel();
+  }
+
+  List<ExaminerNominee> _buildReconciledNominees(
+    dynamic app, {
+    List<ExaminerNominee>? existingNominees,
+    required String canonicalFaculty,
+  }) {
+    final mapped = app.nominees.map<ExaminerNominee>((n) => ExaminerNominee(
+          name: n.name,
+          role: n.role,
+          institution: n.institution,
+          designation: n.designation,
+          qualification: n.qualification,
+          expertise: n.expertise,
+          isExternal: n.isExternal,
+          appointmentSource: 'CADANGAN PENYELIA',
+          nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+          cvVersion: 'CV V01',
+          cvUrl: n.cvFileName ??
+              (n.name.contains('Zabidi')
+                  ? 'CV_PROF DR AHMAD ZABIDI ABDUL RAZAK.pdf'
+                  : 'Prof_Dr_Zulkifli_Rahman_CV_2026.pdf'),
+          cvVerificationStatus: n.isCvAttached ? 'CV Verified' : 'Pending',
+        )).toList();
+
+    final result = mapped.isNotEmpty
+        ? List<ExaminerNominee>.from(mapped)
+        : (existingNominees ?? const <ExaminerNominee>[])
+            .map((n) => n.nominationStatus == 'DIPERAKUKAN PGC'
+                ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                : n)
+            .toList();
+
+    final isPgr12 = app.applicationType == ApplicationType.pgr12_1ProposalDefence;
+    final hasInternal = result.any((n) => !n.isExternal);
+    if (isPgr12 && !hasInternal) {
+      final preservedInternal = (existingNominees ?? const <ExaminerNominee>[])
+          .where((n) => !n.isExternal)
+          .toList();
+      if (preservedInternal.isNotEmpty) {
+        result.insertAll(0, preservedInternal);
+      } else if (OrbitFaculty.matches(canonicalFaculty, 'FBM') ||
+          app.id == 'APP-2026-SAZRIN-PGR12-1') {
+        result.insert(
+          0,
+          ExaminerNominee(
+            name: 'Dr. Nusrah binti Samat',
+            role: 'Internal Assessor',
+            institution: 'Open University Malaysia',
+            designation: 'Senior Lecturer',
+            qualification: 'PhD in Management & Organisational Behaviour',
+            expertise: 'Public Sector Performance & Governance',
+            isExternal: false,
+            appointmentSource: 'PANEL PGC / OUMGC',
+            nominationStatus: 'DISYORKAN',
+            cvVersion: 'CV V01',
+            cvVerificationStatus: 'CV Verified',
+          ),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// Reconciles applications that are readyForPgc into the governance repository and cases table.
+  /// Ensures exactly one governance record exists for each ready application (e.g. APP-2026-SAZRIN-PGR12-1)
+  /// with stage: readyForPgc, isOumgcVerified: true, isReadyForPgcStaging: true, readiness: Ready for Staging,
+  /// waitingWith: PGC Committee / PGC Secretariat.
+  void reconcileWithApplicationsViewModel([ApplicationsViewModel? externalVm]) {
+    final appVm = externalVm ?? _applicationsViewModel ?? ApplicationsViewModel.currentInstance;
+    if (appVm == null) return;
+
+    if (ApplicationStorageService.isSazrinSimulationReset()) {
+      _cases.removeWhere((c) =>
+          c.id == 'APP-2026-SAZRIN-PGR12-1' ||
+          (c.candidateId == 'CGS-2026-PROP' &&
+              (c.applicationType.contains('PGR12') || c.applicationType.contains('Proposal'))));
+    }
+
+    final readyApps = appVm.applications
+        .where((a) => a.stage == ApplicationStage.readyForPgc && a.isActive)
+        .toList();
+
+    bool anyChanged = false;
+
+    for (final app in readyApps) {
+      if (app.applicationType == ApplicationType.pgr12_1ProposalDefence) {
+        final progUpper = app.programme.toUpperCase();
+        final isPhd = progUpper.contains('PHD') || progUpper.contains('DOCTOR OF PHILOSOPHY');
+        final requiredExternal = isPhd ? 3 : 2;
+        final externalCount = app.nominees.where((n) => n.isExternal).length;
+        if (externalCount < requiredExternal) {
+          continue; // Gate: PhD requires at least 3 external assessor nominees. Doctoral (EDD, DN, DBA) requires at least 2.
+        }
+      }
+
+      final existingIdx = _cases.indexWhere((c) =>
+          c.id == app.id ||
+          (c.candidateId == app.candidateId &&
+              (c.applicationType.contains('PGR12') || c.applicationType.contains('Proposal'))));
+
+      if (existingIdx != -1) {
+        final existing = _cases[existingIdx];
+        final hasProgressedInGovernance =
+            existing.stage != GovernanceStage.readyForPgc ||
+            existing.circularResolution != null ||
+            existing.pgcDecisionSnapshot != null ||
+            existing.mjpauDecisionSnapshot != null ||
+            existing.operationalHandoff != null;
+        if (hasProgressedInGovernance) {
+          continue;
+        }
+        final rawFaculty = app.faculty.trim().toLowerCase();
+        final rawProg = app.programme.trim().toLowerCase();
+        final String canonicalFac;
+        final String canonicalPd;
+        if (rawFaculty.contains('education') || rawProg.contains('education') || rawFaculty.contains('foe')) {
+          canonicalFac = 'Faculty of Education (FoE)';
+          canonicalPd = 'Assoc. Prof. Dr. Harvinder Kaur (Program Director)';
+        } else if (rawFaculty.contains('computing') || rawProg.contains('information technology') || rawProg.contains('data analytics') || rawFaculty.contains('fca')) {
+          canonicalFac = 'Faculty of Computing and Analytics (FCA)';
+          canonicalPd = 'Assoc. Prof. Dr. Wong (Program Director)';
+        } else if (rawFaculty.contains('technology') || rawProg.contains('science') || rawProg.contains('nursing') || rawFaculty.contains('ftas')) {
+          canonicalFac = 'Faculty of Technology & Applied Sciences (FTAS)';
+          canonicalPd = 'Dr. Zulkifli bin Rahman (Program Director)';
+        } else if (rawFaculty.contains('social') || rawProg.contains('arts') || rawFaculty.contains('fssh')) {
+          canonicalFac = 'Faculty of Social Sciences & Humanities (FSSH)';
+          canonicalPd = 'Dr. Faridah binti Ahmad (Program Director)';
+        } else {
+          canonicalFac = 'Faculty of Business and Management (FBM)';
+          canonicalPd = 'Dr. Nusrah binti Samat (Program Director)';
+        }
+
+        final facultyMismatched = existing.faculty != canonicalFac;
+        final hasPrematureEndorsement = existing.pgcOutcome == PgcDeliberationOutcome.pending &&
+            (existing.paper.assessorProposalPool.any((n) => n.nominationStatus == 'DIPERAKUKAN PGC') ||
+             existing.paper.examinerNominees.any((n) => n.isExternal && n.nominationStatus == 'DIPERAKUKAN PGC'));
+
+        final shouldUpdate = existing.stage != GovernanceStage.readyForPgc ||
+            existing.readiness != 'Ready for Staging' ||
+            existing.isOumgcVerified != true ||
+            existing.isReadyForPgcStaging != true ||
+            existing.waitingWith != 'PGC Committee / PGC Secretariat' ||
+            facultyMismatched ||
+            hasPrematureEndorsement;
+
+        if (shouldUpdate) {
+          final updated = existing.copyWith(
+            faculty: canonicalFac,
+            stage: GovernanceStage.readyForPgc,
+            verificationStatus: '100% Verified in M02',
+            readiness: 'Ready for Staging',
+            waitingWith: 'PGC Committee / PGC Secretariat',
+            oumgcVerification: existing.oumgcVerification?.copyWith(
+                  status: OumgcVerificationStatus.verifiedReadyForPgc,
+                  isReadyForPgc: true,
+                ) ??
+                const OumgcVerificationRecord(
+                  verifierName: 'Prototype Manager / OUMGC',
+                  verifiedAt: '14 Oct 2026',
+                  status: OumgcVerificationStatus.verifiedReadyForPgc,
+                  isReadyForPgc: true,
+                  notes: 'Administrative checks verified. Ready for PGC staging.',
+                ),
+            pdEndorsement: (existing.pdEndorsement != null && !facultyMismatched)
+                ? existing.pdEndorsement
+                : ProgramDirectorEndorsementRecord(
+                    endorserName: canonicalPd,
+                    endorserRole: 'Program Director',
+                    programme: app.programme,
+                    faculty: canonicalFac,
+                    endorsedAt: '14 Oct 2026',
+                    status: PdEndorsementStatus.pdEndorsed,
+                    comments: 'Candidate meets all readiness criteria and research proposal is endorsed.',
+                  ),
+            paper: existing.paper.copyWith(
+              faculty: canonicalFac,
+              facultyRecommendation: '$canonicalFac endorsed for PGC staging.',
+              supervisors: app.supervisors.isNotEmpty
+                  ? app.supervisors.map<AcademicSupervisor>((s) => AcademicSupervisor(
+                      name: s.name,
+                      role: s.role,
+                      affiliation: s.affiliation,
+                      institutionName: s.institutionName ?? 'Open University Malaysia',
+                      email: s.email ?? '',
+                      qualification: s.qualification,
+                      expertiseKeywords: s.expertiseKeywords,
+                      mainSupervisionCount: s.mainSupervisionCount,
+                      coSupervisionCount: s.coSupervisionCount,
+                    )).toList()
+                  : existing.paper.supervisors,
+              examinerNominees: _buildReconciledNominees(
+                app,
+                existingNominees: existing.paper.examinerNominees,
+                canonicalFaculty: canonicalFac,
+              ),
+              assessorProposalPool: app.nominees.where((n) => n.isExternal).isNotEmpty
+                  ? app.nominees.where((n) => n.isExternal).map<ExaminerNominee>((n) => ExaminerNominee(
+                      name: n.name,
+                      role: n.role,
+                      institution: n.institution,
+                      designation: n.designation,
+                      qualification: n.qualification,
+                      expertise: n.expertise,
+                      isExternal: n.isExternal,
+                      appointmentSource: 'CADANGAN PENYELIA',
+                      nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+                      cvVersion: 'CV V01',
+                      cvUrl: n.cvFileName ??
+                          (n.name.contains('Zabidi')
+                              ? 'CV_PROF DR AHMAD ZABIDI ABDUL RAZAK.pdf'
+                              : 'Prof_Dr_Zulkifli_Rahman_CV_2026.pdf'),
+                      cvVerificationStatus: n.isCvAttached ? 'CV Verified' : 'Pending',
+                    )).toList()
+                  : existing.paper.assessorProposalPool
+                      .map((n) => n.nominationStatus == 'DIPERAKUKAN PGC'
+                          ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                          : n)
+                      .toList(),
+              researchAbstract: (existing.paper.researchAbstract != null && existing.paper.researchAbstract!.isNotEmpty)
+                  ? existing.paper.researchAbstract
+                  : (app.candidateName.toLowerCase().contains('kavitha')
+                      ? 'This study investigates the strategic determinants and performance implications of corporate governance mechanisms and ESG (Environmental, Social, and Governance) compliance among listed maritime logistics companies across ASEAN economies. Utilizing a mixed-methods empirical framework combining panel data econometrics and governance structural modeling, the research evaluates board oversight, risk mitigation, and sustainable corporate performance in compliance with emerging ASEAN maritime regulatory standards.'
+                      : (app.candidateName.toLowerCase().contains('siti sarah')
+                          ? 'This research investigates the development and empirical evaluation of a hybrid microlearning pedagogical framework tailored for technical and vocational education (TVET) institutions in Malaysia. The study employs design-based research methodology across modular blended cohorts to evaluate cognitive retention and workplace competency development.'
+                          : (app.candidateName.toLowerCase().contains('ahmad razak') || app.candidateId.contains('8819')
+                              ? 'This doctoral study examines the relationship between transformational school leadership, teacher digital pedagogical competencies, and student achievement within smart classroom ecosystems in Malaysian public secondary schools. An explanatory sequential mixed-methods design evaluates leadership practices that foster digital instructional adoption.'
+                              : null))),
+            ),
+          );
+          _cases[existingIdx] = updated;
+          _repository.saveCase(updated);
+          anyChanged = true;
+        }
+      } else {
+        // Create new governance case with authentic faculty and programme director resolution
+        final rawFaculty = app.faculty.trim().toLowerCase();
+        final rawProg = app.programme.trim().toLowerCase();
+
+        final String facultyName;
+        final String pdName;
+        if (rawFaculty.contains('education') || rawProg.contains('education') || rawFaculty.contains('foe')) {
+          facultyName = 'Faculty of Education (FoE)';
+          pdName = 'Assoc. Prof. Dr. Harvinder Kaur (Program Director)';
+        } else if (rawFaculty.contains('computing') || rawProg.contains('information technology') || rawProg.contains('data analytics') || rawFaculty.contains('fca')) {
+          facultyName = 'Faculty of Computing and Analytics (FCA)';
+          pdName = 'Assoc. Prof. Dr. Wong (Program Director)';
+        } else if (rawFaculty.contains('technology') || rawProg.contains('science') || rawProg.contains('nursing') || rawFaculty.contains('ftas')) {
+          facultyName = 'Faculty of Technology & Applied Sciences (FTAS)';
+          pdName = 'Dr. Zulkifli bin Rahman (Program Director)';
+        } else if (rawFaculty.contains('social') || rawProg.contains('arts') || rawFaculty.contains('fssh')) {
+          facultyName = 'Faculty of Social Sciences & Humanities (FSSH)';
+          pdName = 'Dr. Faridah binti Ahmad (Program Director)';
+        } else {
+          facultyName = 'Faculty of Business and Management (FBM)';
+          pdName = 'Dr. Nusrah binti Samat (Program Director)';
+        }
+
+        final isViva = app.applicationType.name.toLowerCase().contains('viva') || app.applicationType.formCode == 'PGR12-2';
+        final appCode = isViva ? 'PGR12-2' : 'PGR12-1';
+        final appTitle = isViva
+            ? 'PGR12-2 Viva Voce Application'
+            : 'PGR12-1 Proposal Defence Application';
+        final paperDocTitle = isViva
+            ? 'Kertas Cadangan Pelantikan Panel Pemeriksa Viva Voce'
+            : 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence';
+
+        final String abstractText;
+        if (app.candidateName.toLowerCase().contains('kavitha') || app.candidateId.contains('3321')) {
+          abstractText =
+              'This study investigates the strategic determinants and performance implications of corporate governance mechanisms and ESG (Environmental, Social, and Governance) compliance among listed maritime logistics companies across ASEAN economies. Utilizing a mixed-methods empirical framework combining panel data econometrics and governance structural modeling, the research evaluates board oversight, risk mitigation, and sustainable corporate performance in compliance with emerging ASEAN maritime regulatory standards.';
+        } else if (app.candidateName.toLowerCase().contains('siti sarah') || app.candidateId.contains('4412')) {
+          abstractText =
+              'This research investigates the development and empirical evaluation of a hybrid microlearning pedagogical framework tailored for technical and vocational education (TVET) institutions in Malaysia. The study employs design-based research methodology across modular blended cohorts to evaluate cognitive retention and workplace competency development.';
+        } else if (app.candidateName.toLowerCase().contains('ahmad razak') || app.candidateId.contains('8819')) {
+          abstractText =
+              'This doctoral study examines the relationship between transformational school leadership, teacher digital pedagogical competencies, and student achievement within smart classroom ecosystems in Malaysian public secondary schools. An explanatory sequential mixed-methods design evaluates leadership practices that foster digital instructional adoption.';
+        } else {
+          abstractText =
+              'This postgraduate research study investigates the core conceptual framework, methodology, and empirical evaluation of ${app.titleControl.approvedTitle}. The investigation incorporates rigorous theoretical foundations and multi-phase empirical data collection aligned with OUM postgraduate guidelines.';
+        }
+
+        final newCase = GovernanceCase(
+          id: app.id,
+          candidateId: app.candidateId,
+          candidateName: app.candidateName,
+          programme: app.programme,
+          faculty: facultyName,
+          applicationType: appCode,
+          orbitCaseRef: app.orbitCaseRef,
+          submissionDate: app.submittedDate,
+          stage: GovernanceStage.readyForPgc,
+          verificationStatus: '100% Verified in M02',
+          currentOwner: app.ownership.primaryOwner.isNotEmpty ? app.ownership.primaryOwner : 'Prototype Manager / OUMGC',
+          backupOwner: app.ownership.backupOwner.isNotEmpty ? app.ownership.backupOwner : 'Prototype Staff B',
+          team: app.ownership.team.isNotEmpty ? app.ownership.team : 'OUMGC Academic Governance',
+          managerOversight: app.ownership.managerOversight.isNotEmpty ? app.ownership.managerOversight : 'Prototype Manager (OUMGC)',
+          ageDays: app.ageDays,
+          proposedCycleCode: app.targetPgcCycle.isNotEmpty ? app.targetPgcCycle : 'PGC Cycle 09/2026',
+          readiness: 'Ready for Staging',
+          waitingWith: 'PGC Committee / PGC Secretariat',
+          pdEndorsement: ProgramDirectorEndorsementRecord(
+            endorserName: pdName,
+            endorserRole: 'Program Director',
+            programme: app.programme,
+            faculty: facultyName,
+            endorsedAt: '14 Oct 2026',
+            status: PdEndorsementStatus.pdEndorsed,
+            comments: 'Candidate meets all readiness criteria and dossier is endorsed for committee presentation.',
+          ),
+          oumgcVerification: const OumgcVerificationRecord(
+            verifierName: 'Prototype Manager / OUMGC',
+            verifiedAt: '14 Oct 2026',
+            status: OumgcVerificationStatus.verifiedReadyForPgc,
+            isReadyForPgc: true,
+            notes: 'Administrative checks verified. Ready for PGC staging.',
+          ),
+          paper: CommitteePaper(
+            caseId: app.id,
+            candidateName: app.candidateName,
+            candidateId: app.candidateId,
+            programme: app.programme,
+            faculty: facultyName,
+            applicationType: appTitle,
+            paperTitle: paperDocTitle,
+            approvedResearchTitle: app.titleControl.approvedTitle,
+            researchAbstract: abstractText,
+            supervisors: app.supervisors.map<AcademicSupervisor>((s) => AcademicSupervisor(
+              name: s.name,
+              role: s.role,
+              affiliation: s.affiliation,
+              institutionName: s.institutionName ?? 'Open University Malaysia',
+              email: s.email ?? '',
+              qualification: s.qualification,
+              expertiseKeywords: s.expertiseKeywords,
+              mainSupervisionCount: s.mainSupervisionCount,
+              coSupervisionCount: s.coSupervisionCount,
+            )).toList(),
+            examinerNominees: _buildReconciledNominees(
+              app,
+              canonicalFaculty: facultyName,
+            ),
+            assessorProposalPool: app.nominees.where((n) => n.isExternal).map<ExaminerNominee>((n) => ExaminerNominee(
+              name: n.name,
+              role: n.role,
+              institution: n.institution,
+              designation: n.designation,
+              qualification: n.qualification,
+              expertise: n.expertise,
+              isExternal: n.isExternal,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: n.cvFileName ??
+                  (n.name.contains('Zabidi')
+                      ? 'CV_PROF DR AHMAD ZABIDI ABDUL RAZAK.pdf'
+                      : 'Prof_Dr_Zulkifli_Rahman_CV_2026.pdf'),
+              cvVerificationStatus: n.isCvAttached ? 'CV Verified' : 'Pending',
+            )).toList(),
+            academicJustification: 'Proposal completed with thorough literature synthesis and rigorous methodology.',
+            facultyRecommendation: '$facultyName endorsed for PGC staging.',
+            administrativeVerification: 'Assessor COI cleared. Turnitin similarity ${app.turnitinSimilarity}% compliant.',
+            governanceRemarks: 'All M02 checkpoints cleared.',
+            version: 'V01',
+            status: 'Draft',
+            generatedDate: '${app.submittedDate}, 11:00 AM',
+          ),
+        );
+        _cases.add(newCase);
+        _repository.saveCase(newCase);
+        anyChanged = true;
+      }
+    }
+
+    if (anyChanged) {
+      notifyListeners();
+    }
   }
 
   List<GovernanceCase> _filterList(List<GovernanceCase> list) {
@@ -375,6 +1060,11 @@ class GovernanceViewModel extends ChangeNotifier {
       }
       return true;
     }).toList();
+  }
+
+  void reloadData() {
+    _loadInitialData();
+    notifyListeners();
   }
 
   // State Mutators
@@ -431,13 +1121,39 @@ class GovernanceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Schedules an individual case into a PGC meeting cycle.
+  void schedulePgcMeeting({
+    required String caseId,
+    required String cycleCode,
+  }) {
+    final c = _cases.firstWhere(
+      (item) => item.id == caseId,
+      orElse: () => throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      ),
+    );
+    if (!isEligibleForPgc(c)) {
+      throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      );
+    }
+    addCasesToPgcCycle([caseId], cycleCode);
+  }
+
   // Action: Add cases from Ready for PGC into Current PGC Cycle
   void addCasesToPgcCycle(List<String> caseIds, String cycleCode) {
     for (final id in caseIds) {
       final c = _cases.firstWhere(
         (caseItem) => caseItem.id == id,
-        orElse: () => throw StateError('Case $id not found in governance repository'),
+        orElse: () => throw StateError(
+          'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+        ),
       );
+      if (!isEligibleForPgc(c)) {
+        throw StateError(
+          'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+        );
+      }
       final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.pgcScheduled);
       if (!guard.isAllowed) {
         throw StateError(
@@ -646,6 +1362,18 @@ class GovernanceViewModel extends ChangeNotifier {
     required String revisionRemarks,
     required String authorisedOfficer,
   }) {
+    final targetCase = _cases.firstWhere(
+      (item) => item.id == caseId,
+      orElse: () => throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      ),
+    );
+    if (!isEligibleForPgc(targetCase)) {
+      throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      );
+    }
+
     _cases = _cases.map((c) {
       if (c.id == caseId) {
         final currentVer = c.paper.version;
@@ -836,11 +1564,106 @@ class GovernanceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// PGC Deliberation Action: Drop / Remove a supervisor from a candidate's committee
+  void removePgcSupervisor({
+    required String caseId,
+    required String supervisorName,
+    required String justification,
+    required String recordedBy,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final originalList = c.paper.originalSupervisors ?? List<AcademicSupervisor>.from(c.paper.supervisors);
+        final updatedSupervisors = c.paper.supervisors.where((s) => s.name != supervisorName).toList();
+
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'PGC Menggugurkan Penyelia',
+          description: 'Syor PGC: Pengguguran penyelia $supervisorName. Justifikasi: "$justification".',
+          actor: recordedBy,
+          eventType: 'pgc_remove_supervisor',
+          badgeVariant: OrbitBadgeVariant.critical,
+        );
+
+        final updatedPaper = c.paper.copyWith(
+          originalSupervisors: originalList,
+          supervisors: updatedSupervisors,
+          pgcAdditionJustification: justification,
+        );
+
+        return c.copyWith(
+          candidateProposedSupervisors: originalList,
+          paper: updatedPaper,
+        );
+      }
+      return c;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    _lastSavedStatus = 'PGC Supervisor removal recorded for $caseId';
+    notifyListeners();
+  }
+
+  /// PGC Deliberation Action: Appoint / Replace Main Supervisor
+  void addPgcMainSupervisor({
+    required String caseId,
+    required AcademicSupervisor supervisor,
+    required String justification,
+    required String recordedBy,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final originalList = c.paper.originalSupervisors ?? List<AcademicSupervisor>.from(c.paper.supervisors);
+        final mainSupervisor = supervisor.copyWith(
+          role: 'PENYELIA UTAMA',
+          appointmentSource: 'PENAMBAHAN PGC',
+        );
+        // Demote existing main supervisor to co-supervisor if needed
+        final existingDemoted = c.paper.supervisors.map((s) {
+          if (s.role == 'PENYELIA UTAMA') {
+            return s.copyWith(role: 'PENYELIA BERSAMA');
+          }
+          return s;
+        }).toList();
+
+        final updatedSupervisors = [mainSupervisor, ...existingDemoted];
+
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'PGC Menetapkan Penyelia Utama Baharu',
+          description: 'Syor PGC: Pelantikan ${mainSupervisor.name} (${mainSupervisor.institutionName}) sebagai Penyelia Utama. Justifikasi: "$justification".',
+          actor: recordedBy,
+          eventType: 'pgc_add_main_supervisor',
+          badgeVariant: OrbitBadgeVariant.primary,
+        );
+
+        final updatedPaper = c.paper.copyWith(
+          originalSupervisors: originalList,
+          supervisors: updatedSupervisors,
+          pgcAdditionJustification: justification,
+        );
+
+        return c.copyWith(
+          candidateProposedSupervisors: originalList,
+          paper: updatedPaper,
+        );
+      }
+      return c;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    _lastSavedStatus = 'PGC Main Supervisor recommendation recorded for $caseId';
+    notifyListeners();
+  }
+
   /// PGC Deliberation Action: Select / endorse an external assessor nominee from the proposal pool
   void selectPgcAssessorRecommendation({
     required String caseId,
     required String assessorName,
     required String recordedBy,
+    int? targetAssessorSlot, // 2 for Penilai 2 (Penilai Luar 1), 3 for Penilai 3 (Penilai Luar 2)
   }) {
     _cases = _cases.map((c) {
       if (c.id == caseId) {
@@ -848,26 +1671,80 @@ class GovernanceViewModel extends ChangeNotifier {
             ? c.paper.assessorProposalPool
             : c.paper.examinerNominees.where((e) => e.isExternal).toList();
 
+        final progUpper = c.programme.toUpperCase();
+        final progShortUpper = c.programmeShortForm.toUpperCase();
+        final isPhd = progUpper.contains('PHD') ||
+            progUpper.contains('DOCTOR OF PHILOSOPHY') ||
+            progShortUpper.contains('PHD');
+
         final updatedPool = currentPool.map((nominee) {
-          final isSelected = nominee.name == assessorName;
-          return nominee.copyWith(
-            nominationStatus: isSelected ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA',
-          );
+          if (isPhd) {
+            if (targetAssessorSlot == 2) {
+              if (nominee.name == assessorName) {
+                return nominee.copyWith(
+                  nominationStatus: 'DIPERAKUKAN PGC',
+                  role: 'Penilai Luar 1 (Penilai 2)',
+                );
+              }
+              // If another nominee already held Penilai 2, demote to Penilai 3
+              if (nominee.role.contains('Penilai 2') || nominee.role.contains('Penilai Luar 1')) {
+                return nominee.copyWith(
+                  role: 'Penilai Luar 2 (Penilai 3)',
+                );
+              }
+              return nominee;
+            } else if (targetAssessorSlot == 3) {
+              if (nominee.name == assessorName) {
+                return nominee.copyWith(
+                  nominationStatus: 'DIPERAKUKAN PGC',
+                  role: 'Penilai Luar 2 (Penilai 3)',
+                );
+              }
+              // If another nominee already held Penilai 3, promote to Penilai 2
+              if (nominee.role.contains('Penilai 3') || nominee.role.contains('Penilai Luar 2')) {
+                return nominee.copyWith(
+                  role: 'Penilai Luar 1 (Penilai 2)',
+                );
+              }
+              return nominee;
+            } else {
+              // Toggle without explicit slot
+              if (nominee.name == assessorName) {
+                final isCurrentlyEndorsed = nominee.nominationStatus == 'DIPERAKUKAN PGC';
+                return nominee.copyWith(
+                  nominationStatus: isCurrentlyEndorsed
+                      ? 'DICADANGKAN OLEH PENYELIA'
+                      : 'DIPERAKUKAN PGC',
+                  role: isCurrentlyEndorsed ? 'Penilai Luar' : 'Penilai Luar 1 (Penilai 2)',
+                );
+              }
+              return nominee;
+            }
+          } else {
+            // For non-PhD: Deliberation selects exactly 1 external assessor
+            final isSelected = nominee.name == assessorName;
+            return nominee.copyWith(
+              nominationStatus: isSelected ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA',
+              role: isSelected ? 'Penilai Luar 1 (Penilai 2)' : 'Penilai Luar',
+            );
+          }
         }).toList();
 
-        final selectedNominee = updatedPool.firstWhere(
+        final selectedNominees = updatedPool.where(
           (n) => n.nominationStatus == 'DIPERAKUKAN PGC',
-          orElse: () => updatedPool.first,
-        );
+        ).toList();
 
-        // Keep internal assessors and replace external nominee with selected nominee
+        // Keep internal assessors and replace external nominees with selected nominees
         final internalNominees = c.paper.examinerNominees.where((e) => !e.isExternal).toList();
-        final updatedNominees = [selectedNominee, ...internalNominees];
+        final updatedNominees = [...selectedNominees, ...internalNominees];
 
+        final slotLabel = targetAssessorSlot != null ? ' sebagai Penilai $targetAssessorSlot' : '';
         _addTimelineEvent(
           caseId: caseId,
           title: 'Perakuan Penilai Luar PGC',
-          description: 'PGC memperakukan ${selectedNominee.name} (${selectedNominee.institution}) dari senarai calon penilai luar cadangan penyelia.',
+          description: isPhd
+              ? 'PGC menetapkan $assessorName$slotLabel dari senarai calon penilai luar cadangan penyelia.'
+              : 'PGC memperakukan $assessorName dari senarai calon penilai luar cadangan penyelia.',
           actor: recordedBy,
           eventType: 'pgc_select_assessor',
           badgeVariant: OrbitBadgeVariant.success,
@@ -886,6 +1763,151 @@ class GovernanceViewModel extends ChangeNotifier {
     _masterPapers.removeWhere((key, value) => !value.isLocked);
     MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
     _lastSavedStatus = 'PGC Assessor recommendation updated for $caseId';
+    notifyListeners();
+  }
+
+  /// PGC Deliberation Action: Swap Penilai 2 & Penilai 3 assignments for a PhD Proposal Defence case
+  void swapPgcPhdAssessors({
+    required String caseId,
+    required String recordedBy,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final pool = List<ExaminerNominee>.from(c.paper.assessorProposalPool);
+        final endorsed = pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').toList();
+        if (endorsed.length >= 2) {
+          final nomA = endorsed[0];
+          final nomB = endorsed[1];
+          final isANom2 = nomA.role.contains('Penilai 2') || nomA.role.contains('Penilai Luar 1');
+
+          final updatedPool = pool.map((n) {
+            if (n.name == nomA.name) {
+              return n.copyWith(
+                role: isANom2 ? 'Penilai Luar 2 (Penilai 3)' : 'Penilai Luar 1 (Penilai 2)',
+              );
+            }
+            if (n.name == nomB.name) {
+              return n.copyWith(
+                role: isANom2 ? 'Penilai Luar 1 (Penilai 2)' : 'Penilai Luar 2 (Penilai 3)',
+              );
+            }
+            return n;
+          }).toList();
+
+          final updatedNominees = [
+            ...updatedPool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC'),
+            ...c.paper.examinerNominees.where((e) => !e.isExternal),
+          ];
+
+          _addTimelineEvent(
+            caseId: caseId,
+            title: 'Pertukaran Kedudukan Penilai 2 & Penilai 3 PGC',
+            description: 'PGC menukar kedudukan panel penilai luar: ${nomA.name} ⇄ ${nomB.name}.',
+            actor: recordedBy,
+            eventType: 'pgc_swap_assessors',
+            badgeVariant: OrbitBadgeVariant.info,
+          );
+
+          return c.copyWith(
+            paper: c.paper.copyWith(
+              assessorProposalPool: updatedPool,
+              examinerNominees: updatedNominees,
+            ),
+          );
+        }
+      }
+      return c;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    _lastSavedStatus = 'PGC Assessor 2 & 3 swapped for $caseId';
+    notifyListeners();
+  }
+
+  /// PGC Deliberation Action: Cancel/unendorse an assessor recommendation
+  void unendorsePgcAssessor({
+    required String caseId,
+    required String assessorName,
+    required String recordedBy,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final updatedPool = c.paper.assessorProposalPool.map((nominee) {
+          if (nominee.name == assessorName) {
+            return nominee.copyWith(
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              role: 'Penilai Luar',
+            );
+          }
+          return nominee;
+        }).toList();
+
+        final updatedNominees = [
+          ...updatedPool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC'),
+          ...c.paper.examinerNominees.where((e) => !e.isExternal),
+        ];
+
+        return c.copyWith(
+          paper: c.paper.copyWith(
+            assessorProposalPool: updatedPool,
+            examinerNominees: updatedNominees,
+          ),
+        );
+      }
+      return c;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    notifyListeners();
+  }
+
+  /// PGC Deliberation Action: Nominate / appoint an Internal Assessor (Penilai Dalam) for a Proposal Defence case
+  void nominatePgcInternalAssessor({
+    required String caseId,
+    required AcademicStaffProfile staffProfile,
+    required String recordedBy,
+  }) {
+    _cases = _cases.map((c) {
+      if (c.id == caseId) {
+        final internalNominee = ExaminerNominee(
+          name: staffProfile.name,
+          role: 'Penilai Dalam',
+          institution: staffProfile.institutionName.isNotEmpty ? staffProfile.institutionName : 'Open University Malaysia',
+          designation: staffProfile.academicRank,
+          qualification: staffProfile.qualification,
+          expertise: staffProfile.expertise.join(', '),
+          isExternal: false,
+          appointmentSource: 'LANTIKAN BAHARU',
+          nominationStatus: 'DIPERAKUKAN PGC',
+        );
+
+        // Keep external nominees and replace/add internal nominee
+        final externalNominees = c.paper.examinerNominees.where((e) => e.isExternal).toList();
+        final updatedNominees = [...externalNominees, internalNominee];
+
+        _addTimelineEvent(
+          caseId: caseId,
+          title: 'Pelantikan Penilai Dalam PGC',
+          description: 'PGC mencalonkan dan memperakukan ${internalNominee.name} sebagai Penilai Dalam semasa deliberasi mesyuarat.',
+          actor: recordedBy,
+          eventType: 'pgc_appoint_internal_assessor',
+          badgeVariant: OrbitBadgeVariant.success,
+        );
+
+        final updatedPaper = c.paper.copyWith(
+          examinerNominees: updatedNominees,
+        );
+
+        return c.copyWith(paper: updatedPaper);
+      }
+      return c;
+    }).toList();
+
+    _masterPapers.removeWhere((key, value) => !value.isLocked);
+    MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
+    _lastSavedStatus = 'Penilai Dalam dilantik untuk $caseId';
     notifyListeners();
   }
 
@@ -1387,6 +2409,11 @@ class GovernanceViewModel extends ChangeNotifier {
           readiness: hasAmendments
               ? 'PGC Endorsed via Circular (Pending Amendment)'
               : 'PGC Endorsed via Circular (Ready for MJPAU)',
+          proposedCycleCode: !hasAmendments ? activeMjpauCycleCode : c.proposedCycleCode,
+          pgcMeetingRef: c.pgcMeetingRef ?? GovernanceMeetingHelper.formatMeetingNumber(cr.cycleCode),
+          mjpauMeetingRef: !hasAmendments
+              ? (c.mjpauMeetingRef ?? GovernanceMeetingHelper.formatMeetingNumber(activeMjpauCycleCode))
+              : c.mjpauMeetingRef,
           pgcDecisionSnapshot: snapshot,
           circularResolution: updatedCr,
           paper: c.paper.copyWith(
@@ -1492,10 +2519,26 @@ class GovernanceViewModel extends ChangeNotifier {
     required String caseId,
     required String publishedBy,
   }) {
+    final target = _cases.firstWhere(
+      (c) => c.id == caseId,
+      orElse: () => throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      ),
+    );
+    if (!isEligibleForPgc(target)) {
+      throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      );
+    }
+
     _cases = _cases.map((c) {
       if (c.id == caseId) {
         final updatedPaper = c.paper.copyWith(
           publicationState: 'Published for PGC Pre-Read',
+          status: 'Published',
+          isLocked: true,
+          finalisedDate: '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026',
+          finalisedBy: publishedBy,
         );
 
         _addTimelineEvent(
@@ -1507,7 +2550,10 @@ class GovernanceViewModel extends ChangeNotifier {
           badgeVariant: OrbitBadgeVariant.info,
         );
 
-        return c.copyWith(paper: updatedPaper);
+        return c.copyWith(
+          paper: updatedPaper,
+          stage: GovernanceStage.pgcScheduled,
+        );
       }
       return c;
     }).toList();
@@ -1914,8 +2960,23 @@ class GovernanceViewModel extends ChangeNotifier {
               : (isApproved ? 'Approved by MJPAU' : 'Decision Recorded ($decisionOutcome)'),
           paper: committee == CommitteeType.pgc
               ? c.paper.copyWith(
+                  version: 'V02',
                   status: decisionOutcome,
                   isLocked: true,
+                  finalisedDate: '${DateTime.now().day.toString().padLeft(2, "0")} Sep 2026',
+                  finalisedBy: recordedBy,
+                  versionHistory: [
+                    ...c.paper.versionHistory,
+                    if (!c.paper.versionHistory.any((v) => v.version == 'V01'))
+                      PaperVersionSnapshot(
+                        version: 'V01',
+                        generatedDate: c.paper.generatedDate.isNotEmpty ? c.paper.generatedDate : '05 Sep 2026, 10:00 AM',
+                        finalisedDate: '28 Sep 2026, 10:00 AM',
+                        finalisedBy: 'PGC Secretariat / Pre-Deliberation Draft',
+                        summaryChanges: 'Draft Kertas Cadangan asal sebelum deliberasi PGC disimpan dalam repositori fakulti untuk rekod.',
+                        contentSummary: '${c.paper.paperTitle} (Draf Pra-Mesyuarat)',
+                      ),
+                  ],
                 )
               : c.paper,
         );
@@ -2469,6 +3530,15 @@ class GovernanceViewModel extends ChangeNotifier {
           decisionRecordId: decisionRecord.id,
         );
 
+        final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(header.mjpauCycle);
+        final lockedCasePaper = c.paper.copyWith(
+          isLocked: true,
+          status: 'Approved by MJPAU $meetingNum (Locked)',
+          publicationState: 'Approved by MJPAU $meetingNum (Locked)',
+          finalisedDate: header.meetingDate,
+          finalisedBy: header.verifiedBy,
+        );
+
         return c.copyWith(
           stage: nextStage,
           mjpauDecisionSnapshot: mjpauSnap,
@@ -2477,24 +3547,33 @@ class GovernanceViewModel extends ChangeNotifier {
           operationalHandoff: handoff,
           panelTracking: handoff?.panelTracking,
           readiness: readinessText,
+          paper: lockedCasePaper,
         );
       }
       return c;
     }).toList();
 
-    // Update MJPAU cycle status in cycles list
+    final meetingNum = GovernanceMeetingHelper.formatMeetingNumber(header.mjpauCycle);
+
+    // Update MJPAU & upstream PGC cycle statuses to completed & locked
     _cycles = _cycles.map((cyc) {
       if (cyc.cycleCode == header.mjpauCycle) {
         return cyc.copyWith(
           status: CycleLifecycleStatus.completed,
           decisionCompletionStatus: '${caseDecisions.length} / ${caseDecisions.length} Decisions Recorded',
-          paperBundleStatus: 'Minutes Confirmed (${header.minutesReference})',
+          paperBundleStatus: 'Approved by MJPAU $meetingNum · Locked & Archived',
+        );
+      }
+      if (cyc.committee == CommitteeType.pgc && cyc.cycleCode == activePgcCycleCode) {
+        return cyc.copyWith(
+          status: CycleLifecycleStatus.completed,
+          paperBundleStatus: 'Concluded & Locked (MJPAU $meetingNum)',
         );
       }
       return cyc;
     }).toList();
 
-    // Update MJPAU Master Paper status to Keputusan MJPAU Direkodkan
+    // Permanently lock BOTH MJPAU Master Paper & upstream PGC Master Paper (global + affected faculties)
     final paperKey = 'mjpau_${header.mjpauCycle}';
     final existingPaper = _masterPapers[paperKey] ?? getMasterPaper(CommitteeType.mjpau, cycleCode: header.mjpauCycle);
     _masterPapers[paperKey] = existingPaper.copyWith(
@@ -2504,8 +3583,55 @@ class GovernanceViewModel extends ChangeNotifier {
       finalisedBy: header.verifiedBy,
     );
 
+    final pgcCode = activePgcCycleCode;
+    final existingPgcPaper = _masterPapers['pgc_$pgcCode'] ?? getMasterPaper(CommitteeType.pgc, cycleCode: pgcCode);
+    final lockedPgcMaster = existingPgcPaper.copyWith(
+      status: 'Concluded & Locked (MJPAU $meetingNum)',
+      isLocked: true,
+      finalisedDate: header.meetingDate,
+      finalisedBy: header.verifiedBy,
+    );
+    _masterPapers['pgc_$pgcCode'] = lockedPgcMaster;
+    _masterPapers['pgc_PGC Cycle 09/2026'] = lockedPgcMaster;
+
+    // Persist updated cases & cycles BEFORE writing to secondary storage services
+    // so SharedStorageService listeners never reload stale pre-decision snapshots.
     MockGovernanceRepository.persistCases(_cases);
     MockGovernanceRepository.persistCycles(_cycles);
+
+    // Group decided cases by faculty and transfer both PGC & MJPAU papers to Past Papers Archive
+    final decidedCases = _cases.where((c) => caseDecisions.containsKey(c.id)).toList();
+    final affectedFaculties = <String>{for (final c in decidedCases) c.facultyShort};
+    for (final short in affectedFaculties) {
+      final facFull = OrbitFaculty.fullName(short);
+      final facCount = decidedCases.where((c) => c.facultyShort == short).length;
+      final facMjpau = getMasterPaper(CommitteeType.mjpau, cycleCode: header.mjpauCycle, faculty: facFull);
+      _masterPapers['mjpau_${short}_${header.mjpauCycle}'] = facMjpau.copyWith(
+        status: 'Approved by MJPAU $meetingNum (Locked)',
+        isLocked: true,
+        finalisedDate: header.meetingDate,
+        finalisedBy: header.verifiedBy,
+      );
+      final facPgc = getMasterPaper(CommitteeType.pgc, cycleCode: pgcCode, faculty: facFull);
+      _masterPapers['pgc_${short}_$pgcCode'] = facPgc.copyWith(
+        status: 'Concluded & Locked (MJPAU $meetingNum)',
+        isLocked: true,
+        finalisedDate: header.meetingDate,
+        finalisedBy: header.verifiedBy,
+      );
+
+      ArchivedCommitteePaperService.instance.archiveConcludedCyclePapers(
+        mjpauCycleCode: header.mjpauCycle,
+        pgcCycleCode: pgcCode,
+        facultyCode: short,
+        facultyName: facFull,
+        minutesReference: header.minutesReference,
+        meetingDate: header.meetingDate,
+        totalCases: facCount,
+        recordedBy: header.recordedBy,
+      );
+    }
+
     _lastSavedStatus = 'MJPAU per-case outcomes recorded ($approvedCount Diluluskan, $conditionalCount Bersyarat, $deferredCount Ditangguhkan, $rejectedCount Ditolak)';
     notifyListeners();
     return true;
@@ -2802,6 +3928,127 @@ class GovernanceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Executes the next actionable (or specified) post-MJPAU operational handoff step,
+  /// dispatching official letters/notifications, updating Task Board progress, and syncing
+  /// downstream Assessor appointments only after post-MJPAU execution.
+  bool executeNextOperationalHandoffStep({
+    required String caseId,
+    String? taskId,
+    required String actor,
+    String? notes,
+  }) {
+    final targetCase = _cases
+        .where((c) => c.id == caseId || c.orbitCaseRef == caseId || c.candidateId == caseId)
+        .firstOrNull;
+    if (targetCase == null || targetCase.operationalHandoff == null) {
+      return false;
+    }
+
+    final handoff = targetCase.operationalHandoff!;
+    HandoffTask? targetTask;
+    if (taskId != null && taskId.isNotEmpty) {
+      targetTask = handoff.tasks.where((t) => t.id == taskId).firstOrNull;
+    } else {
+      targetTask = handoff.tasks
+          .where((t) => !t.isCompleted && t.isActionable(handoff.tasks))
+          .firstOrNull;
+    }
+
+    if (targetTask == null || targetTask.isCompleted || !targetTask.isActionable(handoff.tasks)) {
+      return false;
+    }
+
+    final shortRef = targetCase.orbitCaseRef.isNotEmpty ? targetCase.orbitCaseRef : targetCase.id;
+    final evidenceRef = 'EXEC-$shortRef-${targetTask.id.split('-').last}';
+    final effectiveNotes = (notes != null && notes.trim().isNotEmpty)
+        ? notes.trim()
+        : 'Executed "${targetTask.title}" and issued official OUMGC notifications by $actor.';
+
+    updateHandoffTaskStatus(
+      caseId: targetCase.id,
+      taskId: targetTask.id,
+      isCompleted: true,
+      notes: effectiveNotes,
+      actor: actor,
+      evidenceReference: evidenceRef,
+    );
+
+    final updatedCase = _cases.where((c) => c.id == targetCase.id).firstOrNull;
+    final isProposalCase = targetCase.applicationType.contains('PGR12-1') ||
+        targetCase.applicationType.toLowerCase().contains('proposal defence');
+    final isReleaseStep = targetTask.title.toLowerCase().contains('appointment') ||
+        targetTask.title.toLowerCase().contains('letter') ||
+        targetTask.id.contains('T01') ||
+        targetTask.id.contains('APPT') ||
+        (updatedCase?.operationalHandoff?.tasks.every((t) => t.isCompleted) ?? false);
+
+    if (isProposalCase && isReleaseStep) {
+      AssessorAppointmentService.releaseAppointmentsForCandidate(
+        targetCase.candidateId,
+        actor: actor,
+      );
+      if (updatedCase != null) {
+        var tracking = updatedCase.effectivePanelTracking;
+        for (final m in tracking.members) {
+          if (m.appointmentStatus == NomineeAppointmentStatus.notReady ||
+              m.appointmentStatus == NomineeAppointmentStatus.readyToRelease) {
+            tracking = tracking.updateMember(
+              m.copyWith(
+                appointmentStatus: NomineeAppointmentStatus.released,
+                appointmentReleasedAt: DateTime.now().toIso8601String(),
+              ),
+            );
+          }
+        }
+        _cases = _cases.map((existing) {
+          if (existing.id == targetCase.id) {
+            return existing.copyWith(
+              panelTracking: tracking,
+              operationalHandoff: existing.operationalHandoff?.copyWith(panelTracking: tracking),
+            );
+          }
+          return existing;
+        }).toList();
+      }
+    }
+
+    if (SupervisionHandoffExecutionService.isSupervisionGovernanceCase(
+            targetCase) &&
+        updatedCase != null) {
+      if (targetTask.id.endsWith('-01')) {
+        SupervisionHandoffExecutionService.instance.dispatchSupervisionPackage(
+          updatedCase,
+          actor: actor,
+          remarks: notes,
+        );
+      } else if (targetTask.id.endsWith('-02')) {
+        final offer = SupervisionHandoffExecutionService.instance
+            .previewOrSyncFromCase(updatedCase);
+        if (!offer.isAccepted) {
+          SupervisionHandoffExecutionService.instance.acceptSupervisionOffer(
+            offer.offerId,
+            supervisorName:
+                '${offer.incomingSupervisorName} (Verified by $actor)',
+          );
+        }
+      }
+    }
+
+    _addTimelineEvent(
+      caseId: targetCase.id,
+      title: 'Official Execution Dispatched: ${targetTask.title}',
+      description: 'Formal execution & notification sent for ${targetCase.candidateName} (${targetCase.orbitCaseRef}). Evidence: $evidenceRef.',
+      actor: actor,
+      eventType: 'handoff_execution_dispatched',
+      badgeVariant: OrbitBadgeVariant.success,
+    );
+
+    MockGovernanceRepository.persistCases(_cases);
+    _lastSavedStatus = 'Executed step "${targetTask.title}" for ${targetCase.candidateName} ($evidenceRef)';
+    notifyListeners();
+    return true;
+  }
+
   /// Canonical Stage Filtering for MJPAU Workspace
   List<GovernanceCase> getMjpauCases(String cycleCode, {String? stageTab}) {
     final inCycle = _cases.where((c) => c.assignedCycleCode == cycleCode || c.proposedCycleCode == cycleCode).toList();
@@ -3057,6 +4304,7 @@ class GovernanceViewModel extends ChangeNotifier {
 
   /// Official Faculty PGC Meeting Members for automated attendance
   List<CommitteeMember> get facultyPgcMembers => _repository.getFacultyPgcMembers();
+  List<CommitteeMember> getFacultyPgcMembers([String? faculty]) => _repository.getFacultyPgcMembers(faculty);
 
   OperationalHandoff _createHandoffPackage(
     GovernanceCase c,
@@ -3450,20 +4698,23 @@ class GovernanceViewModel extends ChangeNotifier {
     final code = cycleCode ?? defaultCycle;
     final facultyScope = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
         ? OrbitFaculty.fullName(faculty)
-        : 'Faculty of Education (FoE)';
+        : (_selectedFaculty != null && _selectedFaculty != 'All' && _selectedFaculty!.isNotEmpty)
+            ? OrbitFaculty.fullName(_selectedFaculty!)
+            : 'Faculty of Education (FoE)';
     final shortFac = OrbitFaculty.shortName(facultyScope);
     final facultyPaperKey = '${committee.name}_${shortFac}_$code';
-    final legacyPaperKey = '${committee.name}_$code';
 
     if (committee == CommitteeType.pgc) {
-      final existing = _masterPapers[facultyPaperKey] ?? _masterPapers[legacyPaperKey];
+      final existing = _masterPapers[facultyPaperKey];
       if (existing != null && existing.isLocked) {
         return existing;
       }
-      final allPgc = currentPgcCycleCases;
-      final sourceCases = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
-          ? allPgc.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList()
-          : allPgc;
+      final allPgc = _cases.where((c) =>
+        (c.assignedCycleCode == code || c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
+        (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
+      ).toList();
+      final sourceCases = allPgc.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList();
+      final members = getFacultyPgcMembers(facultyScope);
       final compiled = MasterCommitteePaper.compile(
         committee: committee,
         cycleCode: code,
@@ -3472,40 +4723,40 @@ class GovernanceViewModel extends ChangeNotifier {
         isLocked: existing?.isLocked ?? false,
         version: existing?.version ?? 'V01',
         history: existing?.versionHistory ?? const [],
-        presentMembers: facultyPgcMembers.where((m) => m.isPresent && !m.isSecretariat).toList(),
-        absentMembers: facultyPgcMembers.where((m) => !m.isPresent && !m.isSecretariat).toList(),
-        secretariatMembers: facultyPgcMembers.where((m) => m.isSecretariat).toList(),
+        presentMembers: members.where((m) => m.isPresent && !m.isSecretariat).toList(),
+        absentMembers: members.where((m) => !m.isPresent && !m.isSecretariat).toList(),
+        secretariatMembers: members.where((m) => m.isSecretariat).toList(),
       ).copyWith(
         status: existing?.status ?? 'Working PGC Paper',
       );
       _masterPapers[facultyPaperKey] = compiled;
-      _masterPapers[legacyPaperKey] = compiled;
       return compiled;
     } else {
-      final existing = _masterPapers[facultyPaperKey] ?? _masterPapers[legacyPaperKey];
+      final existing = _masterPapers[facultyPaperKey];
       if (existing != null) {
         return existing;
       }
       final pgcLocked = isPgcDeliberationClosed;
-      final allMjpau = currentMjpauCycleCases;
-      final sourceCases = (faculty != null && faculty != 'All' && faculty.isNotEmpty)
-          ? allMjpau.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList()
-          : allMjpau;
+      final allMjpau = _cases.where((c) =>
+        (c.proposedCycleCode == code || c.assignedCycleCode == code || c.id.startsWith('GOV-MJPAU-') || c.isReadyForMjpau) &&
+        (c.isGrandfatheredLegacyCase || c.pgcOutcome == PgcDeliberationOutcome.diperakukan || c.isReadyForMjpau)
+      ).toList();
+      final sourceCases = allMjpau.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList();
+      final members = getFacultyPgcMembers(facultyScope);
       final compiled = MasterCommitteePaper.compile(
         committee: committee,
         cycleCode: code,
         sourceCases: sourceCases,
         facultyName: facultyScope,
         isLocked: false,
-        presentMembers: facultyPgcMembers.where((m) => m.isPresent && !m.isSecretariat).toList(),
-        absentMembers: facultyPgcMembers.where((m) => !m.isPresent && !m.isSecretariat).toList(),
-        secretariatMembers: facultyPgcMembers.where((m) => m.isSecretariat).toList(),
+        presentMembers: members.where((m) => m.isPresent && !m.isSecretariat).toList(),
+        absentMembers: members.where((m) => !m.isPresent && !m.isSecretariat).toList(),
+        secretariatMembers: members.where((m) => m.isSecretariat).toList(),
       ).copyWith(
         status: pgcLocked ? 'Draft Ready' : 'Pending PGC Deliberation Closure',
       );
       if (pgcLocked || sourceCases.isNotEmpty) {
         _masterPapers[facultyPaperKey] = compiled;
-        _masterPapers[legacyPaperKey] = compiled;
       }
       return compiled;
     }
@@ -3757,6 +5008,8 @@ class GovernanceViewModel extends ChangeNotifier {
         return false;
       }
 
+
+
       // Upstream cases awaiting endorsement/verification/staging belong to the active PGC workspace
       if (c.stage == GovernanceStage.readyForPgc) {
         return true;
@@ -4002,11 +5255,6 @@ class GovernanceViewModel extends ChangeNotifier {
       throw StateError('Cannot mark Ready for PGC: ${verifyGuard.reason}');
     }
 
-    final transitionGuard = GovernanceGatekeeper.canTransition(c, GovernanceStage.readyForPgc);
-    if (!transitionGuard.isAllowed) {
-      throw StateError('Cannot transition case to Ready for PGC: ${transitionGuard.reason}');
-    }
-
     final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
     final record = OumgcVerificationRecord(
       verifierName: verifierName,
@@ -4024,6 +5272,12 @@ class GovernanceViewModel extends ChangeNotifier {
       },
     );
 
+    final transitionCandidate = c.copyWith(oumgcVerification: record);
+    final transitionGuard = GovernanceGatekeeper.canTransition(transitionCandidate, GovernanceStage.readyForPgc);
+    if (!transitionGuard.isAllowed) {
+      throw StateError('Cannot transition case to Ready for PGC: ${transitionGuard.reason}');
+    }
+
     _cases[idx] = c.copyWith(
       oumgcVerification: record,
       stage: GovernanceStage.readyForPgc,
@@ -4040,6 +5294,14 @@ class GovernanceViewModel extends ChangeNotifier {
       eventType: 'oumgc_verified',
       badgeVariant: OrbitBadgeVariant.success,
     );
+
+    // Synchronize authoritative state with ApplicationsViewModel
+    _applicationsViewModel?.verifyAndMarkReadyForPgc(
+      caseId,
+      pgcCycle: c.proposedCycleCode ?? 'PGC Cycle 09/2026',
+      notes: notes ?? '',
+    );
+
     notifyListeners();
   }
 
@@ -4085,12 +5347,32 @@ class GovernanceViewModel extends ChangeNotifier {
     required String publishedBy,
     String? meetingDate,
   }) {
+    // If a specific case is selected and ineligible, reject immediately
+    if (selectedCase != null && !isEligibleForPgc(selectedCase)) {
+      throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      );
+    }
+
     final short = OrbitFaculty.shortName(faculty).toUpperCase();
+    final matchingCases = _cases.where((c) =>
+      c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short
+    ).toList();
+
+    final eligibleCases = matchingCases.where((c) => isEligibleForPgc(c)).toList();
+
+    if (eligibleCases.isEmpty) {
+      throw StateError(
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+      );
+    }
+
     final nowStr = '${DateTime.now().day.toString().padLeft(2, '0')} Sep 2026';
 
     for (int i = 0; i < _cases.length; i++) {
       final c = _cases[i];
-      if ((c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short) && c.isReadyForPgcStaging) {
+      if ((c.faculty.toUpperCase().contains(short) || c.facultyShort.toUpperCase() == short) &&
+          isEligibleForPgc(c)) {
         final guard = GovernanceGatekeeper.canTransition(c, GovernanceStage.pgcScheduled);
         if (!guard.isAllowed) {
           continue;
@@ -4273,9 +5555,17 @@ class GovernanceViewModel extends ChangeNotifier {
       }
     }
 
+    final allConcluded = inMeetingCases.isNotEmpty &&
+        decPending == 0 &&
+        submitted == 0 &&
+        prep == 0 &&
+        (decRecorded + awaitingMin + minConfirmed + handoff) == inMeetingCases.length;
+
     String paperStatus;
     if (inMeetingCases.isEmpty && eligibleCases.isEmpty) {
       paperStatus = 'No Cases';
+    } else if (allConcluded) {
+      paperStatus = 'Approved & Locked';
     } else if (isSub || submitted > 0) {
       paperStatus = 'Submitted';
     } else if (inMeetingCases.isNotEmpty) {
@@ -4284,9 +5574,9 @@ class GovernanceViewModel extends ChangeNotifier {
       paperStatus = 'No Cases Selected';
     }
 
-    final submissionStatus = (isSub || submitted > 0)
-        ? 'Submitted to Secretariat'
-        : 'Not Submitted';
+    final submissionStatus = allConcluded
+        ? 'Approved by MJPAU ($meetingRef) · Locked'
+        : ((isSub || submitted > 0) ? 'Submitted to Secretariat' : 'Not Submitted');
 
     return FacultyMjpauSummary(
       faculty: OrbitFaculty.fullName(faculty),
@@ -4799,6 +6089,11 @@ class GovernanceViewModel extends ChangeNotifier {
       actor: actor,
       eventType: 'appointment_release',
       badgeVariant: OrbitBadgeVariant.info,
+    );
+
+    AssessorAppointmentService.releaseAppointmentsForCandidate(
+      c.candidateId,
+      actor: actor,
     );
 
     _syncOperationalTasks(caseId);

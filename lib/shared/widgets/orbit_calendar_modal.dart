@@ -3,6 +3,7 @@ import '../../design_system/orbit_colors.dart';
 import '../../design_system/orbit_spacing.dart';
 import '../../design_system/orbit_typography.dart';
 import 'orbit_badge.dart';
+import 'orbit_window_modal.dart';
 
 enum CalendarEventType {
   meeting,
@@ -152,13 +153,13 @@ class _OrbitCalendarModalState extends State<OrbitCalendarModal> {
     ),
     CalendarEvent(
       id: 'evt-03',
-      title: 'Priya Subramaniam - PhD Viva Voce',
+      title: 'Tan Wei Ming - EdD Viva Voce',
       type: CalendarEventType.vivaVoce,
       date: '18 Sep 2026',
       dayNumber: 18,
       time: '02:30 PM - 04:30 PM',
       venue: 'OUMGC Examination Hall 2',
-      chairpersonOrHost: 'Assoc. Prof. Dr. K. Lim',
+      chairpersonOrHost: 'Prof. Dr. Hamzah Ibrahim',
     ),
     CalendarEvent(
       id: 'evt-04',
@@ -182,13 +183,13 @@ class _OrbitCalendarModalState extends State<OrbitCalendarModal> {
     ),
     CalendarEvent(
       id: 'evt-06',
-      title: 'Tan Mei Ling - DBA Proposal Defence',
+      title: 'Ramesh A/L Surianarayanan - DBA Proposal Defence',
       type: CalendarEventType.proposalDefence,
       date: '28 Sep 2026',
       dayNumber: 28,
       time: '11:00 AM - 12:30 PM',
       venue: 'OUMGC Room B',
-      chairpersonOrHost: 'Dr. Maryam Ibrahim',
+      chairpersonOrHost: 'Prof. Dr. Ahmad Zaidi',
     ),
   ];
 
@@ -207,39 +208,17 @@ class _OrbitCalendarModalState extends State<OrbitCalendarModal> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final dialogWidth = (size.width * 0.85).clamp(800.0, 1100.0);
-    final dialogHeight = (size.height * 0.85).clamp(550.0, 720.0);
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(OrbitSpacing.lg),
-      child: Container(
-        width: dialogWidth,
-        height: dialogHeight,
-        decoration: BoxDecoration(
-          color: OrbitColors.surface,
-          borderRadius: OrbitSpacing.borderRadiusLg,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-          border: Border.all(color: OrbitColors.border, width: 1),
-        ),
-        child: Column(
-          children: [
-            // Modal Header
-            _buildModalHeader(context),
-            const Divider(height: 1, color: OrbitColors.border),
-
-            // Modal Body (Split: Calendar Grid on left, Agenda + Clash Panel on right)
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    return OrbitWindowModal(
+      title: 'Calendar & Meet — Operational Schedule',
+      subtitle: 'Postgraduate academic defences, committee meetings and clash detection',
+      titleIcon: Icons.calendar_month_outlined,
+      statusBadge: 'Google Calendar Synced',
+      statusBadgeVariant: OrbitBadgeVariant.success,
+      normalMaxWidth: 1160,
+      normalMaxHeight: 800,
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
                   // Left Side: Calendar View & Filters (60%)
                   Expanded(
                     flex: 60,
@@ -451,62 +430,7 @@ class _OrbitCalendarModalState extends State<OrbitCalendarModal> {
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildModalHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OrbitSpacing.lg,
-        vertical: OrbitSpacing.md,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(OrbitSpacing.xs),
-                decoration: BoxDecoration(
-                  color: OrbitColors.blueHorizon.withValues(alpha: 0.1),
-                  borderRadius: OrbitSpacing.borderRadiusMd,
-                ),
-                child: const Icon(
-                  Icons.calendar_month_outlined,
-                  size: 20,
-                  color: OrbitColors.blueHorizon,
-                ),
-              ),
-              const SizedBox(width: OrbitSpacing.sm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Calendar & Meet — Operational Schedule',
-                    style: OrbitTypography.pageTitle().copyWith(fontSize: 16),
-                  ),
-                  Text(
-                    'Postgraduate academic defences, committee meetings and clash detection',
-                    style: OrbitTypography.bodySmall(
-                      color: OrbitColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Close calendar',
-          ),
-        ],
-      ),
-    );
+            );
   }
 
   Widget _buildMonthGrid() {

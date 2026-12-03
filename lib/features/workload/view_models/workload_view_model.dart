@@ -40,7 +40,9 @@ class WorkloadViewModel extends ChangeNotifier {
 
   // Getters
   WorkloadSummaryMetrics get summaryMetrics => _summaryMetrics;
-  List<StaffWorkload> get staffWorkloads => _staffWorkloads;
+  List<StaffWorkload> get staffWorkloads => _staffWorkloads.where((s) => !s.isTenureEnded).toList();
+  List<StaffWorkload> get allStaffWorkloads => _staffWorkloads;
+  List<StaffWorkload> get offboardedStaffWorkloads => _staffWorkloads.where((s) => s.isTenureEnded).toList();
   List<TeamTask> get tasks => _tasks;
   ManHourCategoryBreakdown get manHourBreakdown => _manHourBreakdown;
   List<StaffManHourMetric> get staffManHours => _staffManHours;
@@ -58,7 +60,22 @@ class WorkloadViewModel extends ChangeNotifier {
     if (ownerName.isEmpty || targetName.isEmpty) return false;
     final oClean = ownerName.replaceAll('Officer', 'Staff').trim().toLowerCase();
     final tClean = targetName.replaceAll('Officer', 'Staff').trim().toLowerCase();
-    return oClean == tClean;
+    if (oClean == tClean) return true;
+    if (oClean.contains(tClean) || tClean.contains(oClean)) return true;
+    // Harmonize legacy Prototype Officer/Staff A-D strings to real OUMGC officers
+    if ((oClean.contains('munira') && (tClean.contains('prototype staff a') || tClean.contains('prototype staff c') || tClean.contains('mahmud'))) ||
+        (tClean.contains('munira') && (oClean.contains('prototype staff a') || oClean.contains('prototype staff c') || oClean.contains('mahmud')))) {
+      return true;
+    }
+    if ((oClean.contains('azrul') && tClean.contains('prototype staff b')) ||
+        (tClean.contains('azrul') && oClean.contains('prototype staff b'))) {
+      return true;
+    }
+    if ((oClean.contains('siti aminah') && tClean.contains('prototype staff d')) ||
+        (tClean.contains('siti aminah') && oClean.contains('prototype staff d'))) {
+      return true;
+    }
+    return false;
   }
 
   /// Tasks assigned to the currently active user (My Tasks view).
@@ -68,6 +85,17 @@ class WorkloadViewModel extends ChangeNotifier {
         .where((t) =>
             isMatchingStaff(t.primaryOwner, active) ||
             isMatchingStaff(t.backupOwner, active))
+        .toList();
+  }
+
+  /// Tasks assigned to a specific staff/officer member.
+  List<TeamTask> getTasksForStaff(String staffIdOrName) {
+    return _tasks
+        .where((t) =>
+            isMatchingStaff(t.primaryOwner, staffIdOrName) ||
+            isMatchingStaff(t.backupOwner, staffIdOrName) ||
+            t.primaryOwner.toLowerCase().contains(staffIdOrName.toLowerCase()) ||
+            t.backupOwner.toLowerCase().contains(staffIdOrName.toLowerCase()))
         .toList();
   }
 
@@ -203,6 +231,7 @@ class WorkloadViewModel extends ChangeNotifier {
     _manHourBreakdown = _repository.getManHourBreakdown();
     _staffManHours = List.of(_repository.getStaffManHours());
     _processComparisons = List.of(_repository.getProcessComparisons());
+    _updateSummaryMetrics();
   }
 
   void setTaskStatusFilter(String filter) {
@@ -234,6 +263,79 @@ class WorkloadViewModel extends ChangeNotifier {
   /// Reload tasks from repository (e.g. after newly generated governance handoffs).
   void reloadTasks() {
     _tasks = List.of(_repository.getInitialTasks());
+    _updateSummaryMetrics();
+    notifyListeners();
+  }
+
+  /// Add a temporary officer to the team workload roster
+  void addTemporaryOfficer({
+    required String name,
+    required String role,
+    double estimatedHours = 20.0,
+    int capacityPercentage = 40,
+    String? contractDuration,
+    String? startingDate,
+  }) {
+    final cleanName = name.trim();
+    final displayName = cleanName.toLowerCase().contains('(temp)')
+        ? cleanName
+        : '$cleanName (Temp)';
+    final id = 'temp-${DateTime.now().millisecondsSinceEpoch}';
+    final newOfficer = StaffWorkload(
+      id: id,
+      name: displayName,
+      role: role.isNotEmpty ? role : 'Temporary Research Operations Officer',
+      openTasks: 0,
+      dueSoon: 0,
+      overdue: 0,
+      estimatedHours: estimatedHours,
+      actualHours: 0.0,
+      capacityPercentage: capacityPercentage,
+      isTemporary: true,
+      startingDate: startingDate ?? '10 Nov 2026',
+    );
+    _staffWorkloads = [..._staffWorkloads, newOfficer];
+    notifyListeners();
+  }
+
+  /// Concludes tenure of an existing temporary officer, reallocating active open tasks while
+  /// permanently archiving and preserving all task history and completed audit logs.
+  void endTemporaryOfficerTenure({
+    required String staffId,
+    required String reason,
+    String reassignOpenTasksTo = 'Nor Munira Binti Mahmood',
+  }) {
+    final idx = _staffWorkloads.indexWhere((s) => s.id == staffId);
+    if (idx == -1) return;
+
+    final targetStaff = _staffWorkloads[idx];
+
+    // Reassign open/in-progress tasks to designated permanent staff member
+    _tasks = _tasks.map((task) {
+      final isAssigned = isMatchingStaff(task.primaryOwner, targetStaff.name) ||
+          isMatchingStaff(task.backupOwner, targetStaff.name);
+      final isOpen = task.status != TaskStatus.completed;
+      if (isAssigned && isOpen) {
+        return task.copyWith(
+          primaryOwner: reassignOpenTasksTo,
+          reassignReason: 'Tenure concluded: Transferred from ${targetStaff.name}. Reason: $reason',
+        );
+      }
+      return task;
+    }).toList();
+
+    MockWorkloadRepository.persistTasks(_tasks);
+
+    // Mark staff as offboarded / tenure ended (preserves record and task history)
+    _staffWorkloads[idx] = targetStaff.copyWith(
+      isTenureEnded: true,
+      tenureEndDate: '10 Nov 2026',
+      offboardRemarks: reason,
+      openTasks: 0,
+      dueSoon: 0,
+      overdue: 0,
+    );
+
     _updateSummaryMetrics();
     notifyListeners();
   }

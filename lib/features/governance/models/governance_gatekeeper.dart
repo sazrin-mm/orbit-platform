@@ -106,6 +106,18 @@ class GovernanceGatekeeper {
       if (!hasAssessorNominees) {
         blockers.add('Proposed assessor panel not recorded');
       } else if (allAssessors.isNotEmpty) {
+        final progUpper = c.programmeShortForm.toUpperCase();
+        final isPhd = progUpper.contains('PHD') || c.programme.toUpperCase().contains('PHILOSOPHY');
+        final isDoctoral = progUpper == 'DBA' || progUpper == 'EDD' || progUpper == 'DN' ||
+            progUpper.contains('DBA') || progUpper.contains('EDD') || progUpper.contains('DN');
+        final extCount = allAssessors.where((a) => a.isExternal).length;
+
+        if (isPhd && extCount < 3) {
+          blockers.add('PhD programmes require at least 3 proposed external assessors from supervisor (current: $extCount)');
+        } else if (isDoctoral && extCount < 2) {
+          blockers.add('Doctoral programmes (EdD, DN, DBA) require at least 2 proposed external assessors from supervisor (current: $extCount)');
+        }
+
         final hasExternal = allAssessors.any((a) => a.isExternal);
         final hasInternal = allAssessors.any((a) => !a.isExternal);
         if (!hasExternal) {
@@ -207,6 +219,37 @@ class GovernanceGatekeeper {
   }) {
     final currentStage = c.stage;
 
+    // Hard Gate: PGC Scheduled is never allowed for unverified modern cases
+    if (targetStage == GovernanceStage.pgcScheduled && !c.isGrandfatheredLegacyCase) {
+      if (!c.isPdEndorsed) {
+        return TransitionGuardResult.blocked(
+          'Program Director Gate: Case cannot be staged without Program Director Endorsement.',
+          ['Program Director endorsement missing'],
+        );
+      }
+      if (!c.isOumgcVerified || !c.isReadyForPgcStaging) {
+        return TransitionGuardResult.blocked(
+          'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+          ['OUMGC verification must be completed'],
+        );
+      }
+    }
+
+    if (targetStage == GovernanceStage.readyForPgc && !c.isGrandfatheredLegacyCase) {
+      if (!c.isPdEndorsed) {
+        return TransitionGuardResult.blocked(
+          'Program Director Gate: Case cannot enter Ready for PGC without Program Director Endorsement.',
+          ['Program Director endorsement missing'],
+        );
+      }
+      if (!c.isOumgcVerified) {
+        return TransitionGuardResult.blocked(
+          'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+          ['OUMGC verification must be completed'],
+        );
+      }
+    }
+
     // Idempotent self-transition is generally allowed
     if (currentStage == targetStage) {
       return TransitionGuardResult.allowed;
@@ -224,6 +267,12 @@ class GovernanceGatekeeper {
             ['Program Director endorsement missing'],
           );
         }
+        if (!c.isOumgcVerified) {
+          return TransitionGuardResult.blocked(
+            'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+            ['OUMGC verification missing'],
+          );
+        }
         final validation = validateApplicationCompleteness(c);
         if (!validation.isValid) {
           return TransitionGuardResult.blocked(
@@ -238,16 +287,10 @@ class GovernanceGatekeeper {
       // ----------------------------------------------------------------------
       case GovernanceStage.pgcScheduled:
         if (c.isGrandfatheredLegacyCase) return TransitionGuardResult.allowed;
-        if (!c.isPdEndorsed) {
+        if (!c.isPdEndorsed || !c.isOumgcVerified || !c.isReadyForPgcStaging) {
           return TransitionGuardResult.blocked(
-            'Program Director Gate: Case cannot be staged without Program Director Endorsement.',
-            ['Program Director endorsement missing'],
-          );
-        }
-        if (!c.isOumgcVerified) {
-          return TransitionGuardResult.blocked(
-            'OUMGC Verification Gate: Case cannot be staged without passing OUMGC Verification.',
-            ['OUMGC verification missing'],
+            'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+            ['OUMGC verification must be completed'],
           );
         }
         final validation = validateApplicationCompleteness(c);
@@ -399,9 +442,11 @@ class GovernanceGatekeeper {
 
   /// Evaluates PGC cycle staging eligibility.
   static TransitionGuardResult canStageForPgc(GovernanceCase c) {
-    if (!c.isReadyForPgcStaging) {
+    if (c.isGrandfatheredLegacyCase) return TransitionGuardResult.allowed;
+    if (!c.isReadyForPgcStaging || !c.isOumgcVerified) {
       return TransitionGuardResult.blocked(
-        'Case is not ready for PGC staging',
+        'PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.',
+        ['OUMGC verification must be completed'],
       );
     }
     final validation = validateApplicationCompleteness(c);

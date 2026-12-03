@@ -1,0 +1,36 @@
+{
+  "snapshotId": "ORB-SNAP-20261025-SAZRIN-PRE-RESET",
+  "captureTimestamp": "2026-10-25T03:34:56.752200Z",
+  "browserOrigin": "http://127.0.0.1:8080",
+  "chromeProfile": "Profile 10",
+  "targetCandidateId": "CGS-2026-PROP",
+  "targetApplicationId": "APP-2026-SAZRIN-PGR12-1",
+  "copiedLevelDbFiles": [
+    "000005.ldb",
+    "000548.ldb",
+    "000550.ldb",
+    "000552.ldb",
+    "000553.log",
+    "000554.ldb",
+    "CURRENT",
+    "LOCK",
+    "LOG",
+    "LOG.old",
+    "MANIFEST-000001"
+  ],
+  "identifiedStorageKeys": {
+    "assessor_accepted_APT-ASSESSOR-ZABEDA-SAZRIN": {
+      "file": "000548.ldb",
+      "status": "Accepted by Assoc. Prof. Dr. Zabeda Abdul Hamid (2026-10-18T09:38:00)"
+    },
+    "orbit_active_profile_id": {
+      "file": "000554.ldb",
+      "status": "Active persona profile present"
+    }
+  },
+  "payloadStatus": {
+    "orbit_proposal_payload::APP-2026-SAZRIN-PGR12-1::CGS-2026-PROP::v1.0": "MISSING / ABSENT IN STORAGE (Not backed up as bytes)",
+    "genuineDiskAssetAvailable": "assets/documents/Proposal for PD_Sazrin Bin Mohd.pdf (1,003,170 bytes, sha256: e75456805fa43b9b2ff9f1f626fd06f8a2a6653181c842a047a7f2db60f85b5e)"
+  },
+  "restoreInstructions": "To restore these scoped records in the event of an unintended side-effect: 1. Ensure Flutter dev server is stopped or hot-restartable. 2. Copy the files in raw_leveldb_copy/ back to Chrome User Data Profile 10 Local Storage leveldb/. 3. Clear orbit_sazrin_pgr12_1_simulation_reset_v1 sentinel."
+}

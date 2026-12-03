@@ -8,6 +8,7 @@ import '../../view_models/governance_view_model.dart';
 import 'committee_paper_preview_modal.dart';
 import 'master_paper_preview_modal.dart';
 import 'record_decision_modal.dart';
+import 'record_mjpau_outcome_modal.dart';
 
 /// Faculty-Scoped MJPAU Workspace with 8 Lifecycle Stages & Independent Paper Management
 class FacultyMjpauWorkspaceView extends StatefulWidget {
@@ -377,9 +378,10 @@ class _FacultyMjpauWorkspaceViewState extends State<FacultyMjpauWorkspaceView>
   }
 
   Widget _buildWorkspaceHeaderCard(FacultyMjpauSummary summary, String cycleCode) {
+    final isConcluded = summary.isConcluded;
     final isSubmitted = summary.isSubmitted;
     final canPreview = summary.selectedCasesCount > 0;
-    final canSubmit = !isSubmitted && summary.selectedCasesCount > 0;
+    final canSubmit = !isSubmitted && !isConcluded && summary.selectedCasesCount > 0;
 
     return OrbitCard(
       title: 'MJPAU Workspace — ${summary.facultyShort} (${summary.mjpauMeetingRef})',
@@ -395,8 +397,12 @@ class _FacultyMjpauWorkspaceViewState extends State<FacultyMjpauWorkspaceView>
             variant: OrbitBadgeVariant.secondary,
           ),
           OrbitBadge(
-            label: isSubmitted ? 'Submitted to Secretariat' : 'Draft / In Preparation',
-            variant: isSubmitted ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
+            label: isConcluded
+                ? 'Approved by MJPAU (${summary.mjpauMeetingRef}) · Locked'
+                : (isSubmitted ? 'Submitted to Secretariat' : 'Draft / In Preparation'),
+            variant: isConcluded
+                ? OrbitBadgeVariant.success
+                : (isSubmitted ? OrbitBadgeVariant.info : OrbitBadgeVariant.warning),
           ),
           Tooltip(
             message: canPreview
@@ -413,7 +419,21 @@ class _FacultyMjpauWorkspaceViewState extends State<FacultyMjpauWorkspaceView>
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
             ),
           ),
-          if (!isSubmitted)
+          if (isConcluded)
+            ElevatedButton.icon(
+              key: ValueKey('view_past_papers_archive_${summary.facultyShort}'),
+              onPressed: () => widget.viewModel.selectTab(5),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: OrbitColors.success,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.inventory_2_rounded, size: 14),
+              label: const Text('View in Past Papers Archive',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+            )
+          else if (!isSubmitted)
             Tooltip(
               message: canSubmit
                   ? 'Submit ${summary.facultyShort} paper to Secretariat'
@@ -431,7 +451,29 @@ class _FacultyMjpauWorkspaceViewState extends State<FacultyMjpauWorkspaceView>
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             )
-          else
+          else ...[
+            Tooltip(
+              message: 'Record official MJPAU decisions for ${summary.facultyShort} submitted cases',
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  RecordMjpauOutcomeModal.show(
+                    context,
+                    viewModel: widget.viewModel,
+                    initialCycleCode: cycleCode,
+                    facultyFilter: widget.faculty,
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: OrbitColors.blueHorizon,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.gavel_rounded, size: 14),
+                label: const Text('Record Decisions',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+            ),
             ElevatedButton.icon(
               onPressed: () => _showAuthorisedRevisionDialog(context, cycleCode),
               style: ElevatedButton.styleFrom(
@@ -444,6 +486,7 @@ class _FacultyMjpauWorkspaceViewState extends State<FacultyMjpauWorkspaceView>
               label: const Text('Create Revision',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
             ),
+          ],
         ],
       ),
       padding: const EdgeInsets.all(OrbitSpacing.md),

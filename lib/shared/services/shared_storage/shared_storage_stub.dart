@@ -5,13 +5,27 @@ class SharedStorageService {
   static final Map<String, String> _inMemoryStore = {};
   static final Set<VoidCallback> _listeners = {};
 
+  static bool simulateWriteFailure = false;
+
   static String? getString(String key) {
     return _inMemoryStore[key];
   }
 
-  static void setString(String key, String value) {
-    _inMemoryStore[key] = value;
-    _notifyListeners();
+  static bool setString(String key, String value) {
+    if (simulateWriteFailure) {
+      return false;
+    }
+    try {
+      _inMemoryStore[key] = value;
+      _notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static List<String> getAllKeys() {
+    return _inMemoryStore.keys.toList();
   }
 
   static void remove(String key) {

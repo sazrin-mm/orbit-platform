@@ -1,0 +1,20 @@
+{
+  "sampleUnrelatedApplications": [
+    {
+      "id": "APP-2026-01",
+      "candidate": "Nurul Ain binti Hassan",
+      "faculty": "FTAS"
+    },
+    {
+      "id": "APP-2026-02",
+      "candidate": "Chong Wei Kang",
+      "faculty": "FBM"
+    },
+    {
+      "id": "APP-2026-03",
+      "candidate": "Ahmad Fauzi bin Ismail",
+      "faculty": "FoE"
+    }
+  ],
+  "preservationRequirement": "ZERO MUTATION TO ANY UNRELATED CANDIDATE, APPLICATION, OR GOVERNANCE CASE"
+}

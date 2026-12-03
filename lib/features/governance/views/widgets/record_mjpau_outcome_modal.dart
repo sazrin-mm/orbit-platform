@@ -11,17 +11,20 @@ class RecordMjpauOutcomeModal extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.initialCycleCode,
+    this.facultyFilter,
     this.onRecorded,
   });
 
   final GovernanceViewModel viewModel;
   final String? initialCycleCode;
+  final String? facultyFilter;
   final VoidCallback? onRecorded;
 
   static Future<void> show(
     BuildContext context, {
     required GovernanceViewModel viewModel,
     String? initialCycleCode,
+    String? facultyFilter,
     VoidCallback? onRecorded,
   }) {
     return showDialog(
@@ -30,6 +33,7 @@ class RecordMjpauOutcomeModal extends StatefulWidget {
       builder: (context) => RecordMjpauOutcomeModal(
         viewModel: viewModel,
         initialCycleCode: initialCycleCode,
+        facultyFilter: facultyFilter,
         onRecorded: onRecorded,
       ),
     );
@@ -87,12 +91,15 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
     _recordedByController = TextEditingController(text: 'Encik Hafiz bin Yusof (Pegawai Urus Setia Pascasiswazah)');
     _verifiedByController = TextEditingController(text: 'Prof. Dato’ Dr. Mansor Fadzil (Chair, MJPAU)');
 
-    final cases = widget.viewModel.currentMjpauCycleCases;
+    final cases = widget.viewModel.getMjpauCasesForOutcomeModal(
+      cycleCode: effectiveCycle,
+      facultyFilter: widget.facultyFilter,
+    );
     for (final c in cases) {
       _caseOutcomes[c.id] = 'Diluluskan';
       _caseReturnPoints[c.id] = 'Programme / Faculty';
       _caseRemarksControllers[c.id] = TextEditingController(
-        text: 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC FoE.',
+        text: 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC ${c.facultyShort}.',
       );
     }
   }
@@ -125,7 +132,12 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
         } else if (_batchDecision == 'Tidak Diluluskan / Ditolak') {
           _caseRemarksControllers[key]?.text = 'Tidak diluluskan oleh jawatankuasa.';
         } else {
-          _caseRemarksControllers[key]?.text = 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC FoE.';
+          final matchCase = widget.viewModel.getMjpauCasesForOutcomeModal(
+            cycleCode: _cycleController.text,
+            facultyFilter: widget.facultyFilter,
+          ).where((c) => c.id == key).firstOrNull;
+          final facShort = matchCase?.facultyShort ?? 'FBM';
+          _caseRemarksControllers[key]?.text = 'Diluluskan oleh MJPAU $meetingNum mengikut syor PGC $facShort.';
         }
       }
     });
@@ -188,7 +200,10 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
 
   @override
   Widget build(BuildContext context) {
-    final mjpauCases = widget.viewModel.currentMjpauCycleCases;
+    final mjpauCases = widget.viewModel.getMjpauCasesForOutcomeModal(
+      cycleCode: _cycleController.text,
+      facultyFilter: widget.facultyFilter,
+    );
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: OrbitSpacing.borderRadiusLg),
@@ -637,19 +652,21 @@ class _RecordMjpauOutcomeModalState extends State<RecordMjpauOutcomeModal> {
                 children: [
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                    child: Text(mjpauCases.isEmpty ? 'Close (Decisions Already Locked)' : 'Cancel'),
                   ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
-                    onPressed: _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: OrbitColors.blueHorizon,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  if (mjpauCases.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    ElevatedButton.icon(
+                      onPressed: _submit,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: OrbitColors.blueHorizon,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                      ),
+                      icon: const Icon(Icons.check_circle_rounded, size: 16),
+                      label: const Text('Confirm & Record Official MJPAU Decisions', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                     ),
-                    icon: const Icon(Icons.check_circle_rounded, size: 16),
-                    label: const Text('Confirm & Record Official MJPAU Decisions', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                  ),
+                  ],
                 ],
               ),
             ],

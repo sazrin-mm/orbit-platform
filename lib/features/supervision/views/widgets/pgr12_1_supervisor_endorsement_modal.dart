@@ -6,6 +6,9 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
 import '../../../applications/models/application_models.dart';
 import '../../../applications/view_models/applications_view_model.dart';
+import '../../models/academic_report_forms.dart';
+import '../../../../canonical/services/proposal_payload_repository.dart';
+import 'pgr12_1_proposal_viewer_modal.dart';
 
 /// Modal for Main Supervisor endorsing PGR12-1 Proposal Defence readiness.
 class Pgr121SupervisorEndorsementModal extends StatefulWidget {
@@ -60,13 +63,29 @@ class _Pgr121SupervisorEndorsementModalState
     super.initState();
     _remarksController = TextEditingController(
       text:
-          'Candidate has completed Chapters 1 to 3 with rigorous research methodology and conceptual framework. Similarity index of ${widget.applicationCase.turnitinSimilarity ?? 14.5}% verified compliant. Ready for Proposal Defence.',
+          'Candidate has completed Chapters 1 to 3 with rigorous research methodology and conceptual framework. Ready for Proposal Defence.',
     );
-    _extAssessorNameController = TextEditingController(text: 'Prof. Dr. Sulaiman bin Hassan');
+    _extAssessorNameController = TextEditingController(text: 'Prof. Dr. Kenneth Tan');
     _extAssessorInstController = TextEditingController(text: 'Universiti Malaya (UM)');
-    _extAssessorQualController = TextEditingController(text: 'PhD in Educational Leadership');
+    _extAssessorQualController = TextEditingController(text: 'PhD in Management & Business (UM)');
     _extAssessorExpertiseController =
-        TextEditingController(text: 'Educational Leadership, Quantitative Modeling');
+        TextEditingController(text: 'Strategic Management, Public Sector Performance');
+
+    final actualWords = widget.applicationCase.actualWordCount;
+    final proposalFile = ProposalPayloadRepository.getProposalFileForCandidate(
+      widget.applicationCase.candidateId,
+      applicationId: widget.applicationCase.id,
+    );
+    if (_hasIdentityMismatch) {
+      final marker = proposalFile.detectedConflictingMarker;
+      _errorMessage = marker != null && marker.isNotEmpty
+          ? 'Supervisor endorsement blocked: Detected conflicting candidate marker "$marker" in uploaded proposal. OUMGC review is required.'
+          : 'Supervisor endorsement blocked: Uploaded proposal identity does not match this candidate. OUMGC review is required.';
+    } else if (!isValidPgr12WordCount(actualWords)) {
+      _errorMessage = (actualWords == null || actualWords <= 0)
+          ? 'Validation Notice: Candidate actual word count is required (compulsory minimum 30,000 words; reference range: 30,000–35,000 words). Supervisor endorsement is blocked until word count is provided.'
+          : 'Validation Notice: Candidate actual proposal word count ($actualWords words) is below compulsory minimum (30,000 words; reference range: 30,000–35,000 words). Supervisor endorsement is blocked.';
+    }
   }
 
   @override
@@ -79,7 +98,36 @@ class _Pgr121SupervisorEndorsementModalState
     super.dispose();
   }
 
+  bool get _hasIdentityMismatch {
+    final file = ProposalPayloadRepository.getProposalFileForCandidate(
+      widget.applicationCase.candidateId,
+      applicationId: widget.applicationCase.id,
+    );
+    return file.hasIdentityMismatch;
+  }
+
+  bool get _isWordCountValid => isValidPgr12WordCount(widget.applicationCase.actualWordCount);
+
   void _endorse() {
+    final proposalFile = ProposalPayloadRepository.getProposalFileForCandidate(
+      widget.applicationCase.candidateId,
+      applicationId: widget.applicationCase.id,
+    );
+    if (_hasIdentityMismatch) {
+      final marker = proposalFile.detectedConflictingMarker;
+      setState(() => _errorMessage = marker != null && marker.isNotEmpty
+          ? 'Supervisor endorsement blocked: Detected conflicting candidate marker "$marker" in uploaded proposal. OUMGC review is required.'
+          : 'Supervisor endorsement blocked: Uploaded proposal identity does not match this candidate. OUMGC review is required.');
+      return;
+    }
+    if (!_isWordCountValid) {
+      final actualWords = widget.applicationCase.actualWordCount;
+      final msg = (actualWords == null || actualWords <= 0)
+          ? 'Supervisor endorsement blocked: Candidate actual proposal word count is missing. Compulsory minimum 30,000 words is required (reference range: 30,000–35,000 words).'
+          : 'Supervisor endorsement blocked: Candidate actual proposal word count ($actualWords words) is below compulsory minimum (30,000 words; reference range: 30,000–35,000 words).';
+      setState(() => _errorMessage = msg);
+      return;
+    }
     if (_remarksController.text.trim().isEmpty) {
       setState(() => _errorMessage = 'Supervisor professional remarks are required.');
       return;
@@ -197,14 +245,16 @@ class _Pgr121SupervisorEndorsementModalState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
                             Text(
                               'PGR12-1 — Proposal Defence Readiness Endorsement',
                               style: OrbitTypography.sectionTitle(color: OrbitColors.textPrimary)
                                   .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                             ),
-                            const SizedBox(width: 8),
                             const OrbitBadge(label: 'Supervisor Action', variant: OrbitBadgeVariant.warning),
                           ],
                         ),
@@ -258,8 +308,36 @@ class _Pgr121SupervisorEndorsementModalState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('1. SUBMITTED RESEARCH PROPOSAL & SIMILARITY',
-                            style: OrbitTypography.subsectionTitle()),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text('1. SUBMITTED RESEARCH PROPOSAL',
+                                  style: OrbitTypography.subsectionTitle()),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('endorsement_view_submitted_proposal_button'),
+                              onPressed: () {
+                                final propDoc = app.documents
+                                    .where((d) => d.name.toLowerCase().contains('proposal'))
+                                    .firstOrNull;
+                                Pgr12_1ProposalViewerModal.show(
+                                  context,
+                                  candidateName: app.candidateName,
+                                  candidateId: app.candidateId,
+                                  programme: app.programme,
+                                  faculty: 'Faculty of Business & Management',
+                                  researchTitle: app.titleControl.activeTitle,
+                                  documentName: propDoc?.name ?? 'Proposal document not available',
+                                  isDocumentAvailable: propDoc != null,
+                                  applicationId: app.id,
+                                  applicationStage: app.stage,
+                                );
+                              },
+                              icon: const Icon(Icons.description_outlined, size: 14),
+                              label: const Text('View Submitted Proposal', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: OrbitSpacing.sm),
                         Text(
                           app.titleControl.activeTitle,
@@ -270,12 +348,28 @@ class _Pgr121SupervisorEndorsementModalState
                           spacing: 12,
                           runSpacing: 8,
                           children: [
-                            OrbitBadge(
-                              label: 'Turnitin: ${app.turnitinSimilarity ?? 14.5}% (<30% Compliant)',
-                              variant: OrbitBadgeVariant.success,
+                            Builder(
+                              builder: (context) {
+                                final wc = app.actualWordCount;
+                                if (wc == null || wc <= 0) {
+                                  return const OrbitBadge(
+                                    label: 'Proposal Word Count: Pending Candidate Word Count (30,000–35,000 required)',
+                                    variant: OrbitBadgeVariant.warning,
+                                  );
+                                } else if (wc < 30000) {
+                                  return OrbitBadge(
+                                    label: 'Proposal Word Count: $wc words (Non-Compliant · Min. 30,000 required)',
+                                    variant: OrbitBadgeVariant.critical,
+                                  );
+                                }
+                                return OrbitBadge(
+                                  label: 'Proposal Word Count: $wc words (Compliant: Min. 30,000 met · Ref. 30,000–35,000)',
+                                  variant: OrbitBadgeVariant.success,
+                                );
+                              },
                             ),
                             OrbitBadge(
-                              label: 'Word Count: ${app.titleControl.wordCount} words (<=16 Limit)',
+                              label: 'Title Word Count: ${app.titleControl.wordCount} words (<=16 Limit)',
                               variant: OrbitBadgeVariant.primary,
                             ),
                             OrbitBadge(
@@ -295,11 +389,14 @@ class _Pgr121SupervisorEndorsementModalState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
                             Text('2. PROPOSED EXTERNAL ASSESSOR NOMINEE',
                                 style: OrbitTypography.subsectionTitle()),
-                            const Spacer(),
                             const OrbitBadge(label: 'Main Supervisor Role', variant: OrbitBadgeVariant.primary),
                           ],
                         ),
@@ -380,27 +477,34 @@ class _Pgr121SupervisorEndorsementModalState
                           ),
                         ),
                         const SizedBox(height: OrbitSpacing.sm),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Proposal Manuscript Chapters 1-3 academically sound and complete', style: TextStyle(fontSize: 12)),
-                          value: _isProposalVerified,
-                          onChanged: (v) => setState(() => _isProposalVerified = v ?? true),
-                        ),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Originality verified and similarity report approved (<30%)', style: TextStyle(fontSize: 12)),
-                          value: _isOriginalityVerified,
-                          onChanged: (v) => setState(() => _isOriginalityVerified = v ?? true),
-                        ),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('I certify that the candidate is ready for formal Proposal Defence',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                          value: _isReadinessCertified,
-                          onChanged: (v) => setState(() => _isReadinessCertified = v ?? true),
+                        Material(
+                          type: MaterialType.transparency,
+                          child: Column(
+                            children: [
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Proposal Manuscript Chapters 1-3 academically sound and complete', style: TextStyle(fontSize: 12)),
+                                value: _isProposalVerified,
+                                onChanged: (v) => setState(() => _isProposalVerified = v ?? true),
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Proposal formatting and presentation compliance verified (13 items)', style: TextStyle(fontSize: 12)),
+                                value: _isOriginalityVerified,
+                                onChanged: (v) => setState(() => _isOriginalityVerified = v ?? true),
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('I certify that the candidate is ready for formal Proposal Defence',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                value: _isReadinessCertified,
+                                onChanged: (v) => setState(() => _isReadinessCertified = v ?? true),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -417,8 +521,11 @@ class _Pgr121SupervisorEndorsementModalState
                 color: OrbitColors.surfaceSubdued,
                 borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   OutlinedButton.icon(
                     onPressed: _returnForRevision,
@@ -433,12 +540,14 @@ class _Pgr121SupervisorEndorsementModalState
                       ),
                       const SizedBox(width: OrbitSpacing.md),
                       ElevatedButton.icon(
-                        onPressed: _endorse,
+                        onPressed: (_isWordCountValid && !_hasIdentityMismatch) ? _endorse : null,
                         icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
                         label: const Text('Endorse for Proposal Defence'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: OrbitColors.blueHorizon,
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFFE2E8F0),
+                          disabledForegroundColor: const Color(0xFF94A3B8),
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                         ),
                       ),

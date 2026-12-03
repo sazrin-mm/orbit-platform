@@ -15,6 +15,8 @@ class PresentationWindowService {
     required String documentId,
     String? version,
     String? cycleCode,
+    String? faculty,
+    bool? isAdmin,
     VoidCallback? onDirectFallback,
   }) {
     final queryParams = <String, String>{
@@ -27,6 +29,12 @@ class PresentationWindowService {
     if (cycleCode != null) {
       queryParams['cycle'] = cycleCode;
     }
+    if (faculty != null && faculty.isNotEmpty) {
+      queryParams['faculty'] = faculty;
+    }
+    if (isAdmin != null) {
+      queryParams['admin'] = isAdmin.toString();
+    }
 
     final queryString = Uri(queryParameters: queryParams).query;
     final presentationRoute = 'presentation?$queryString';
@@ -37,7 +45,10 @@ class PresentationWindowService {
       final normalizedCycle = (cycleCode ?? 'PGC_09_2026')
           .toUpperCase()
           .replaceAll(RegExp(r'[^A-Z0-9]'), '_');
-      final windowName = 'ORBIT_PGC_PRESENTATION_$normalizedCycle';
+      final facCode = (faculty != null && faculty.isNotEmpty)
+          ? faculty.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_')
+          : 'ALL';
+      final windowName = 'ORBIT_PGC_PRESENTATION_${facCode}_$normalizedCycle';
 
       final success = launchWebWindow(presentationRoute, windowName, windowFeatures);
 

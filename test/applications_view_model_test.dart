@@ -1,33 +1,36 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_platform/features/applications/models/application_models.dart';
 import 'package:orbit_platform/features/applications/view_models/applications_view_model.dart';
+import 'package:orbit_platform/features/supervision/models/academic_report_forms.dart';
+import 'package:orbit_platform/shared/services/shared_storage/shared_storage.dart';
 
 void main() {
   group('ApplicationsViewModel Unit Tests (ORB-UI-M02)', () {
     late ApplicationsViewModel viewModel;
 
     setUp(() {
+      SharedStorageService.clear();
       viewModel = ApplicationsViewModel();
     });
 
-    test('Initializes with 12 mock applications spanning 5 faculties', () {
-      expect(viewModel.applications.length, equals(12));
-      expect(viewModel.filteredApplications.length, equals(12));
+    test('Initializes with 15 mock applications spanning 5 faculties', () {
+      expect(viewModel.applications.length, equals(15));
+      expect(viewModel.filteredApplications.length, equals(14));
       expect(viewModel.selectedCase, isNull);
     });
 
     test('Calculates summary metric counters accurately', () {
-      expect(viewModel.activeApplicationsCount, equals(12));
-      expect(viewModel.oumgcActionRequiredCount, equals(4));
+      expect(viewModel.activeApplicationsCount, equals(14));
+      expect(viewModel.oumgcActionRequiredCount, equals(5));
       expect(viewModel.waitingExternalFacultyCount, equals(4));
       expect(viewModel.blockedIncompleteCount, equals(2));
-      expect(viewModel.readyForPgcCount, equals(3));
+      expect(viewModel.readyForPgcCount, equals(4));
     });
 
     test('Filters by application tabs correctly', () {
       // 1. All
       viewModel.setActiveTab('all');
-      expect(viewModel.filteredApplications.length, equals(12));
+      expect(viewModel.filteredApplications.length, equals(14));
 
       // 2. Supervisor Nomination / Change (PGR01 / PGR02)
       viewModel.setActiveTab('pgr01_pgr02');
@@ -49,7 +52,7 @@ void main() {
         ),
         isTrue,
       );
-      expect(viewModel.filteredApplications.length, equals(4));
+      expect(viewModel.filteredApplications.length, equals(5));
 
       // 4. Viva Voce (PGR12-2)
       viewModel.setActiveTab('pgr12_2');
@@ -59,7 +62,7 @@ void main() {
         ),
         isTrue,
       );
-      expect(viewModel.filteredApplications.length, equals(2));
+      expect(viewModel.filteredApplications.length, equals(3));
 
       // 5. Returned / Incomplete
       viewModel.setActiveTab('returned_incomplete');
@@ -82,7 +85,7 @@ void main() {
         ),
         isTrue,
       );
-      expect(viewModel.filteredApplications.length, equals(3));
+      expect(viewModel.filteredApplications.length, equals(4));
     });
 
     test('Filters by quick filter chips correctly', () {
@@ -134,7 +137,7 @@ void main() {
 
       // Clear search
       viewModel.setSearchQuery('');
-      expect(viewModel.filteredApplications.length, equals(12));
+      expect(viewModel.filteredApplications.length, equals(14));
     });
 
     test('TitleControlData enforces 16-word limit calculation (DEC-403)', () {
@@ -184,7 +187,11 @@ void main() {
     });
 
     test('Formal Action: verifyAndMarkReadyForPgc stages case and updates audit timeline', () {
-      const caseId = 'APP-2026-0104';
+      const caseId = 'APP-2026-0102';
+      final app = viewModel.applications.firstWhere((a) => a.id == caseId);
+      for (final item in app.verification.items) {
+        viewModel.toggleChecklistItem(caseId, item.id, true);
+      }
       viewModel.verifyAndMarkReadyForPgc(caseId, pgcCycle: 'PGC Cycle 10/2026');
 
       final updated = viewModel.applications.firstWhere((a) => a.id == caseId);
@@ -312,7 +319,133 @@ void main() {
       expect(case4.verification.totalCount, equals(8));
       expect(case4.verification.isItemCompleted('pgr12_1_assessor_cv'), isFalse);
       expect(case4.readiness, equals(ReadinessStatus.blocked));
-      expect(case4.blockerReason, contains('Missing signed CV'));
+      expect(case4.blockerReason, contains('Missing signed External Assessor CV'));
+      expect(case4.blockerResponsibleParty, equals('Main Supervisor'));
+      expect(case4.blockerReason, isNot(contains('MQA subject-matter accreditation statement')));
+    });
+
+    test('Stage Invariant: isSupervisorEndorsementAllowed defines strict editable vs locked gates', () {
+      // Canonical Editable stages for Supervisor Form: ONLY draft, returnedForAction, returnedForAmendment
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.draft), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.returnedForAction), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.returnedForAmendment), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.submitted), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.supervisorVerification), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEditable(ApplicationStage.blockedAdditionalInfo), isFalse);
+
+      // Endorsement allowed: draft, returnedForAction, returnedForAmendment, and supervisorVerification (demonstrable Wave 1 upstream alias)
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.draft), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.returnedForAction), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.returnedForAmendment), isTrue);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.supervisorVerification), isTrue);
+
+      // Non-actionable / mutation permission removed:
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.submitted), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.blockedAdditionalInfo), isFalse);
+
+      // Strictly Locked governance stages for Supervisor:
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.facultyReview), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.oumgcVerification), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.readyForPgc), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.submittedToPgc), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.approved), isFalse);
+      expect(ApplicationsViewModel.isSupervisorEndorsementAllowed(ApplicationStage.rejected), isFalse);
+    });
+
+    test('Stage Protection: Siti Sarah (Ready for PGC) strictly rejects Supervisor endorsement and backward regression', () {
+      final initialSitiSarah = viewModel.applications.firstWhere((a) => a.id == 'APP-2026-0103');
+      expect(initialSitiSarah.stage, equals(ApplicationStage.readyForPgc));
+      expect(initialSitiSarah.readiness, equals(ReadinessStatus.readyForPgc));
+      expect(initialSitiSarah.waitingWith, equals(WaitingWithParty.pgcCommittee));
+      final initialTimelineLength = initialSitiSarah.timeline.length;
+
+      // Attempt supervisor endorsement on locked Ready for PGC case
+      viewModel.supervisorEndorsePgr12_1(
+        applicationId: 'APP-2026-0103',
+        supervisorName: 'Prof. Dr. Hamzah Ibrahim',
+      );
+
+      final updatedSitiSarah = viewModel.applications.firstWhere((a) => a.id == 'APP-2026-0103');
+      // Invariant: MUST NOT regress to Faculty Review or change state
+      expect(updatedSitiSarah.stage, equals(ApplicationStage.readyForPgc));
+      expect(updatedSitiSarah.readiness, equals(ReadinessStatus.readyForPgc));
+      expect(updatedSitiSarah.waitingWith, equals(WaitingWithParty.pgcCommittee));
+      expect(updatedSitiSarah.timeline.length, equals(initialTimelineLength));
+
+      // Attempt supervisor return on locked Ready for PGC case
+      viewModel.returnBySupervisor(
+        'APP-2026-0103',
+        supervisorName: 'Prof. Dr. Hamzah Ibrahim',
+        reason: 'Attempted return',
+      );
+
+      final afterReturnAttempt = viewModel.applications.firstWhere((a) => a.id == 'APP-2026-0103');
+      expect(afterReturnAttempt.stage, equals(ApplicationStage.readyForPgc));
+      expect(afterReturnAttempt.timeline.length, equals(initialTimelineLength));
+    });
+
+    test('Stage Protection: Editable application permits endorsement and moves to facultyReview', () {
+      const caseId = 'APP-2026-0104';
+      viewModel.returnForAction(
+        caseId,
+        reason: 'Missing external assessor details.',
+        responsibleParty: 'Supervisor',
+      );
+      final editableCase = viewModel.applications.firstWhere((a) => a.id == caseId);
+      expect(editableCase.stage, equals(ApplicationStage.returnedForAction));
+
+      final report = viewModel.getOrCreatePgr12_1Report(
+        editableCase,
+        supervisorName: 'Assoc. Prof. Dr. Faridah Yusof',
+      );
+      report.candidateActualWordCount = 31500;
+      report.isFormattingChecklistVerifiedBySupervisor = true;
+      for (final item in report.formattingChecklistItems) {
+        item.supervisorStatus = SupervisorItemVerificationStatus.verified;
+      }
+      report.normalizeChecklist();
+      viewModel.saveSupervisorPgr12_1Draft(report);
+
+      final validNominees = [
+        const ExaminerNominee(
+          name: 'Dr. Tan Mei Ling',
+          role: 'External Assessor',
+          institution: 'Universiti Malaysia Sabah (UMS)',
+          designation: 'Senior Lecturer',
+          qualification: 'PhD in Clinical Nursing (Monash)',
+          expertise: 'Rural Health Delivery & Remote Monitoring',
+          isCvAttached: true,
+          cvFileName: 'CV_Dr_Tan.pdf',
+          coiStatus: 'COI Declaration Complete',
+          isCoiCleared: true,
+          isExternal: true,
+        ),
+        const ExaminerNominee(
+          name: 'Prof. Dr. Kenneth Tan',
+          role: 'External Assessor',
+          institution: 'Universiti Malaya (UM)',
+          designation: 'Professor',
+          qualification: 'PhD in Nursing',
+          expertise: 'Clinical Protocols',
+          isCvAttached: true,
+          cvFileName: 'CV_Prof_Kenneth.pdf',
+          coiStatus: 'COI Declaration Complete',
+          isCoiCleared: true,
+          isExternal: true,
+        ),
+      ];
+
+      viewModel.supervisorEndorsePgr12_1(
+        applicationId: caseId,
+        supervisorName: 'Assoc. Prof. Dr. Faridah Yusof',
+        remarks: 'CV attached and candidate readiness confirmed.',
+        nominees: validNominees,
+      );
+
+      final updatedCase = viewModel.applications.firstWhere((a) => a.id == caseId);
+      expect(updatedCase.stage, equals(ApplicationStage.facultyReview));
+      expect(updatedCase.readiness, equals(ReadinessStatus.actionRequired));
+      expect(updatedCase.waitingWith, equals(WaitingWithParty.programmeDirector));
     });
 
     test('Business Rule: Publication status is non-blocking conditional by default', () {

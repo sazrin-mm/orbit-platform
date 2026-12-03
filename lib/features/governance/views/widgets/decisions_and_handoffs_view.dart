@@ -7,6 +7,7 @@ import '../../../../shared/widgets/orbit_card.dart';
 import '../../models/governance_models.dart';
 import '../../view_models/governance_view_model.dart';
 import 'committee_paper_preview_modal.dart';
+import '../../../workload/views/widgets/governance_handoff_execution_modal.dart';
 import 'pgr12/pgr12_operational_workspace_modal.dart';
 import 'record_mjpau_outcome_modal.dart';
 
@@ -366,14 +367,14 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
           // Desktop column alignment header
           LayoutBuilder(
             builder: (context, constraints) {
-              if (constraints.maxWidth < 950) return const SizedBox.shrink();
+              if (constraints.maxWidth < 980) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: OrbitSpacing.md, vertical: 4),
                 child: Row(
                   children: const [
                     SizedBox(width: 24), // icon offset
                     Expanded(
-                      flex: 30,
+                      flex: 27,
                       child: Text(
                         'CASE',
                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
@@ -381,7 +382,7 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                     ),
                     SizedBox(width: OrbitSpacing.md),
                     Expanded(
-                      flex: 36,
+                      flex: 33,
                       child: Text(
                         'NEXT ACTION / OWNERSHIP',
                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
@@ -389,7 +390,7 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                     ),
                     SizedBox(width: OrbitSpacing.md),
                     SizedBox(
-                      width: 145,
+                      width: 156,
                       child: Text(
                         'STATUS / HANDOFF DATE',
                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: OrbitColors.textMuted, letterSpacing: 0.5),
@@ -397,7 +398,7 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                     ),
                     SizedBox(width: OrbitSpacing.sm),
                     SizedBox(
-                      width: 250,
+                      width: 348,
                       child: Text(
                         'ACTIONS',
                         textAlign: TextAlign.right,
@@ -441,7 +442,7 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                     children: [
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final isDesktop = constraints.maxWidth >= 950;
+                          final isDesktop = constraints.maxWidth >= 980;
 
                           final iconWidget = const Icon(Icons.check_circle_outline_rounded, size: 16, color: OrbitColors.success);
 
@@ -524,66 +525,110 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                               c.applicationType.toLowerCase().contains('proposal') ||
                               c.applicationType.toLowerCase().contains('viva');
 
-                          final actionButtons = Wrap(
-                            spacing: 4,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (isPgr12)
-                                ElevatedButton.icon(
-                                  onPressed: () {
-                                    Pgr12OperationalWorkspaceModal.show(
-                                      context,
-                                      governanceCase: c,
-                                      viewModel: widget.viewModel,
-                                    );
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    visualDensity: VisualDensity.compact,
-                                    backgroundColor: OrbitColors.blueHorizon,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  icon: const Icon(Icons.assignment_turned_in_rounded, size: 12),
-                                  label: const Text('Open Workspace', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
-                                ),
-                              if (handoff.tasks.isNotEmpty)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      if (isExpanded) {
-                                        _expandedHandoffCases.remove(c.id);
-                                      } else {
-                                        _expandedHandoffCases.add(c.id);
-                                      }
-                                    });
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  icon: Icon(
-                                    isExpanded ? Icons.expand_less_rounded : Icons.checklist_rounded,
-                                    size: 12,
-                                  ),
-                                  label: Text(
-                                    isExpanded ? 'Hide Checklist' : 'Tasks (${handoff.completedTasksCount}/${handoff.totalTasksCount})',
-                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              TextButton(
-                                onPressed: () {
-                                  CommitteePaperPreviewModal.show(
+                          final checklistBtn = SizedBox(
+                            width: 106,
+                            height: 30,
+                            child: handoff.tasks.isNotEmpty
+                                ? OutlinedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        if (isExpanded) {
+                                          _expandedHandoffCases.remove(c.id);
+                                        } else {
+                                          _expandedHandoffCases.add(c.id);
+                                        }
+                                      });
+                                    },
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                      minimumSize: const Size(106, 30),
+                                      fixedSize: const Size(106, 30),
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    icon: Icon(
+                                      isExpanded ? Icons.expand_less_rounded : Icons.checklist_rounded,
+                                      size: 12,
+                                    ),
+                                    label: Text(
+                                      isExpanded
+                                          ? 'Hide Checklist'
+                                          : 'Tasks (${handoff.completedTasksCount}/${handoff.totalTasksCount})',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          );
+
+                          final primaryActionBtn = SizedBox(
+                            width: 148,
+                            height: 30,
+                            child: ElevatedButton.icon(
+                              key: isPgr12 ? null : ValueKey('handoffs_open_exec_${c.id}'),
+                              onPressed: () {
+                                if (isPgr12) {
+                                  Pgr12OperationalWorkspaceModal.show(
                                     context,
                                     governanceCase: c,
                                     viewModel: widget.viewModel,
-                                    onFinalisePaper: (_) {},
                                   );
-                                },
-                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: OrbitColors.blueHorizon),
-                                child: const Text('View Record', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                } else {
+                                  GovernanceHandoffExecutionModal.show(
+                                    context,
+                                    governanceCase: c,
+                                    viewModel: widget.viewModel,
+                                  );
+                                }
+                              },
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(148, 30),
+                                fixedSize: const Size(148, 30),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: OrbitColors.blueHorizon,
+                                foregroundColor: Colors.white,
                               ),
-                            ],
+                              icon: const Icon(Icons.assignment_turned_in_rounded, size: 12),
+                              label: Text(
+                                isPgr12 ? 'Open Workspace' : 'Open Execution Desk',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          );
+
+                          final viewRecordBtn = SizedBox(
+                            width: 78,
+                            height: 30,
+                            child: TextButton(
+                              onPressed: () {
+                                CommitteePaperPreviewModal.show(
+                                  context,
+                                  governanceCase: c,
+                                  viewModel: widget.viewModel,
+                                  onFinalisePaper: (_) {},
+                                );
+                              },
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                minimumSize: const Size(78, 30),
+                                fixedSize: const Size(78, 30),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: OrbitColors.blueHorizon,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              ),
+                              child: const Text(
+                                'View Record',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                            ),
                           );
 
                           if (isDesktop) {
@@ -592,17 +637,24 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                               children: [
                                 iconWidget,
                                 const SizedBox(width: 8),
-                                Expanded(flex: 30, child: candidateWidget),
+                                Expanded(flex: 27, child: candidateWidget),
                                 const SizedBox(width: OrbitSpacing.md),
-                                Expanded(flex: 36, child: actionDetailsWidget),
+                                Expanded(flex: 33, child: actionDetailsWidget),
                                 const SizedBox(width: OrbitSpacing.md),
-                                SizedBox(width: 145, child: statusWidget),
+                                SizedBox(width: 156, child: statusWidget),
                                 const SizedBox(width: OrbitSpacing.sm),
                                 SizedBox(
-                                  width: 250,
-                                  child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: actionButtons,
+                                  width: 348,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      checklistBtn,
+                                      const SizedBox(width: 6),
+                                      primaryActionBtn,
+                                      const SizedBox(width: 6),
+                                      viewRecordBtn,
+                                    ],
                                   ),
                                 ),
                               ],
@@ -623,9 +675,22 @@ class _DecisionsAndHandoffsViewState extends State<DecisionsAndHandoffsView> {
                                 const SizedBox(height: 4),
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     statusWidget,
-                                    actionButtons,
+                                    Flexible(
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.end,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          if (handoff.tasks.isNotEmpty) checklistBtn,
+                                          primaryActionBtn,
+                                          viewRecordBtn,
+                                        ],
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ],

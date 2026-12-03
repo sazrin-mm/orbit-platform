@@ -125,10 +125,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('BIL'), findsOneWidget);
-      expect(find.text('NAMA PELAJAR / INTAKE'), findsOneWidget);
+      expect(find.text('BUTIRAN PELAJAR'), findsOneWidget);
       expect(find.text('PROGRAM'), findsOneWidget);
       expect(find.text('TAJUK KAJIAN'), findsOneWidget);
-      expect(find.text('PENYELIA UTAMA & BERSAMA'), findsOneWidget);
+      expect(find.text('CADANGAN PENYELIA'), findsOneWidget);
       expect(find.text('Bentang'), findsWidgets);
       expect(find.textContaining('EDD'), findsWidgets);
     });

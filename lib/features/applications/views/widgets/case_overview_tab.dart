@@ -132,7 +132,7 @@ class _CaseOverviewTabState extends State<CaseOverviewTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${app.candidateId} · ${app.candidateEmail}',
+                      '${app.candidateId}${app.candidateEmail != null ? " · ${app.candidateEmail}" : ""}',
                       style: OrbitTypography.bodySmall(color: OrbitColors.textSecondary),
                     ),
                   ],

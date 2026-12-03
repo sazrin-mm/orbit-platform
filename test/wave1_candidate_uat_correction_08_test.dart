@@ -484,7 +484,7 @@ void main() {
 
       // Verify Real File Controls: View, Replace
       expect(find.text('Research Proposal Manuscript (PDF)'), findsOneWidget);
-      expect(find.text('Proposal Formatting Checklist'), findsOneWidget);
+      expect(find.text('Digital Proposal Formatting Checklist (13 Authoritative Items)'), findsOneWidget);
       expect(find.text('View'), findsWidgets);
       expect(find.text('Replace'), findsWidgets);
     });

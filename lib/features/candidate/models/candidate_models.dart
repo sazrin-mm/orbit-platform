@@ -1,5 +1,8 @@
 import 'dart:typed_data';
+import 'package:orbit_platform/canonical/services/supervision_handoff_execution_service.dart';
 import '../../../shared/services/file_service/orbit_platform_file.dart';
+import '../../../config/institution_config.dart';
+export '../../applications/view_models/applications_view_model.dart' show CandidateLifecycleStage;
 
 // Authoritative models for Candidate 360, Supervision, Community, and Resources.
 
@@ -130,6 +133,48 @@ class CandidateContactProfile {
         updatedAt: DateTime(2026, 9, 1, 9, 0),
       );
 
+  /// Default baseline profile for Siti Hajar (Thesis / Viva)
+  static CandidateContactProfile get sitiHajarDefault => CandidateContactProfile(
+        candidateId: 'CGS-2022-7712',
+        fullName: 'Siti Hajar binti Osman',
+        programme: 'Doctor of Philosophy (Education)',
+        faculty: 'Faculty of Education',
+        intake: 'September 2022 (Semester 8)',
+        semester: 'Semester 8',
+        authEmail: 'siti.hajar@oum.edu.my',
+        phone: '+60 12-987 1122',
+        contactEmail: 'siti.hajar@oum.edu.my',
+        alternativeEmail: 'siti.hajar.personal@gmail.com',
+        mailingAddress: 'No. 15, Jalan Kemboja 4, Presint 9, 62250 Putrajaya, Malaysia',
+        employmentStatus: 'Employed Full-Time',
+        employer: 'National Institute of Educational Management',
+        designation: 'Senior Educational Researcher',
+        industry: 'Education & Educational Technology',
+        country: 'Malaysia',
+        updatedAt: DateTime(2026, 8, 20, 10, 0),
+      );
+
+  /// Default baseline profile for Sazrin bin Mohd (DBA / Proposal Defence)
+  static CandidateContactProfile get sazrinMohdDefault => CandidateContactProfile(
+        candidateId: 'CGS-2026-PROP',
+        fullName: 'Sazrin bin Mohd',
+        programme: 'Doctor of Business Administration (DBA)',
+        faculty: 'Faculty of Business & Management',
+        intake: 'January 2026 (Semester 2)',
+        semester: 'Semester 2',
+        authEmail: 'sazrin.mohd@oum.edu.my',
+        phone: '+60 19-333 4455',
+        contactEmail: 'sazrin.mohd@oum.edu.my',
+        alternativeEmail: 'sazrin.mohd.personal@gmail.com',
+        mailingAddress: 'Kompleks Jabatan Perdana Menteri, Presint 1, 62000 Putrajaya, Malaysia',
+        employmentStatus: 'Employed Full-Time',
+        employer: 'Public Service Department of Malaysia (JPA)',
+        designation: 'Principal Assistant Director (Human Capital Development)',
+        industry: 'Public Sector / Human Resource Management',
+        country: 'Malaysia',
+        updatedAt: DateTime(2026, 10, 10, 14, 0),
+      );
+
   /// Session store per candidate ID to persist edits and prevent stale mixed state
   static final Map<String, CandidateContactProfile> sessionProfilesMap = {};
 
@@ -138,18 +183,38 @@ class CandidateContactProfile {
     final String id = user is String
         ? user
         : (user?.candidateId as String? ??
-            (user?.id == 'candidate_aisyah' ? 'CGS-2024-9102' : 'CGS-2023-8819'));
+            (user?.id == 'candidate_aisyah'
+                ? 'CGS-2024-9102'
+                : (user?.id == 'candidate_siti_hajar'
+                    ? 'CGS-2022-7712'
+                    : (user?.id == 'candidate_sazrin'
+                        ? 'CGS-2026-PROP'
+                        : 'CGS-2023-8819'))));
     if (sessionProfilesMap.containsKey(id)) {
       return sessionProfilesMap[id]!;
     }
+    if (id == 'CGS-2026-PROP' ||
+        (user != null && user.toString().toLowerCase().contains('sazrin'))) {
+      return sazrinMohdDefault;
+    }
     if (id == 'CGS-2024-9102' || (user != null && user.toString().contains('aisyah'))) {
       return nurAisyahDefault;
+    }
+    if (id == 'CGS-2022-7712' || (user != null && user.toString().toLowerCase().contains('siti'))) {
+      return sitiHajarDefault;
     }
     return ahmadRazakDefault;
   }
 
   /// Current session prototype store to persist edits across in-app navigation
   static CandidateContactProfile get currentSessionProfile {
+    final active = InstitutionConfig.activeProfile;
+    if (active.candidateId != null && active.candidateId!.isNotEmpty) {
+      return profileForUser(active.candidateId!);
+    }
+    if (active.id == 'candidate_sazrin') {
+      return sazrinMohdDefault;
+    }
     return profileForUser('CGS-2023-8819');
   }
 
@@ -178,7 +243,7 @@ class DoctoralProgrammeList {
     DoctoralProgramme(code: 'PHD(EDU)', title: 'Doctor of Philosophy (Education)', faculty: 'Faculty of Education'),
     DoctoralProgramme(code: 'DBA', title: 'Doctor of Business Administration', faculty: 'Faculty of Business & Management'),
     DoctoralProgramme(code: 'PHD(BA)', title: 'Doctor of Philosophy (Business Administration)', faculty: 'Faculty of Business & Management'),
-    DoctoralProgramme(code: 'DN', title: 'Doctor of Nursing', faculty: 'Faculty of Health Sciences'),
+    DoctoralProgramme(code: 'DN', title: 'Doctor of Nursing', faculty: 'Faculty of Technology & Applied Sciences'),
     DoctoralProgramme(code: 'PHD(E)', title: 'Doctor of Philosophy (Engineering)', faculty: 'Faculty of Technology & Applied Sciences'),
     DoctoralProgramme(code: 'PHD(SC)', title: 'Doctor of Philosophy (Science)', faculty: 'Faculty of Technology & Applied Sciences'),
     DoctoralProgramme(code: 'PHD(IT)', title: 'Doctor of Philosophy (Information Technology)', faculty: 'Faculty of Technology & Applied Sciences'),
@@ -342,11 +407,51 @@ class ResearchWritingProgress {
         updatedAt: DateTime(2026, 9, 1),
       );
     }
+    if (candidateId == 'CGS-2022-7712') {
+      return ResearchWritingProgress(
+        candidateId: 'CGS-2022-7712',
+        researchStage: 'Thesis Examination & Viva Voce (Pre-Viva)',
+        chapter1CompletionPercent: 100,
+        chapter2CompletionPercent: 100,
+        chapter3CompletionPercent: 100,
+        formattingReferenceCompletionPercent: 100,
+        progressPercent: 100,
+        progressNote:
+            'Doctoral thesis manuscript completed. Preparing Form PGR12-2 for Viva Voce examination.',
+        updatedBy: 'Siti Hajar binti Osman',
+        updatedAt: DateTime(2026, 8, 20),
+      );
+    }
+    if (candidateId == 'CGS-2026-PROP' || candidateId.toLowerCase().contains('sazrin')) {
+      return ResearchWritingProgress(
+        candidateId: 'CGS-2026-PROP',
+        researchStage: 'Proposal Development Stage',
+        chapter1CompletionPercent: 100,
+        chapter2CompletionPercent: 100,
+        chapter3CompletionPercent: 100,
+        formattingReferenceCompletionPercent: 100,
+        progressNote:
+            'DBA Proposal Defence readiness attained. Chapters 1–3 completed and verified by Prof. Dr. Ahmad Zaidi.',
+        updatedBy: 'Sazrin bin Mohd',
+        updatedAt: DateTime(2026, 10, 10, 14, 0),
+        supervisorVerificationStatus: 'Supervisor Verified',
+        verifiedBy: 'Prof. Dr. Ahmad Zaidi',
+        verifiedAt: DateTime(2026, 10, 10, 16, 0),
+        supervisorRemarks: 'Ready for PGR12-1 Proposal Defence examination panel nomination.',
+      );
+    }
     return ahmadRazakDefault;
   }
 
   /// Current session store for Research Writing Progress (Ahmad default)
   static ResearchWritingProgress get currentSessionProgress {
+    final active = InstitutionConfig.activeProfile;
+    if (active.candidateId != null && active.candidateId!.isNotEmpty) {
+      return progressForCandidate(active.candidateId!);
+    }
+    if (active.id == 'candidate_sazrin') {
+      return progressForCandidate('CGS-2026-PROP');
+    }
     return progressForCandidate('CGS-2023-8819');
   }
 
@@ -740,16 +845,104 @@ class CandidateSupervisionContext {
     String? coSupervisor,
   }) {
     if (sessionSupervisionMap.containsKey(candidateId)) {
-      return sessionSupervisionMap[candidateId]!;
+      final cached = sessionSupervisionMap[candidateId]!;
+      final acceptedHandover = SupervisionHandoffExecutionService.instance
+          .getAcceptedOfferForCandidate(candidateId);
+      if (acceptedHandover == null ||
+          cached.mainSupervisor == acceptedHandover.incomingSupervisorName) {
+        return cached;
+      }
     }
 
-    final bool isPreResearch = hasSupervisoryCommittee == false ||
-        candidateId == 'CGS-2024-9102' ||
-        (candidateStage != null &&
-            (candidateStage.toLowerCase().contains('pre-research') ||
-                candidateStage.toLowerCase().contains('nomination'))) ||
-        (candidateName != null &&
-            candidateName.toLowerCase().contains('aisyah'));
+    final acceptedHandover = SupervisionHandoffExecutionService.instance
+        .getAcceptedOfferForCandidate(candidateId);
+    if (acceptedHandover != null || candidateId == 'CAND-8823') {
+      final prevSup =
+          acceptedHandover?.previousSupervisorName ?? 'Prof. Dr. Ismail bin Zakaria';
+      final activeMainSup = acceptedHandover?.incomingSupervisorName ??
+          mainSupervisor ??
+          'Prof. Dr. Ismail bin Zakaria';
+      final candDisplayName =
+          acceptedHandover?.candidateName ?? candidateName ?? 'Siti Sarah binti Wan';
+      final ctx = CandidateSupervisionContext(
+        candidateId: candidateId,
+        candidateName: candDisplayName,
+        candidateStage: candidateStage ?? 'Proposal Development Stage (65% Complete)',
+        hasSupervisoryCommittee: true,
+        mainSupervisor: activeMainSup,
+        coSupervisor: coSupervisor ?? acceptedHandover?.coSupervisorName,
+        supervisorGroupName: '$activeMainSup — Supervision Group',
+        progress: ResearchWritingProgress.progressForCandidate(candidateId),
+        individualThreads: [
+          IndividualSupervisionThread(
+            id: 'handover-th-1-$candidateId',
+            title:
+                'Prior Supervisor Consultation Log (Transferred from $prevSup)',
+            starterName: prevSup,
+            starterRole: 'Former Main Supervisor (Archived)',
+            starterInitials: 'IZ',
+            createdAt: DateTime(2026, 8, 18, 10, 30),
+            isPinned: true,
+            attachmentName: 'Fintech_Adoption_ASEAN_Chapters_1_to_3_Draft_V2.pdf',
+            messages: [
+              SupervisionDiscussionMessage(
+                id: 'handover-m1-$candidateId',
+                senderName: prevSup,
+                senderRole: 'Former Main Supervisor',
+                senderInitials: 'IZ',
+                content:
+                    'Chapters 1–3 review completed at 65% readiness. Please preserve the ASEAN micro-enterprise PLS-SEM construct matrix for incoming supervisor continuity.',
+                timestamp: DateTime(2026, 8, 18, 10, 30),
+                isFromSupervisor: true,
+                reactions: {'👍': 1},
+              ),
+              if (acceptedHandover != null)
+                SupervisionDiscussionMessage(
+                  id: 'handover-m2-$candidateId',
+                  senderName: activeMainSup,
+                  senderRole: 'Appointed Main Supervisor',
+                  senderInitials: 'SR',
+                  content:
+                      'Supervision handover dossier and prior PGR03 Semester 1–3 progress logs received following MJPAU (${acceptedHandover.mjpauReference}) appointment.',
+                  timestamp: DateTime(2026, 9, 30, 9, 45),
+                  isFromSupervisor: true,
+                ),
+            ],
+          ),
+        ],
+        groupPosts: List.from(_defaultAhmadGroupPosts),
+        drafts: [
+          SupervisionDraftSubmission(
+            id: 'DRF-HANDOVER-01-$candidateId',
+            title:
+                'Chapters 1–3 Proposal Draft (Reviewed with $prevSup prior to handover)',
+            stage: 'Proposal Stage',
+            fileName: 'Fintech_Adoption_ASEAN_Chapters_1_to_3_Draft_V2.pdf',
+            fileSize: '3.1 MB',
+            uploadedAt: DateTime(2026, 8, 15, 14, 0),
+            status: 'Reviewed — Transferred to $activeMainSup',
+            supervisorComments:
+                'Handover verified: Literature synthesis & ASEAN SME survey design approved at 65% completion.',
+          ),
+        ],
+        meetings: List.from(_defaultAhmadMeetings),
+        sharedLinks: List.from(_defaultAhmadSharedLinks),
+      );
+      sessionSupervisionMap[candidateId] = ctx;
+      return ctx;
+    }
+
+    final bool isSazrinCandidate = candidateId == 'CGS-2026-PROP' ||
+        (candidateName != null && candidateName.toLowerCase().contains('sazrin'));
+
+    final bool isPreResearch = !isSazrinCandidate &&
+        (hasSupervisoryCommittee == false ||
+            candidateId == 'CGS-2024-9102' ||
+            (candidateStage != null &&
+                (candidateStage.toLowerCase().contains('pre-research') ||
+                    candidateStage.toLowerCase().contains('nomination'))) ||
+            (candidateName != null &&
+                candidateName.toLowerCase().contains('aisyah')));
 
     if (isPreResearch) {
       final ctx = CandidateSupervisionContext(
@@ -766,6 +959,89 @@ class CandidateSupervisionContext {
         drafts: const [],
         meetings: const [],
         sharedLinks: const [],
+      );
+      sessionSupervisionMap[candidateId] = ctx;
+      return ctx;
+    }
+
+    if (isSazrinCandidate) {
+      final ctx = CandidateSupervisionContext(
+        candidateId: candidateId,
+        candidateName: candidateName ?? 'Sazrin bin Mohd',
+        candidateStage: candidateStage ?? 'Proposal Development Stage',
+        hasSupervisoryCommittee: true,
+        mainSupervisor: mainSupervisor ?? 'Prof. Dr. Ahmad Zaidi',
+        coSupervisor: coSupervisor ?? 'Assoc. Prof. Dr. Zabeda Abdul Hamid',
+        supervisorGroupName: 'Prof. Dr. Ahmad Zaidi — All Supervisees Group',
+        progress: ResearchWritingProgress.progressForCandidate(candidateId),
+        individualThreads: [
+          IndividualSupervisionThread(
+            id: 'saz-th-1',
+            title: 'PGR12-1 Proposal Defence Readiness & Chapters 1–3 Verification',
+            starterName: 'Prof. Dr. Ahmad Zaidi',
+            starterRole: 'Main Supervisor',
+            starterInitials: 'AZ',
+            createdAt: DateTime(2026, 10, 10, 10, 0),
+            isPinned: true,
+            attachmentName: 'Proposal for PD_Sazrin Bin Mohd.pdf',
+            messages: [
+              SupervisionDiscussionMessage(
+                id: 'saz-m1',
+                senderName: 'Prof. Dr. Ahmad Zaidi',
+                senderRole: 'Main Supervisor',
+                senderInitials: 'AZ',
+                content: 'Sazrin, I have reviewed your submitted PGR12-1 proposal manuscript (32,045 words) and verified all 13/13 formatting checklist items.',
+                timestamp: DateTime(2026, 10, 10, 10, 0),
+                isFromSupervisor: true,
+                reactions: {'👍': 2},
+              ),
+              SupervisionDiscussionMessage(
+                id: 'saz-m2',
+                senderName: 'Assoc. Prof. Dr. Zabeda Abdul Hamid',
+                senderRole: 'Co-Supervisor',
+                senderInitials: 'ZA',
+                content: 'I concur with Prof. Dr. Ahmad Zaidi. The Public Service Motivation mediating framework and structural equation modeling plan in Chapter 3 are well-aligned for Proposal Defence.',
+                timestamp: DateTime(2026, 10, 10, 11, 30),
+                isFromSupervisor: true,
+                reactions: {'👏': 1},
+              ),
+              SupervisionDiscussionMessage(
+                id: 'saz-m3',
+                senderName: 'Sazrin bin Mohd',
+                senderRole: 'Doctoral Candidate',
+                senderInitials: 'SM',
+                content: 'Thank you Prof. Dr. Ahmad Zaidi and Assoc. Prof. Dr. Zabeda! I have prepared my presentation slides for our upcoming online video consultation.',
+                timestamp: DateTime(2026, 10, 10, 14, 15),
+                isFromSupervisor: false,
+                reactions: {'👍': 2},
+              ),
+            ],
+          ),
+        ],
+        groupPosts: List.from(_defaultAhmadGroupPosts),
+        drafts: List.from(_defaultAhmadDrafts),
+        meetings: List.from(_defaultAhmadMeetings),
+        sharedLinks: List.from(_defaultAhmadSharedLinks),
+      );
+      sessionSupervisionMap[candidateId] = ctx;
+      return ctx;
+    }
+
+    if (candidateId == 'CGS-2022-7712' || (candidateName != null && candidateName.toLowerCase().contains('siti'))) {
+      final ctx = CandidateSupervisionContext(
+        candidateId: candidateId,
+        candidateName: candidateName ?? 'Siti Hajar binti Osman',
+        candidateStage: candidateStage ?? 'Thesis Examination & Viva Voce Stage',
+        hasSupervisoryCommittee: true,
+        mainSupervisor: mainSupervisor ?? 'Prof. Dr. Hamzah Ibrahim',
+        coSupervisor: coSupervisor ?? 'Assoc. Prof. Dr. Noraini Ahmad',
+        supervisorGroupName: 'Prof. Dr. Hamzah Ibrahim — All Supervisees Group',
+        progress: ResearchWritingProgress.progressForCandidate(candidateId),
+        individualThreads: List.from(_defaultAhmadIndividualThreads),
+        groupPosts: List.from(_defaultAhmadGroupPosts),
+        drafts: List.from(_defaultAhmadDrafts),
+        meetings: List.from(_defaultAhmadMeetings),
+        sharedLinks: List.from(_defaultAhmadSharedLinks),
       );
       sessionSupervisionMap[candidateId] = ctx;
       return ctx;

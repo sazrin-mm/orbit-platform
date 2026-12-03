@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'orbit_platform_file.dart';
 import 'orbit_file_service_stub.dart'
     if (dart.library.html) 'orbit_file_service_web.dart';
@@ -52,7 +53,47 @@ class OrbitFileService {
   }
 
   /// Opens or downloads the selected file in browser.
-  static void viewOrDownload(OrbitPlatformFile file) {
-    OrbitFilePlatformServiceImpl.viewOrDownloadFile(file);
+  static void viewOrDownload(OrbitPlatformFile file, {BuildContext? context}) {
+    OrbitFilePlatformServiceImpl.viewOrDownloadFile(file, context: context);
+  }
+
+  /// Triggers a browser download anchor for the selected file.
+  static void downloadFile(OrbitPlatformFile file, {BuildContext? context}) {
+    OrbitFilePlatformServiceImpl.downloadFile(file, context: context);
+  }
+
+  /// Opens the selected file in a new browser tab/window using Blob Object URL.
+  static void openInNewWindow(OrbitPlatformFile file, {BuildContext? context}) {
+    OrbitFilePlatformServiceImpl.openInNewWindow(file, context: context);
+  }
+
+  // Tracking properties for verification and automated tests
+  static OrbitPlatformFile? get lastViewedOrDownloadedFile =>
+      OrbitFilePlatformServiceImpl.lastViewedOrDownloadedFile;
+
+  static OrbitPlatformFile? get lastHandledFile =>
+      OrbitFilePlatformServiceImpl.lastViewedOrDownloadedFile;
+  static set lastHandledFile(OrbitPlatformFile? file) =>
+      OrbitFilePlatformServiceImpl.lastViewedOrDownloadedFile = file;
+
+  static String? get lastAttemptedAction =>
+      OrbitFilePlatformServiceImpl.lastAttemptedAction;
+  static set lastAttemptedAction(String? action) =>
+      OrbitFilePlatformServiceImpl.lastAttemptedAction = action;
+
+  static int get viewOrDownloadCallCount =>
+      OrbitFilePlatformServiceImpl.viewOrDownloadCallCount;
+
+  static bool get wasDownloadAnchorTriggered =>
+      OrbitFilePlatformServiceImpl.wasDownloadAnchorTriggered;
+
+  static bool get wasNewTabRequested =>
+      OrbitFilePlatformServiceImpl.wasNewTabRequested;
+
+  static String? get lastErrorMessage =>
+      OrbitFilePlatformServiceImpl.lastErrorMessage;
+
+  static void resetTracking() {
+    OrbitFilePlatformServiceImpl.resetTracking();
   }
 }

@@ -6,7 +6,10 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
 import '../../models/workload_data.dart';
 import '../../view_models/workload_view_model.dart';
+import '../../../governance/view_models/governance_view_model.dart';
+import '../../../governance/views/widgets/pgr12/pgr12_operational_workspace_modal.dart';
 import 'assign_task_modal.dart';
+import 'governance_handoff_execution_modal.dart';
 
 import '../../../../config/institution_config.dart';
 
@@ -915,19 +918,55 @@ class _CaseWorkPackageRowState extends State<_CaseWorkPackageRow> {
                 ),
                 const SizedBox(width: OrbitSpacing.sm),
 
-                // Status / Readiness Badge
+                // Status / Readiness Badge & Execution Desk Button
                 Expanded(
                   flex: 18,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: OrbitBadge(
-                      label: allDone
-                          ? 'ALL READY ($completedCount/$totalCount)'
-                          : '$completedCount/$totalCount COMPLETED',
-                      variant: allDone ? OrbitBadgeVariant.success : OrbitBadgeVariant.primary,
-                      showDot: true,
-                      maxLines: 1,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OrbitBadge(
+                        label: allDone
+                            ? 'ALL READY ($completedCount/$totalCount)'
+                            : '$completedCount/$totalCount COMPLETED',
+                        variant: allDone ? OrbitBadgeVariant.success : OrbitBadgeVariant.primary,
+                        showDot: true,
+                        maxLines: 1,
+                      ),
+                      const SizedBox(height: 6),
+                      InkWell(
+                        key: ValueKey('open_exec_desk_${widget.caseId}'),
+                        onTap: () => _openExecutionDesk(context, firstTask),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: allDone ? OrbitColors.surfaceSubdued : OrbitColors.blueHorizon,
+                            borderRadius: BorderRadius.circular(6),
+                            border: allDone ? Border.all(color: OrbitColors.border) : null,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                allDone ? Icons.visibility_outlined : Icons.play_arrow_rounded,
+                                size: 13,
+                                color: allDone ? OrbitColors.textPrimary : Colors.white,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                allDone ? 'View Executed' : 'Open Execution Desk',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: allDone ? OrbitColors.textPrimary : Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
 
@@ -957,6 +996,38 @@ class _CaseWorkPackageRowState extends State<_CaseWorkPackageRow> {
           ),
       ],
     );
+  }
+
+  void _openExecutionDesk(BuildContext context, TeamTask sampleTask) {
+    final govVm = GovernanceViewModel.currentInstance ?? GovernanceViewModel();
+    final targetCase = govVm.cases.where((c) => c.id == widget.caseId).firstOrNull;
+    if (targetCase == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Operational package ${sampleTask.caseReference ?? widget.caseId} is not yet linked to a governance record.'),
+        ),
+      );
+      return;
+    }
+
+    final isPgr12 = targetCase.applicationType.contains('PGR12') ||
+        targetCase.applicationType.toLowerCase().contains('proposal') ||
+        targetCase.applicationType.toLowerCase().contains('viva');
+    if (isPgr12) {
+      Pgr12OperationalWorkspaceModal.show(
+        context,
+        governanceCase: targetCase,
+        viewModel: govVm,
+      );
+    } else {
+      GovernanceHandoffExecutionModal.show(
+        context,
+        governanceCase: targetCase,
+        viewModel: govVm,
+        actor: InstitutionConfig.activeProfile.name,
+        onExecuted: () => widget.viewModel.reloadTasks(),
+      );
+    }
   }
 
   void _showCaseReassignDialog(BuildContext context, TeamTask sampleTask) {
@@ -1263,18 +1334,46 @@ class _TaskRowState extends State<_TaskRow> {
             ),
             const SizedBox(width: OrbitSpacing.sm),
 
-            // Status (Fully readable)
+            // Status (Fully readable) + Direct Step Execution
             Expanded(
               flex: 18,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: OrbitBadge(
-                  label: task.statusLabel,
-                  variant: task.statusVariant,
-                  showDot: true,
-                  maxLines: 1,
-                  softWrap: true,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OrbitBadge(
+                    label: task.statusLabel,
+                    variant: task.statusVariant,
+                    showDot: true,
+                    maxLines: 1,
+                    softWrap: true,
+                  ),
+                  if (widget.isNested &&
+                      !task.isCompleted &&
+                      !widget.viewModel.isTaskBlocked(task)) ...[
+                    const SizedBox(height: 4),
+                    InkWell(
+                      key: ValueKey('exec_step_inline_${task.id}'),
+                      onTap: () => _executeInlineStep(context, task),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: OrbitColors.success,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: const Text(
+                          'Execute Step',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
 
@@ -1292,6 +1391,36 @@ class _TaskRowState extends State<_TaskRow> {
         ),
       ),
     );
+  }
+
+  void _executeInlineStep(BuildContext context, TeamTask task) {
+    final actor = InstitutionConfig.activeProfile.name;
+    final govVm = GovernanceViewModel.currentInstance;
+    bool executed = false;
+    if (govVm != null && task.governanceCaseId != null && task.governanceCaseId!.isNotEmpty) {
+      executed = govVm.executeNextOperationalHandoffStep(
+        caseId: task.governanceCaseId!,
+        taskId: task.id,
+        actor: actor,
+      );
+    }
+    if (!executed) {
+      executed = widget.viewModel.completeTaskWithEvidence(
+        taskId: task.id,
+        actor: actor,
+        evidenceReference: 'EXEC-${task.id}',
+      );
+    } else {
+      widget.viewModel.reloadTasks();
+    }
+    if (executed && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Executed "${task.title}" and updated Task Board readiness.'),
+          backgroundColor: OrbitColors.success,
+        ),
+      );
+    }
   }
 
   void _showReassignDialog(BuildContext context) {

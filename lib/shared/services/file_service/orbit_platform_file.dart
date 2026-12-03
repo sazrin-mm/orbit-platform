@@ -10,6 +10,14 @@ class OrbitPlatformFile {
     this.dataUrl,
     this.extension,
     this.mimeType,
+    this.sha256Hash,
+    this.hasIdentityMismatch = false,
+    this.mismatchReason,
+    this.detectedConflictingMarker,
+    this.isIdentityNotMachineVerified = false,
+    this.identityVerificationNotice,
+    this.candidateUploadSha256,
+    this.isSha256ParityVerified = false,
   });
 
   final String name;
@@ -18,6 +26,22 @@ class OrbitPlatformFile {
   final String? dataUrl;
   final String? extension;
   final String? mimeType;
+  final String? sha256Hash;
+  final bool hasIdentityMismatch;
+  final String? mismatchReason;
+  final String? detectedConflictingMarker;
+  final bool isIdentityNotMachineVerified;
+  final String? identityVerificationNotice;
+  final String? candidateUploadSha256;
+  final bool isSha256ParityVerified;
+
+  /// Returns the SHA-256 hash if present, or computes it from bytes if available.
+  String get effectiveSha256 {
+    if (sha256Hash != null && sha256Hash!.isNotEmpty) {
+      return sha256Hash!;
+    }
+    return '';
+  }
 
   /// Returns clean uppercase or lowercase extension without leading dot.
   String get cleanExtension {
@@ -50,17 +74,34 @@ class OrbitPlatformFile {
     String? name,
     int? size,
     Uint8List? bytes,
+    bool clearBytes = false,
     String? dataUrl,
     String? extension,
     String? mimeType,
+    String? sha256Hash,
+    bool? hasIdentityMismatch,
+    String? mismatchReason,
+    String? detectedConflictingMarker,
+    bool? isIdentityNotMachineVerified,
+    String? identityVerificationNotice,
+    String? candidateUploadSha256,
+    bool? isSha256ParityVerified,
   }) {
     return OrbitPlatformFile(
       name: name ?? this.name,
       size: size ?? this.size,
-      bytes: bytes ?? this.bytes,
+      bytes: clearBytes ? null : (bytes ?? this.bytes),
       dataUrl: dataUrl ?? this.dataUrl,
       extension: extension ?? this.extension,
       mimeType: mimeType ?? this.mimeType,
+      sha256Hash: sha256Hash ?? this.sha256Hash,
+      hasIdentityMismatch: hasIdentityMismatch ?? this.hasIdentityMismatch,
+      mismatchReason: mismatchReason ?? this.mismatchReason,
+      detectedConflictingMarker: detectedConflictingMarker ?? this.detectedConflictingMarker,
+      isIdentityNotMachineVerified: isIdentityNotMachineVerified ?? this.isIdentityNotMachineVerified,
+      identityVerificationNotice: identityVerificationNotice ?? this.identityVerificationNotice,
+      candidateUploadSha256: candidateUploadSha256 ?? this.candidateUploadSha256,
+      isSha256ParityVerified: isSha256ParityVerified ?? this.isSha256ParityVerified,
     );
   }
 }

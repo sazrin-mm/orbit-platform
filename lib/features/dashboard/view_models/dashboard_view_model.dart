@@ -44,22 +44,25 @@ class DashboardViewModel extends ChangeNotifier {
   String? get selectedAttentionItemId => _selectedAttentionItemId;
 
   List<UpcomingSession> get filteredUpcomingSessions {
+    final candidateSessions = _upcomingSessions
+        .where((s) => s.isCandidateExamination)
+        .toList();
     if (_sessionFilter == 'All') {
-      return _upcomingSessions;
+      return candidateSessions;
     } else if (_sessionFilter == 'Proposal Defence') {
-      return _upcomingSessions
+      return candidateSessions
           .where((s) => s.sessionType == 'Proposal Defence')
           .toList();
     } else if (_sessionFilter == 'Viva Voce') {
-      return _upcomingSessions
+      return candidateSessions
           .where((s) => s.sessionType == 'Viva Voce')
           .toList();
     } else if (_sessionFilter == 'Action Required') {
-      return _upcomingSessions
+      return candidateSessions
           .where((s) => s.readinessStatus != 'Ready')
           .toList();
     }
-    return _upcomingSessions;
+    return candidateSessions;
   }
 
   List<MjpauApprovedHandoffItem> get filteredMjpauHandoffItems {

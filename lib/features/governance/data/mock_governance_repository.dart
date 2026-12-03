@@ -5,7 +5,7 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../models/governance_models.dart';
 
 class MockGovernanceRepository {
-  static const int kGovStorageSchemaVersion = 21;
+  static const int kGovStorageSchemaVersion = 25;
   static const String kGovStorageSchemaVersionKey = 'orbit_gov_schema_version';
   static const String kGovStorageCasesKey = 'orbit_gov_cases_state';
   static const String kGovStorageCyclesKey = 'orbit_gov_cycles_state';
@@ -146,14 +146,27 @@ class MockGovernanceRepository {
   static bool _storageListenerInitialized = false;
   static bool _isPersisting = false;
 
+  static String? _lastKnownCasesSnapshot;
+  static String? _lastKnownCyclesSnapshot;
+
   static void _ensureStorageListener() {
     if (_storageListenerInitialized) return;
     _storageListenerInitialized = true;
+    _lastKnownCasesSnapshot = SharedStorageService.getString(kGovStorageCasesKey);
+    _lastKnownCyclesSnapshot = SharedStorageService.getString(kGovStorageCyclesKey);
     SharedStorageService.addChangeListener(_onSharedStorageChanged);
   }
 
   static void _onSharedStorageChanged() {
     if (_isPersisting) return;
+    final currentCasesRaw = SharedStorageService.getString(kGovStorageCasesKey);
+    final currentCyclesRaw = SharedStorageService.getString(kGovStorageCyclesKey);
+    if (currentCasesRaw == _lastKnownCasesSnapshot &&
+        currentCyclesRaw == _lastKnownCyclesSnapshot) {
+      return;
+    }
+    _lastKnownCasesSnapshot = currentCasesRaw;
+    _lastKnownCyclesSnapshot = currentCyclesRaw;
     _persistedCases = null;
     _persistedCycles = null;
     _notifyStateListeners();
@@ -263,6 +276,8 @@ class MockGovernanceRepository {
     _persistedCycles = null;
     _persistedCases = null;
     _persistedSupportingEvidence = null;
+    _lastKnownCasesSnapshot = null;
+    _lastKnownCyclesSnapshot = null;
     try {
       SharedStorageService.remove(kGovStorageCasesKey);
       SharedStorageService.remove(kGovStorageCyclesKey);
@@ -314,10 +329,31 @@ class MockGovernanceRepository {
 
   static Map<String, dynamic> _serializeCase(GovernanceCase c) {
     return {
+      'id': c.id,
+      'candidateId': c.candidateId,
+      'candidateName': c.candidateName,
+      'programme': c.programme,
+      'faculty': c.faculty,
+      'applicationType': c.applicationType,
+      'orbitCaseRef': c.orbitCaseRef,
+      'submissionDate': c.submissionDate,
+      'verificationStatus': c.verificationStatus,
+      'backupOwner': c.backupOwner,
+      'managerOversight': c.managerOversight,
+      'ageDays': c.ageDays,
+      'waitingWith': c.waitingWith,
+      'paperTitle': c.paper.paperTitle,
+      'approvedResearchTitle': c.paper.approvedResearchTitle,
+      'academicJustification': c.paper.academicJustification,
+      'facultyRecommendation': c.paper.facultyRecommendation,
+      'administrativeVerification': c.paper.administrativeVerification,
+      'governanceRemarks': c.paper.governanceRemarks,
       'stage': c.stage.index,
       'pgcDecisionStatus': c.pgcDecisionStatus,
       'mjpauSubmissionStatus': c.mjpauSubmissionStatus,
       'readiness': c.readiness,
+      'currentOwner': c.currentOwner,
+      'team': c.team,
       'assignedCycleCode': c.assignedCycleCode,
       if (c.proposedCycleCode != null) 'proposedCycleCode': c.proposedCycleCode,
       if (c.pgcMeetingRef != null) 'pgcMeetingRef': c.pgcMeetingRef,
@@ -514,12 +550,23 @@ class MockGovernanceRepository {
         }).toList(),
       'assessorProposalPool': c.paper.assessorProposalPool.map(_serializeExaminerNominee).toList(),
       'examinerNominees': c.paper.examinerNominees.map(_serializeExaminerNominee).toList(),
+      if (c.paper.researchAbstract != null)
+        'researchAbstract': c.paper.researchAbstract,
       if (c.paper.pgcAdditionJustification != null)
         'pgcAdditionJustification': c.paper.pgcAdditionJustification,
       if (c.previousSupervisorRole != null || c.paper.previousSupervisorRole != null)
         'previousSupervisorRole': c.previousSupervisorRole ?? c.paper.previousSupervisorRole,
     };
   }
+
+  static void deleteCase(String caseId) {
+    _ensureStorageListener();
+    final currentCases = List<GovernanceCase>.from(MockGovernanceRepository().getCases());
+    currentCases.removeWhere((c) => c.id == caseId);
+    persistCases(currentCases);
+  }
+
+  void removeCase(String caseId) => deleteCase(caseId);
 
   static void persistCases(List<GovernanceCase> cases) {
     _ensureStorageListener();
@@ -531,7 +578,14 @@ class MockGovernanceRepository {
       for (final c in cases) {
         map[c.id] = _serializeCase(c);
       }
-      SharedStorageService.setString(kGovStorageCasesKey, jsonEncode(map));
+      for (final initial in MockGovernanceRepository()._getInitialCases()) {
+        if (!cases.any((c) => c.id == initial.id)) {
+          map[initial.id] = {'isDeleted': true};
+        }
+      }
+      final encodedCases = jsonEncode(map);
+      _lastKnownCasesSnapshot = encodedCases;
+      SharedStorageService.setString(kGovStorageCasesKey, encodedCases);
       SharedStorageService.setString(kGovStorageSchemaVersionKey, '$kGovStorageSchemaVersion');
     } catch (_) {} finally {
       _isPersisting = false;
@@ -554,7 +608,9 @@ class MockGovernanceRepository {
           'caseCount': c.caseCount,
         };
       }
-      SharedStorageService.setString(kGovStorageCyclesKey, jsonEncode(map));
+      final encodedCycles = jsonEncode(map);
+      _lastKnownCyclesSnapshot = encodedCycles;
+      SharedStorageService.setString(kGovStorageCyclesKey, encodedCycles);
     } catch (_) {} finally {
       _isPersisting = false;
     }
@@ -572,7 +628,9 @@ class MockGovernanceRepository {
       for (final c in cases) {
         mapCases[c.id] = _serializeCase(c);
       }
-      SharedStorageService.setString(kGovStorageCasesKey, jsonEncode(mapCases));
+      final encodedCases = jsonEncode(mapCases);
+      _lastKnownCasesSnapshot = encodedCases;
+      SharedStorageService.setString(kGovStorageCasesKey, encodedCases);
       SharedStorageService.setString(kGovStorageSchemaVersionKey, '$kGovStorageSchemaVersion');
 
       final mapCycles = <String, dynamic>{};
@@ -584,7 +642,9 @@ class MockGovernanceRepository {
           'caseCount': c.caseCount,
         };
       }
-      SharedStorageService.setString(kGovStorageCyclesKey, jsonEncode(mapCycles));
+      final encodedCycles = jsonEncode(mapCycles);
+      _lastKnownCyclesSnapshot = encodedCycles;
+      SharedStorageService.setString(kGovStorageCyclesKey, encodedCycles);
     } catch (_) {} finally {
       _isPersisting = false;
     }
@@ -1029,6 +1089,65 @@ class MockGovernanceRepository {
     }).toList();
   }
 
+  static GovernanceCase? _deserializeStandaloneDynamicCase(String id, Map<String, dynamic> saved) {
+    try {
+      final stageIdx = saved['stage'] as int? ?? GovernanceStage.readyForPgc.index;
+      final stage = stageIdx < GovernanceStage.values.length
+          ? GovernanceStage.values[stageIdx]
+          : GovernanceStage.readyForPgc;
+      final dummyPaper = CommitteePaper(
+        caseId: id,
+        candidateName: saved['candidateName'] as String? ?? '',
+        candidateId: saved['candidateId'] as String? ?? '',
+        programme: saved['programme'] as String? ?? '',
+        faculty: saved['faculty'] as String? ?? '',
+        applicationType: saved['applicationType'] as String? ?? 'PGR12-1',
+        paperTitle: saved['paperTitle'] as String? ??
+            'Kertas Cadangan Pelantikan Panel Penilai',
+        approvedResearchTitle: saved['approvedResearchTitle'] as String? ?? '',
+        academicJustification: saved['academicJustification'] as String? ?? '',
+        facultyRecommendation: saved['facultyRecommendation'] as String? ?? '',
+        administrativeVerification:
+            saved['administrativeVerification'] as String? ?? '',
+        governanceRemarks: saved['governanceRemarks'] as String? ?? '',
+        version: saved['paperVersion'] as String? ?? 'V01',
+        status: saved['paperStatus'] as String? ?? 'Draft',
+        generatedDate: '',
+      );
+
+      final baseline = GovernanceCase(
+        id: id,
+        candidateId: saved['candidateId'] as String? ?? '',
+        candidateName: saved['candidateName'] as String? ?? '',
+        programme: saved['programme'] as String? ?? '',
+        faculty: saved['faculty'] as String? ?? '',
+        applicationType: saved['applicationType'] as String? ?? 'PGR12-1',
+        orbitCaseRef: saved['orbitCaseRef'] as String? ?? '',
+        submissionDate: saved['submissionDate'] as String? ?? 'Today',
+        stage: stage,
+        verificationStatus:
+            saved['verificationStatus'] as String? ?? '100% Verified in M02',
+        currentOwner:
+            saved['currentOwner'] as String? ?? 'Prototype Manager / OUMGC',
+        backupOwner: saved['backupOwner'] as String? ?? 'Prototype Staff B',
+        team: saved['team'] as String? ?? 'OUMGC Academic Governance',
+        managerOversight: saved['managerOversight'] as String? ??
+            'Prototype Manager (OUMGC)',
+        ageDays: saved['ageDays'] as int? ?? 1,
+        readiness: saved['readiness'] as String? ?? 'Ready for Staging',
+        waitingWith: saved['waitingWith'] as String?,
+        proposedCycleCode: saved['proposedCycleCode'] as String?,
+        assignedCycleCode: saved['assignedCycleCode'] as String?,
+        paper: dummyPaper,
+      );
+
+      return _deserializeCase(baseline, saved);
+    } catch (e) {
+      debugPrint('Error deserializing standalone dynamic case $id: $e');
+      return null;
+    }
+  }
+
   static GovernanceCase _deserializeCase(GovernanceCase c, Map<String, dynamic> saved) {
     // Negative test case fixture MUST strictly maintain its canonical unverified / incomplete state
     if (c.id == 'GOV-PRE-007') {
@@ -1141,16 +1260,43 @@ class MockGovernanceRepository {
         : c.paper.originalSupervisors;
 
     final poolRaw = saved['assessorProposalPool'] as List<dynamic>?;
-    final assessorProposalPool = poolRaw != null
+    final rawAssessorProposalPool = poolRaw != null
         ? poolRaw.map((eMap) => _deserializeExaminerNominee(eMap as Map<String, dynamic>)).toList()
         : c.paper.assessorProposalPool;
 
     final examinersRaw = saved['examinerNominees'] as List<dynamic>?;
-    final examinerNominees = examinersRaw != null
+    final rawExaminerNominees = examinersRaw != null
         ? examinersRaw.map((eMap) => _deserializeExaminerNominee(eMap as Map<String, dynamic>)).toList()
         : c.paper.examinerNominees;
 
+    final pgcDecisionStatus = saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus;
+
+    // Canonical Gate: Before PGC committee has deliberated and recorded a formal decision,
+    // all proposed external assessor nominees must strictly retain status 'DICADANGKAN OLEH PENYELIA'.
+    final isPrePgcDeliberation = pgcSnap == null &&
+        (pgcDecisionStatus == 'Menunggu Keputusan' ||
+            pgcDecisionStatus == 'Menunggu Deliberasi' ||
+            stage == GovernanceStage.readyForPgc ||
+            stage == GovernanceStage.pgcScheduled);
+
+    final assessorProposalPool = isPrePgcDeliberation
+        ? rawAssessorProposalPool
+            .map((n) => n.nominationStatus == 'DIPERAKUKAN PGC'
+                ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                : n)
+            .toList()
+        : rawAssessorProposalPool;
+
+    final examinerNominees = isPrePgcDeliberation
+        ? rawExaminerNominees
+            .map((n) => (n.isExternal && n.nominationStatus == 'DIPERAKUKAN PGC')
+                ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                : n)
+            .toList()
+        : rawExaminerNominees;
+
     final pgcAdditionJustification = saved['pgcAdditionJustification'] as String? ?? c.paper.pgcAdditionJustification;
+    final researchAbstract = saved['researchAbstract'] as String? ?? c.paper.researchAbstract;
     final prevSupRole = saved['previousSupervisorRole'] as String? ?? c.previousSupervisorRole ?? c.paper.previousSupervisorRole;
     final crMap = saved['circularResolution'] as Map<String, dynamic>?;
     final circularResolution = crMap != null
@@ -1238,13 +1384,13 @@ class MockGovernanceRepository {
       }
     }
 
-    final pgcDecisionStatus = saved['pgcDecisionStatus'] as String? ?? c.pgcDecisionStatus;
-
     return c.copyWith(
       stage: stage,
       pgcDecisionStatus: pgcDecisionStatus,
       mjpauSubmissionStatus: saved['mjpauSubmissionStatus'] as String? ?? c.mjpauSubmissionStatus,
       readiness: saved['readiness'] as String? ?? c.readiness,
+      currentOwner: saved['currentOwner'] as String? ?? c.currentOwner,
+      team: saved['team'] as String? ?? c.team,
       assignedCycleCode: assignedCycle,
       clearAssignedCycleCode: assignedCycle == null,
       proposedCycleCode: proposedCycle,
@@ -1292,6 +1438,7 @@ class MockGovernanceRepository {
         assessorProposalPool: assessorProposalPool,
         examinerNominees: examinerNominees,
         pgcAdditionJustification: pgcAdditionJustification,
+        researchAbstract: researchAbstract,
         previousSupervisorRole: prevSupRole,
       ),
     );
@@ -1337,8 +1484,8 @@ class MockGovernanceRepository {
   /// Deterministic migration of legacy / unversioned stored governance state
   /// Refreshes obsolete structural models against canonical code while preserving user-recorded decisions.
   static GovernanceCase _migrateLegacyCase(GovernanceCase c, Map<String, dynamic> saved) {
-    // Pre-PGC intake and canonical UAT staging starting fixtures (e.g. GOV-PRE-001..007 and GOV-STAGE-002) MUST always reset to canonical state during schema migration
-    if (c.id.startsWith('GOV-PRE-') || c.id == 'GOV-STAGE-002') {
+    // Pre-PGC intake, canonical UAT staging, and candidate GOV-PGC-004/005 starting fixtures MUST always reset to canonical state during schema migration
+    if (c.id.startsWith('GOV-PRE-') || c.id == 'GOV-STAGE-002' || c.id == 'GOV-PGC-004' || c.id == 'GOV-PGC-005') {
       return c;
     }
 
@@ -1705,17 +1852,36 @@ class MockGovernanceRepository {
         final map = jsonDecode(jsonStr) as Map<String, dynamic>;
         bool needsRepersist = storedVersion < kGovStorageSchemaVersion;
 
-        final cases = initialCases.map((c) {
+        final cases = <GovernanceCase>[];
+        for (final c in initialCases) {
           final saved = map[c.id];
           if (saved != null && saved is Map<String, dynamic>) {
+            if (saved['isDeleted'] == true) {
+              continue;
+            }
             if (storedVersion < kGovStorageSchemaVersion) {
-              return _migrateLegacyCase(c, saved);
+              cases.add(_migrateLegacyCase(c, saved));
             } else {
-              return _deserializeCase(c, saved);
+              cases.add(_deserializeCase(c, saved));
+            }
+          } else {
+            cases.add(c);
+          }
+        }
+
+        // Deserialize standalone dynamic cases (e.g. dynamically synced applications)
+        final initialIds = initialCases.map((c) => c.id).toSet();
+        for (final entry in map.entries) {
+          if (!initialIds.contains(entry.key)) {
+            final saved = entry.value;
+            if (saved is Map<String, dynamic> && saved['isDeleted'] != true) {
+              final standaloneCase = _deserializeStandaloneDynamicCase(entry.key, saved);
+              if (standaloneCase != null) {
+                cases.add(standaloneCase);
+              }
             }
           }
-          return c;
-        }).toList();
+        }
 
         // Idempotently ensure clean state across legacy and modern cases
         for (int i = 0; i < cases.length; i++) {
@@ -1750,6 +1916,62 @@ class MockGovernanceRepository {
           }
         }
 
+        // Hard Gate: Unverified modern cases cannot be published or circulated
+        for (int i = 0; i < cases.length; i++) {
+          final c = cases[i];
+          if (!c.isGrandfatheredLegacyCase &&
+              !kAuthoritativeHistoricalLegacyCaseIds.contains(c.id) &&
+              (!c.isReadyForPgcStaging || !c.isOumgcVerified)) {
+            if (c.paper.publicationState?.toLowerCase().contains('publish') == true ||
+                c.paper.status == 'Published' ||
+                c.paper.status == 'Circulated' ||
+                c.stage == GovernanceStage.pgcScheduled) {
+              cases[i] = c.copyWith(
+                stage: GovernanceStage.readyForPgc,
+                paper: c.paper.copyWith(
+                  publicationState: 'Draft',
+                  status: 'Draft',
+                  isLocked: false,
+                ),
+              );
+              needsRepersist = true;
+            }
+          }
+        }
+
+        // Hard Gate: Before PGC deliberation, proposed external assessor nominees cannot be 'DIPERAKUKAN PGC'
+        for (int i = 0; i < cases.length; i++) {
+          final c = cases[i];
+          if (c.pgcDecisionSnapshot == null &&
+              c.pgcOutcome == null &&
+              (c.pgcDecisionStatus == 'Menunggu Keputusan' ||
+                  c.pgcDecisionStatus == 'Menunggu Deliberasi' ||
+                  c.stage == GovernanceStage.readyForPgc ||
+                  c.stage == GovernanceStage.pgcScheduled)) {
+            final pool = c.paper.assessorProposalPool;
+            final examiners = c.paper.examinerNominees;
+            final hasPrematureEndorsement = pool.any((n) => n.nominationStatus == 'DIPERAKUKAN PGC') ||
+                examiners.any((n) => n.isExternal && n.nominationStatus == 'DIPERAKUKAN PGC');
+            if (hasPrematureEndorsement) {
+              cases[i] = c.copyWith(
+                paper: c.paper.copyWith(
+                  assessorProposalPool: pool
+                      .map((n) => n.nominationStatus == 'DIPERAKUKAN PGC'
+                          ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                          : n)
+                      .toList(),
+                  examinerNominees: examiners
+                      .map((n) => (n.isExternal && n.nominationStatus == 'DIPERAKUKAN PGC')
+                          ? n.copyWith(nominationStatus: 'DICADANGKAN OLEH PENYELIA')
+                          : n)
+                      .toList(),
+                ),
+              );
+              needsRepersist = true;
+            }
+          }
+        }
+
         _persistedCases = cases;
         if (needsRepersist) {
           persistCases(cases);
@@ -1766,6 +1988,16 @@ class MockGovernanceRepository {
   }
 
   void saveCase(GovernanceCase c) {
+    if (!c.isGrandfatheredLegacyCase && !kAuthoritativeHistoricalLegacyCaseIds.contains(c.id)) {
+      if (!c.isOumgcVerified || !c.isReadyForPgcStaging) {
+        if (c.stage == GovernanceStage.pgcScheduled ||
+            c.paper.publicationState?.toLowerCase().contains('publish') == true ||
+            c.paper.status == 'Published' ||
+            c.paper.status == 'Circulated') {
+          throw StateError('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.');
+        }
+      }
+    }
     final list = List<GovernanceCase>.from(getCases());
     final idx = list.indexWhere((item) => item.id == c.id);
     if (idx != -1) {
@@ -1807,6 +2039,7 @@ class MockGovernanceRepository {
 
   List<GovernanceCase> _getInitialCases() {
     return [
+
       // 1. Ready for PGC (Staging Area - 3 cases)
       GovernanceCase(
         id: 'GOV-STAGE-001',
@@ -1819,8 +2052,8 @@ class MockGovernanceRepository {
         submissionDate: '20 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 2,
@@ -1878,44 +2111,44 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8822',
         candidateName: 'Harun bin Mat',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
-        orbitCaseRef: 'ORB-2026-FTAS-0231',
+        orbitCaseRef: 'ORB-2026-FCA-0231',
         submissionDate: '18 Sep 2026',
         stage: GovernanceStage.readyForPgc,
-        verificationStatus: '100% Verified in M02 (7/7 Checks)',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        verificationStatus: 'Pending 3rd External Assessor Nominee (PhD Policy Requirement: Min 3)',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 4,
-        proposedCycleCode: 'PGC Cycle 09/2026',
-        readiness: 'Ready for Staging',
+        readiness: 'Awaiting 3rd External Assessor Nominee (PhD Policy: Min 3)',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
-          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
           endorserRole: 'Program Director',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           endorsedAt: '18 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
-          comments: 'Candidate meets all proposal defence readiness criteria.',
+          comments: 'Candidate meets proposal defence readiness criteria. Awaiting 3rd external assessor from supervisor.',
         ),
         oumgcVerification: const OumgcVerificationRecord(
           verifierName: 'Senior Governance Officer (Puan Roslina)',
           verifiedAt: '19 Sep 2026',
-          status: OumgcVerificationStatus.verifiedReadyForPgc,
-          isReadyForPgc: true,
-          notes: 'Administrative checks verified. Candidate eligible for PGC staging.',
+          status: OumgcVerificationStatus.returnedForClarification,
+          isReadyForPgc: false,
+          notes: 'Cannot be staged for PGC: PhD programme policy requires at least 3 proposed external assessors from supervisor (found 2).',
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-STAGE-002',
           candidateName: 'Harun bin Mat',
           candidateId: 'CAND-8822',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Zero-Trust Architecture for Cloud Healthcare Infrastructure Security',
+          researchAbstract: 'This research develops a zero-trust cryptographic architectural framework specifically optimized for multi-tenant cloud healthcare systems. The study formulates continuous mutual authentication, micro-segmentation policies, and real-time anomaly detection protocols compliant with international health data protection mandates.',
           supervisors: [
             AcademicSupervisor(
               name: 'Assoc. Prof. Dr. Zulkifli bin Rahman',
@@ -1929,7 +2162,35 @@ class MockGovernanceRepository {
               coSupervisionCount: 1,
             ),
           ],
-          examinerNominees: [
+          assessorProposalPool: const [
+            ExaminerNominee(
+              name: 'Prof. Dr. Mazlan bin Hashim',
+              role: 'Penilai Luar',
+              institution: 'Universiti Teknologi Malaysia (UTM)',
+              designation: 'Professor',
+              qualification: 'PhD in Information Security (UTM)',
+              expertise: 'Zero-Trust Architecture, Cloud Security',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/mhashim_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Madya Dr. Azman bin Kassim',
+              role: 'Penilai Luar',
+              institution: 'Universiti Teknologi Malaysia (UTM)',
+              designation: 'Associate Professor',
+              qualification: 'PhD in Data Mining (UTM)',
+              expertise: 'Cloud Security, Data Mining, Zero-Trust',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
+            ),
+          ],
+          examinerNominees: const [
             ExaminerNominee(
               name: 'Prof. Dr. Mazlan bin Hashim',
               role: 'External Assessor',
@@ -1938,6 +2199,23 @@ class MockGovernanceRepository {
               qualification: 'PhD in Information Security (UTM)',
               expertise: 'Zero-Trust Architecture, Cloud Security',
               isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/mhashim_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Madya Dr. Azman bin Kassim',
+              role: 'External Assessor',
+              institution: 'Universiti Teknologi Malaysia (UTM)',
+              designation: 'Associate Professor',
+              qualification: 'PhD in Data Mining (UTM)',
+              expertise: 'Cloud Security, Data Mining, Zero-Trust',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
             ),
             ExaminerNominee(
               name: 'Dr. Salimah binti Omar',
@@ -1950,12 +2228,148 @@ class MockGovernanceRepository {
             ),
           ],
           academicJustification: 'Proposal completed with distinction in literature synthesis.',
-          facultyRecommendation: 'FTAS Postgraduate Board endorsed.',
+          facultyRecommendation: 'Faculty of Computing and Analytics (FCA) endorsed for PGC staging.',
           administrativeVerification: 'Assessor COI cleared.',
           governanceRemarks: 'Turnitin similarity 11% compliant.',
           version: 'V01',
           status: 'Draft',
           generatedDate: '19 Sep 2026, 02:00 PM',
+        ),
+      ),
+      GovernanceCase(
+        id: 'APP-2026-SAZRIN-PGR12-1',
+        candidateId: 'CGS-2026-PROP',
+        candidateName: 'Sazrin bin Mohd',
+        programme: 'Doctor of Business Administration (DBA)',
+        faculty: 'Faculty of Business and Management (FBM)',
+        applicationType: 'PGR12-1',
+        orbitCaseRef: 'ORB-PGR12-1-2026-088',
+        submissionDate: '14 Oct 2026',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: '100% Verified in M02',
+        currentOwner: 'Prototype Manager / OUMGC',
+        backupOwner: 'Prototype Staff B',
+        team: 'OUMGC Academic Governance',
+        managerOversight: 'Prototype Manager (OUMGC)',
+        ageDays: 8,
+        proposedCycleCode: 'PGC Cycle 09/2026',
+        readiness: 'Ready for Staging',
+        waitingWith: 'PGC Committee / PGC Secretariat',
+        pdEndorsement: const ProgramDirectorEndorsementRecord(
+          endorserName: 'Dr. Nusrah binti Samat (Program Director)',
+          endorserRole: 'Program Director',
+          programme: 'Doctor of Business Administration (DBA)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          endorsedAt: '14 Oct 2026',
+          status: PdEndorsementStatus.pdEndorsed,
+          comments: 'Candidate meets all proposal defence readiness criteria and research proposal is endorsed.',
+        ),
+        oumgcVerification: const OumgcVerificationRecord(
+          verifierName: 'Prototype Manager / OUMGC',
+          verifiedAt: '14 Oct 2026',
+          status: OumgcVerificationStatus.verifiedReadyForPgc,
+          isReadyForPgc: true,
+          notes: 'Administrative and compliance checks verified. Candidate eligible for PGC staging.',
+        ),
+        paper: const CommitteePaper(
+          caseId: 'APP-2026-SAZRIN-PGR12-1',
+          candidateName: 'Sazrin bin Mohd',
+          candidateId: 'CGS-2026-PROP',
+          programme: 'Doctor of Business Administration (DBA)',
+          faculty: 'Faculty of Business and Management (FBM)',
+          applicationType: 'PGR12-1 Proposal Defence Application',
+          paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
+          approvedResearchTitle: 'MAXIMIZING JOB PERFORMANCE AMONG PUBLIC SECTOR EMPLOYEES IN MALAYSIA',
+          researchAbstract:
+              'This research examines the critical determinants of job performance among Malaysian public sector personnel, evaluating organizational culture, leadership styles, and intrinsic motivation models in driving public sector delivery and governance standards.',
+          supervisors: [
+            AcademicSupervisor(
+              name: 'Prof. Dr. Ahmad Zaidi',
+              role: 'Main Supervisor',
+              faculty: 'Faculty of Business and Management (FBM)',
+              affiliation: 'Internal OUM Academic',
+              institutionName: 'Open University Malaysia',
+              email: 'ahmad_zaidi@oum.edu.my',
+              qualification: 'PhD in Human Resource Management (UM), MBA (UKM)',
+              expertise: 'Human Resource Management, Job Performance, Public Sector Management',
+              expertiseKeywords: [
+                'Human Resource Management',
+                'Job Performance',
+                'Public Sector',
+                'Organisational Behaviour'
+              ],
+              mainSupervisionCount: 1,
+              coSupervisionCount: 0,
+            ),
+          ],
+          assessorProposalPool: [
+            ExaminerNominee(
+              name: 'Prof. Dr. Kenneth Tan',
+              role: 'Penilai Luar',
+              institution: 'Universiti Malaya',
+              designation: 'Professor',
+              qualification:
+                  'PhD in Strategic Human Resource Management & Public Governance',
+              expertise: 'Public Sector Workforce Productivity',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+            ),
+            ExaminerNominee(
+              name: 'Assoc. Prof. Dr. Zabeda Abdul Hamid',
+              role: 'Penilai Luar',
+              institution: 'International Islamic University Malaysia',
+              designation: 'Associate Professor',
+              qualification: 'PhD in Business Administration / Management',
+              expertise: 'Public Sector Management, Job Performance',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+            ),
+          ],
+          examinerNominees: [
+            ExaminerNominee(
+              name: 'Dr. Nusrah binti Samat',
+              role: 'Internal Assessor',
+              institution: 'Open University Malaysia',
+              designation: 'Senior Lecturer',
+              qualification: 'PhD in Management & Organisational Behaviour',
+              expertise: 'Public Sector Performance & Governance',
+              isExternal: false,
+              appointmentSource: 'PANEL PGC / OUMGC',
+              nominationStatus: 'DISYORKAN',
+            ),
+            ExaminerNominee(
+              name: 'Assoc. Prof. Dr. Zabeda Abdul Hamid',
+              role: 'External Assessor 1',
+              institution: 'International Islamic University Malaysia',
+              designation: 'Associate Professor',
+              qualification: 'PhD in Business Administration / Management',
+              expertise: 'Public Sector Management, Job Performance',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Kenneth Tan',
+              role: 'External Assessor 2',
+              institution: 'Universiti Malaya',
+              designation: 'Professor',
+              qualification:
+                  'PhD in Strategic Human Resource Management & Public Governance',
+              expertise: 'Public Sector Workforce Productivity',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+            ),
+          ],
+          academicJustification: 'Proposal completed with thorough literature synthesis and rigorous methodology.',
+          facultyRecommendation: 'Faculty of Business and Management endorsed for PGC staging.',
+          administrativeVerification: 'Assessor COI cleared. Turnitin similarity 14.5% compliant.',
+          governanceRemarks: 'All M02 checkpoints cleared.',
+          version: 'V01',
+          status: 'Draft',
+          generatedDate: '14 Oct 2026, 11:00 AM',
         ),
       ),
       GovernanceCase(
@@ -1969,8 +2383,8 @@ class MockGovernanceRepository {
         submissionDate: '16 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 6,
@@ -1979,7 +2393,7 @@ class MockGovernanceRepository {
         previousSupervisor: 'Prof. Dr. Ismail bin Zakaria',
         previousSupervisorRole: 'PENYELIA UTAMA',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
-          endorserName: 'Dr. Halim bin Othman (Program Director)',
+          endorserName: 'Dr. Nusrah binti Samat (Program Director)',
           endorserRole: 'Program Director',
           programme: 'Doctor of Philosophy (Business Administration)',
           faculty: 'Faculty of Business and Management (FBM)',
@@ -2007,16 +2421,20 @@ class MockGovernanceRepository {
           previousSupervisorRole: 'PENYELIA UTAMA',
           supervisors: [
             AcademicSupervisor(
-              name: 'Assoc. Prof. Dr. Lee Kuan Yew',
+              name: 'Assoc. Prof. Dr. Siti Rahmah',
               role: 'PENYELIA UTAMA',
               affiliation: 'Internal OUM',
               institutionName: 'Open University Malaysia',
-              email: 'kylee@oum.edu.my',
-              qualification: 'PhD in Finance (NUS)',
-              expertiseKeywords: ['Fintech', 'Microfinance'],
+              email: 'siti.rahmah@oum.edu.my',
+              qualification: 'DBA (Melbourne), MBA (UM)',
+              expertise: 'Fintech Adoption, Strategic Management & SME Business',
+              expertiseKeywords: ['Fintech', 'Microfinance', 'Strategic Management'],
               mainSupervisionCount: 2,
-              coSupervisionCount: 2,
+              coSupervisionCount: 1,
               appointmentSource: 'CADANGAN ASAL CALON',
+              isExternal: false,
+              cvVersion: 'CV V02',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/siti_rahmah_v02.pdf',
             ),
           ],
           academicJustification: 'Incoming supervisor has domain expertise in financial technology.',
@@ -2041,15 +2459,15 @@ class MockGovernanceRepository {
         submissionDate: '22 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: 'Awaiting Program Director Endorsement',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 1,
         readiness: 'Awaiting Program Director Endorsement',
-        assignedProgramDirector: 'Dr. Halim bin Othman (Program Director)',
+        assignedProgramDirector: 'Dr. Nusrah binti Samat (Program Director)',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
-          endorserName: 'Dr. Halim bin Othman (Program Director)',
+          endorserName: 'Dr. Nusrah binti Samat (Program Director)',
           endorserRole: 'Program Director',
           programme: 'Doctor of Philosophy (Business Administration)',
           faculty: 'Faculty of Business and Management (FBM)',
@@ -2067,13 +2485,14 @@ class MockGovernanceRepository {
           approvedResearchTitle: 'Digital Transformation in Malaysian Logistics SMEs',
           supervisors: [
             AcademicSupervisor(
-              name: 'Dr. Halim bin Othman',
+              name: 'Assoc. Prof. Ts. Dr. Shishi Kumar Piaralal',
               role: 'Main Supervisor',
               affiliation: 'Internal OUM',
               institutionName: 'Open University Malaysia',
-              email: 'halim_othman@oum.edu.my',
-              qualification: 'PhD in Management (UKM)',
-              expertiseKeywords: ['SME Operations', 'Digital Logistics'],
+              email: 'shishikumar@oum.edu.my',
+              qualification: 'PhD in Supply Chain Management (USM)',
+              expertise: 'SME Digital Transformation, Logistics & Supply Chain Operations',
+              expertiseKeywords: ['SME Operations', 'Digital Logistics', 'Supply Chain Management'],
               mainSupervisionCount: 1,
               coSupervisionCount: 2,
             ),
@@ -2098,8 +2517,8 @@ class MockGovernanceRepository {
         submissionDate: '21 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: 'Awaiting Alternate Endorsement (Program Director COI)',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer A',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 2,
@@ -2140,23 +2559,23 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8837',
         candidateName: 'Nurul Ain binti Hassan',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
-        orbitCaseRef: 'ORB-2026-FTAS-0255',
+        orbitCaseRef: 'ORB-2026-FCA-0255',
         submissionDate: '19 Sep 2026',
         stage: GovernanceStage.readyForPgc,
-        verificationStatus: 'Program Director Endorsed — Awaiting OUMGC Verification',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        verificationStatus: 'Pending 3rd External Assessor Nominee (PhD Policy Requirement: Min 3)',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 3,
-        readiness: 'Awaiting OUMGC Verification',
+        readiness: 'Awaiting 3rd External Assessor Nominee (PhD Policy: Min 3)',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
-          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
           endorserRole: 'Program Director',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           endorsedAt: '19 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
           comments: 'Assessor suitability and proposal rigor confirmed.',
@@ -2173,10 +2592,11 @@ class MockGovernanceRepository {
           candidateName: 'Nurul Ain binti Hassan',
           candidateId: 'CAND-8837',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Federated Edge Learning for Privacy-Preserving Smart City Sensor Networks',
+          researchAbstract: 'This study investigates federated learning architectures deployed across edge nodes in municipal IoT sensor ecosystems. It designs privacy-preserving differential noise models and model parameter aggregation algorithms that minimize network overhead while safeguarding citizen privacy.',
           supervisors: [
             AcademicSupervisor(
               name: 'Assoc. Prof. Dr. Siti Aminah binti Ahmad',
@@ -2191,7 +2611,35 @@ class MockGovernanceRepository {
               appointmentSource: 'CADANGAN ASAL CALON',
             ),
           ],
-          examinerNominees: [
+          assessorProposalPool: const [
+            ExaminerNominee(
+              name: 'Prof. Dr. Wan Azlan bin Wan Ismail',
+              role: 'Penilai Luar',
+              institution: 'Universiti Malaya',
+              designation: 'Professor',
+              qualification: 'PhD in Network Security (UM)',
+              expertise: 'Network Security, Cryptography',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/wazlan_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Lee Chee Keong',
+              role: 'Penilai Luar',
+              institution: 'Universiti Malaya',
+              designation: 'Professor of Computer Science',
+              qualification: 'PhD in AI (Imperial)',
+              expertise: 'Federated Learning, Edge Computing',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/cklee_v01.pdf',
+            ),
+          ],
+          examinerNominees: const [
             ExaminerNominee(
               name: 'Prof. Dr. Wan Azlan bin Wan Ismail',
               role: 'External Assessor',
@@ -2200,6 +2648,23 @@ class MockGovernanceRepository {
               qualification: 'PhD in Network Security (UM)',
               expertise: 'Network Security, Cryptography',
               isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/wazlan_v01.pdf',
+            ),
+            ExaminerNominee(
+              name: 'Prof. Dr. Lee Chee Keong',
+              role: 'External Assessor',
+              institution: 'Universiti Malaya',
+              designation: 'Professor of Computer Science',
+              qualification: 'PhD in AI (Imperial)',
+              expertise: 'Federated Learning, Edge Computing',
+              isExternal: true,
+              appointmentSource: 'CADANGAN PENYELIA',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
+              cvVersion: 'CV V01',
+              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/cklee_v01.pdf',
             ),
             ExaminerNominee(
               name: 'Dr. Salimah binti Omar',
@@ -2212,7 +2677,7 @@ class MockGovernanceRepository {
             ),
           ],
           academicJustification: 'Proposal defense assessors meet subject area and methodology standards.',
-          facultyRecommendation: 'Faculty recommends appointment of nominated assessors.',
+          facultyRecommendation: 'Faculty of Computing and Analytics (FCA) endorsed for PGC staging.',
           administrativeVerification: 'Awaiting final administrative verification by OUMGC.',
           governanceRemarks: 'PD endorsement verified complete.',
           version: 'V01',
@@ -2224,15 +2689,15 @@ class MockGovernanceRepository {
         id: 'GOV-PRE-004',
         candidateId: 'CAND-8838',
         candidateName: 'Tan Kah Seng',
-        programme: 'Doctor of Philosophy (Data Analytics)',
+        programme: 'Doctor of Philosophy (Information Technology)',
         faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR01',
         orbitCaseRef: 'ORB-2026-FCA-0108',
         submissionDate: '17 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: 'Returned for Clarification',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 5,
@@ -2240,7 +2705,7 @@ class MockGovernanceRepository {
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
           endorserRole: 'Program Director',
-          programme: 'Doctor of Philosophy (Data Analytics)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Computing and Analytics (FCA)',
           endorsedAt: '18 Sep 2026',
           status: PdEndorsementStatus.pdEndorsedWithComments,
@@ -2257,11 +2722,12 @@ class MockGovernanceRepository {
           caseId: 'GOV-PRE-004',
           candidateName: 'Tan Kah Seng',
           candidateId: 'CAND-8838',
-          programme: 'Doctor of Philosophy (Data Analytics)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR01 Supervisor Nomination',
           paperTitle: 'Kertas Cadangan Pelantikan Penyelia Utama dan Bersama',
           approvedResearchTitle: 'Distributed Graph Neural Networks for Financial Fraud Topology Detection',
+          researchAbstract: 'This research explores high-throughput distributed graph neural networks (GNNs) for detecting subtle money laundering topologies in financial transaction graphs. The study proposes GPU-accelerated neighborhood sampling and privacy-preserving subgraph embedding mechanisms.',
           academicJustification: 'Specialized graph learning methodology requiring external industry co-supervisor.',
           facultyRecommendation: 'Faculty recommends conditional appointment pending CV verification.',
           administrativeVerification: 'Returned for clarification pending external co-supervisor CV.',
@@ -2276,23 +2742,23 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8839',
         candidateName: 'Mohd Hafiz bin Yusof',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
-        orbitCaseRef: 'ORB-2026-FTAS-0288',
+        orbitCaseRef: 'ORB-2026-FCA-0288',
         submissionDate: '23 Sep 2026',
         stage: GovernanceStage.readyForPgc,
         verificationStatus: 'Program Director Endorsed — Awaiting OUMGC Verification',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 1,
         readiness: 'Awaiting OUMGC Verification',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
-          endorserName: 'Dr. Zulkifli bin Rahman (Program Director)',
+          endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
           endorserRole: 'Program Director',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           endorsedAt: '23 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
           comments: 'Academic prerequisites vetted. Supervisory and assessor panel details pending.',
@@ -2309,10 +2775,11 @@ class MockGovernanceRepository {
           candidateName: 'Mohd Hafiz bin Yusof',
           candidateId: 'CAND-8839',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Blockchain-Enabled Secure Distributed Ledger for Smart Logistics',
+          researchAbstract: 'This thesis proposal formulates an enterprise consortium blockchain framework with optimized Byzantine Fault Tolerant consensus to track high-value multimodal freight logistics with non-repudiable smart contract escrow.',
           supervisors: [],
           examinerNominees: [],
           academicJustification: 'Proposal draft submitted.',
@@ -2340,8 +2807,8 @@ class MockGovernanceRepository {
         submissionDate: '12 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 8,
@@ -2407,8 +2874,8 @@ class MockGovernanceRepository {
         submissionDate: '11 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 9,
@@ -2495,8 +2962,8 @@ class MockGovernanceRepository {
         submissionDate: '10 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 10,
@@ -2575,8 +3042,8 @@ class MockGovernanceRepository {
         submissionDate: '01 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (7/7 Checks)',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 14,
@@ -2608,6 +3075,8 @@ class MockGovernanceRepository {
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Bil. 04/09/2026: Pelantikan Panel Penilai Proposal Defence',
           approvedResearchTitle: 'Federated Learning Pedagogies for Privacy-Preserving Higher Education',
+          researchAbstract:
+              'Kajian ini menyiasat integrasi pedagogi pembelajaran bersekutu (federated learning) dalam persekitaran pendidikan tinggi untuk memelihara privasi data pelajar sambil membolehkan analisis pembelajaran kolaboratif merentas institusi...',
           supervisors: [
             AcademicSupervisor(
               name: 'Assoc. Prof. Dr. Hamdan bin Ali',
@@ -2632,7 +3101,7 @@ class MockGovernanceRepository {
               expertise: 'Artificial Intelligence in Education, Learning Analytics',
               isExternal: true,
               appointmentSource: 'CADANGAN PENYELIA',
-              nominationStatus: 'DIPERAKUKAN PGC',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
               cvVersion: 'CV V01',
               cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
             ),
@@ -2650,43 +3119,18 @@ class MockGovernanceRepository {
               cvUrl: 'https://orbit.oum.edu.my/evidence/cv/norazah_v01.pdf',
             ),
           ],
-          examinerNominees: [
-            ExaminerNominee(
-              name: 'Prof. Dr. Azman bin Kassim',
-              role: 'Penilai Luar',
-              institution: 'Universiti Teknologi Malaysia',
-              designation: 'Professor of Educational AI',
-              qualification: 'PhD in AI & Education (Imperial)',
-              expertise: 'Artificial Intelligence in Education, Learning Analytics',
-              isExternal: true,
-              appointmentSource: 'CADANGAN PENYELIA',
-              nominationStatus: 'DIPERAKUKAN PGC',
-              cvVersion: 'CV V01',
-              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/akassim_v01.pdf',
-            ),
-            ExaminerNominee(
-              name: 'Dr. Salimah binti Omar',
-              role: 'Penilai Dalam',
-              institution: 'Open University Malaysia',
-              designation: 'Senior Lecturer',
-              qualification: 'PhD in Educational Technology (UKM)',
-              expertise: 'Digital Curriculum, Machine Learning in Classrooms',
-              isExternal: false,
-              appointmentSource: 'LANTIKAN BAHARU',
-              nominationStatus: 'DIPERAKUKAN PGC',
-            ),
-          ],
+          examinerNominees: const [],
           academicJustification: 'Proposal completed with distinction in literature synthesis and method validation.',
           facultyRecommendation: 'Faculty Dean endorsed panel for PGC Cycle 09/2026 consideration.',
           administrativeVerification: 'Nominees confirmed available and non-conflicting.',
           governanceRemarks: 'Turnitin similarity 9% satisfies institutional requirement.',
           version: 'V01',
-          status: 'Finalised',
+          status: 'Draft',
           publicationState: 'Published for PGC Pre-Read',
           generatedDate: '05 Sep 2026, 10:00 AM',
-          finalisedDate: '15 Sep 2026, 04:00 PM',
-          finalisedBy: 'Encik Hafiz bin Yusof (Secretariat)',
-          isLocked: true,
+          finalisedDate: null,
+          finalisedBy: null,
+          isLocked: false,
         ),
       ),
       GovernanceCase(
@@ -2702,8 +3146,8 @@ class MockGovernanceRepository {
         submissionDate: '05 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (7/7 Checks)',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 12,
@@ -2735,6 +3179,8 @@ class MockGovernanceRepository {
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Bil. 05/09/2026: Pelantikan Panel Penilai Seminar Proposal Defence',
           approvedResearchTitle: 'Educational Leadership Resilience in ASEAN Post-Disruption Schools',
+          researchAbstract:
+              'Kajian ini menyelidik daya tahan kepimpinan pendidikan di sekolah-sekolah pasca gangguan di rantau ASEAN, dengan tumpuan kepada amalan kepimpinan adaptif, pengurusan krisis institusi, dan strategi pengupayaan pedagogi transformasional berasaskan teknologi.',
           supervisors: [
             AcademicSupervisor(
               name: 'Prof. Dr. Ramli bin Ahmad',
@@ -2759,7 +3205,7 @@ class MockGovernanceRepository {
               expertise: 'Educational Leadership, School Management',
               isExternal: true,
               appointmentSource: 'CADANGAN PENYELIA',
-              nominationStatus: 'DIPERAKUKAN PGC',
+              nominationStatus: 'DICADANGKAN OLEH PENYELIA',
               cvVersion: 'CV V01',
               cvUrl: 'https://orbit.oum.edu.my/evidence/cv/dwong_v01.pdf',
             ),
@@ -2777,34 +3223,9 @@ class MockGovernanceRepository {
               cvUrl: 'https://orbit.oum.edu.my/evidence/cv/roslan_v01.pdf',
             ),
           ],
-          examinerNominees: [
-            ExaminerNominee(
-              name: 'Prof. Dr. David Wong',
-              role: 'Penilai Luar',
-              institution: 'Universiti Putra Malaysia',
-              designation: 'Professor of Educational Leadership',
-              qualification: 'PhD in Educational Leadership (NUS)',
-              expertise: 'Educational Leadership, School Management',
-              isExternal: true,
-              appointmentSource: 'CADANGAN PENYELIA',
-              nominationStatus: 'DIPERAKUKAN PGC',
-              cvVersion: 'CV V01',
-              cvUrl: 'https://orbit.oum.edu.my/evidence/cv/dwong_v01.pdf',
-            ),
-            ExaminerNominee(
-              name: 'Dr. Rahimah binti Othman',
-              role: 'Penilai Dalam',
-              institution: 'Open University Malaysia',
-              designation: 'Senior Lecturer',
-              qualification: 'PhD in Educational Measurement (UKM)',
-              expertise: 'Quantitative Educational Research, Assessment',
-              isExternal: false,
-              appointmentSource: 'LANTIKAN BAHARU',
-              nominationStatus: 'DIPERAKUKAN PGC',
-            ),
-          ],
+          examinerNominees: const [],
           academicJustification: 'Proposal draft verified by Main Supervisor. Turnitin score 12% compliant.',
-          facultyRecommendation: 'Dean of FBM endorses proposed assessor panel.',
+          facultyRecommendation: 'Faculty Dean (FoE) endorses proposed assessor panel.',
           administrativeVerification: 'Assessor eligibility criteria and COI declarations fully authenticated.',
           governanceRemarks: 'Title is 9 words, satisfying 16-word limit.',
           version: 'V01',
@@ -2828,8 +3249,8 @@ class MockGovernanceRepository {
         submissionDate: '03 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (8/8 Checks)',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 13,
@@ -2861,6 +3282,7 @@ class MockGovernanceRepository {
           applicationType: 'PGR12-2 Viva Voce Application',
           paperTitle: 'Kertas Bil. 06/09/2026: Pelantikan Panel Pemeriksa Viva Voce',
           approvedResearchTitle: 'Deep Learning for Automated Anomaly Detection in STEM Classrooms',
+          researchAbstract: 'This research develops a multi-modal computer vision and deep sequence neural architecture to detect student disengagement and collaborative anomalies in digital STEM learning environments. Empirical evaluations across 24 Malaysian secondary classrooms demonstrate high classification reliability and pedagogical utility.',
           supervisors: [
             AcademicSupervisor(
               name: 'Assoc. Prof. Dr. Hamdan bin Ali',
@@ -2942,8 +3364,8 @@ class MockGovernanceRepository {
         submissionDate: '02 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (8/8 Checks)',
-        currentOwner: 'Prototype Officer D',
-        backupOwner: 'Prototype Officer A',
+        currentOwner: 'Siti Aminah binti Razali (Temp)',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 15,
@@ -3045,8 +3467,8 @@ class MockGovernanceRepository {
         pgcDecisionStatus: 'Diperakukan',
         pgcMeetingRef: 'Bil. 09/2026',
         mjpauMeetingRef: 'Bil. 09/2026',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 11,
@@ -3127,8 +3549,8 @@ class MockGovernanceRepository {
         submissionDate: '08 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 12,
@@ -3204,8 +3626,8 @@ class MockGovernanceRepository {
         submissionDate: '01 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (8/8 Checks)',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 16,
@@ -3297,8 +3719,8 @@ class MockGovernanceRepository {
         id: 'GOV-PGC-011',
         candidateId: 'CAND-8812',
         candidateName: 'Syed Farhan bin Syed Ali',
-        programme: 'Doctor of Philosophy (Information Technology)',
-        programmeShortForm: 'PHD (IT)',
+        programme: 'Doctor of Philosophy (Science)',
+        programmeShortForm: 'PHD (SC)',
         intake: '202409',
         faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
         applicationType: 'PGR01',
@@ -3306,8 +3728,8 @@ class MockGovernanceRepository {
         submissionDate: '03 Sep 2026',
         stage: GovernanceStage.pgcScheduled,
         verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 14,
@@ -3317,7 +3739,7 @@ class MockGovernanceRepository {
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Assoc. Prof. Dr. Noor Aini (Program Director)',
           endorserRole: 'Program Director',
-          programme: 'Doctor of Philosophy (Information Technology)',
+          programme: 'Doctor of Philosophy (Science)',
           faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
           endorsedAt: '02 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
@@ -3334,7 +3756,7 @@ class MockGovernanceRepository {
           caseId: 'GOV-PGC-011',
           candidateName: 'Syed Farhan bin Syed Ali',
           candidateId: 'CAND-8812',
-          programme: 'Doctor of Philosophy (Information Technology)',
+          programme: 'Doctor of Philosophy (Science)',
           faculty: 'Faculty of Technology and Applied Sciences (FTAS)',
           applicationType: 'PGR01 Supervisor Nomination',
           paperTitle: 'Kertas Bil. 11/09/2026: Pelantikan Penyelia Utama dan Penyelia Bersama',
@@ -3427,44 +3849,42 @@ class MockGovernanceRepository {
         id: 'GOV-PGC-012',
         candidateId: 'CAND-8813',
         candidateName: 'Tan Siew Ling',
-        programme: 'Doctor of Philosophy (Applied Analytics)',
-        programmeShortForm: 'PHD (AA)',
+        programme: 'Doctor of Philosophy (Information Technology)',
+        programmeShortForm: 'PHD (IT)',
         intake: '202401',
         faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
         orbitCaseRef: 'ORB-2026-FCA-0087',
         submissionDate: '04 Sep 2026',
-        stage: GovernanceStage.pgcScheduled,
-        verificationStatus: '100% Verified in M02 (6/6 Checks)',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        stage: GovernanceStage.readyForPgc,
+        verificationStatus: 'Pending 3rd External Assessor Nominee (PhD Policy Requirement: Min 3)',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Senior Officer E',
         ageDays: 13,
-        assignedCycleCode: 'PGC Cycle 09/2026',
-        agendaSequence: 12,
-        readiness: 'Agenda Ready (Circular V01)',
+        readiness: 'Awaiting 3rd External Assessor Nominee (PhD Policy: Min 3)',
         pdEndorsement: const ProgramDirectorEndorsementRecord(
           endorserName: 'Assoc. Prof. Dr. Wong (Program Director)',
           endorserRole: 'Program Director',
-          programme: 'Doctor of Philosophy (Applied Analytics)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Computing and Analytics (FCA)',
           endorsedAt: '03 Sep 2026',
           status: PdEndorsementStatus.pdEndorsed,
-          comments: 'Assessor nominations vetted and endorsed for circular resolution.',
+          comments: 'Assessor nominations vetted. Awaiting 3rd external assessor nominee before PGC staging.',
         ),
         oumgcVerification: const OumgcVerificationRecord(
           verifierName: 'Senior Governance Officer (Puan Roslina)',
           verifiedAt: '04 Sep 2026',
-          status: OumgcVerificationStatus.verifiedReadyForPgc,
-          isReadyForPgc: true,
-          notes: 'COI clearances verified. Published for FCA Circular Resolution.',
+          status: OumgcVerificationStatus.returnedForClarification,
+          isReadyForPgc: false,
+          notes: 'Cannot be staged for PGC: PhD programme policy requires at least 3 proposed external assessors from supervisor (found 2).',
         ),
         paper: const CommitteePaper(
           caseId: 'GOV-PGC-012',
           candidateName: 'Tan Siew Ling',
           candidateId: 'CAND-8813',
-          programme: 'Doctor of Philosophy (Applied Analytics)',
+          programme: 'Doctor of Philosophy (Information Technology)',
           faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Bil. 12/09/2026: Pelantikan Penilai Proposal Defense',
@@ -3600,8 +4020,8 @@ class MockGovernanceRepository {
         legacyMigrationSource: 'Cycle 08/2026 Historical Archive',
         pgcMeetingRef: 'Bil. 08/2026',
         mjpauMeetingRef: 'Bil. 08/2026',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 20,
@@ -3650,8 +4070,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 08/2026',
           finalGovernanceStatus: 'Approved',
-          primaryOwner: 'Prototype Officer B',
-          backupOwner: 'Prototype Officer C',
+          primaryOwner: 'Muhammad Azrul Bin Mosri',
+          backupOwner: 'Nor Munira Binti Mahmood',
           operationalTeam: 'Postgraduate Admissions & Supervision',
           nextRequiredAction: 'Generate and issue appointment letter to Main Supervisor',
           handoffDate: '01 Sep 2026',
@@ -3703,8 +4123,8 @@ class MockGovernanceRepository {
         pgcDecisionStatus: 'Diperakukan',
         pgcMeetingRef: 'Bil. 09/2026',
         mjpauMeetingRef: 'Bil. 09/2026',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 18,
@@ -3742,17 +4162,17 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8843',
         candidateName: 'Ahmad Farhan bin Osman',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
-        orbitCaseRef: 'ORB-2026-FTAS-0144',
+        orbitCaseRef: 'ORB-2026-FCA-0144',
         submissionDate: '12 Aug 2026',
         stage: GovernanceStage.readyForMjpau,
         verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
         pgcDecisionStatus: 'Diperakukan',
         pgcMeetingRef: 'Bil. 09/2026',
         mjpauMeetingRef: 'Bil. 09/2026',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 24,
@@ -3773,7 +4193,7 @@ class MockGovernanceRepository {
           candidateName: 'Ahmad Farhan bin Osman',
           candidateId: 'CAND-8843',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Penilai Proposal Defence',
           approvedResearchTitle: 'Quantum-Resilient Key Exchange in Edge Cloud Computing',
@@ -3791,17 +4211,17 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8844',
         candidateName: 'Mohd Hafiz bin Zainal',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-2',
-        orbitCaseRef: 'ORB-2026-FTAS-0155',
+        orbitCaseRef: 'ORB-2026-FCA-0155',
         submissionDate: '10 Aug 2026',
         stage: GovernanceStage.readyForMjpau,
         verificationStatus: 'PGC Endorsed (Cycle 09/2026)',
         pgcDecisionStatus: 'Diperakukan',
         pgcMeetingRef: 'Bil. 09/2026',
         mjpauMeetingRef: 'Bil. 09/2026',
-        currentOwner: 'Prototype Officer D',
-        backupOwner: 'Prototype Officer A',
+        currentOwner: 'Siti Aminah binti Razali (Temp)',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 26,
@@ -3814,7 +4234,7 @@ class MockGovernanceRepository {
           decisionNotes: 'Viva Voce examiners approved.',
           decisionDate: '28 Aug 2026',
           recordedBy: 'Encik Hafiz bin Yusof',
-          verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean)',
+          verifiedBy: 'Prof. Dr. Nantha Kumar a/l Subramaniam (Dean)',
           snapshotTimestamp: '2026-08-28T12:10:00Z',
         ),
         paper: const CommitteePaper(
@@ -3822,10 +4242,11 @@ class MockGovernanceRepository {
           candidateName: 'Mohd Hafiz bin Zainal',
           candidateId: 'CAND-8844',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-2 Viva Voce Application',
           paperTitle: 'Kertas Cadangan MJPAU: Pelantikan Panel Pemeriksa Viva Voce',
           approvedResearchTitle: 'Automated Code Vulnerability Discovery Using Large Language Models',
+          researchAbstract: 'This doctoral thesis presents a transformer-based security analysis pipeline to detect zero-day vulnerabilities in source code. Combining static abstract syntax tree parsing with neural semantic code representations, the model achieves high precision while minimizing false alarm rates in enterprise software audits.',
           academicJustification: 'Thesis ready for oral examination.',
           facultyRecommendation: 'PGC Cycle 09/2026 endorsed.',
           administrativeVerification: 'Turnitin similarity verified compliant (11%).',
@@ -3848,8 +4269,8 @@ class MockGovernanceRepository {
         submissionDate: '05 Aug 2026',
         stage: GovernanceStage.mjpauDecisionPending,
         verificationStatus: 'Deliberated in historical MJPAU Cycle 03/2026',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 30,
@@ -3899,8 +4320,8 @@ class MockGovernanceRepository {
         submissionDate: '20 Jul 2026',
         stage: GovernanceStage.mjpauDecisionPending,
         verificationStatus: 'Deliberated in MJPAU Cycle 03/2026',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 45,
@@ -3931,14 +4352,14 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8829',
         candidateName: 'Siti Sarah binti Ahmad',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-2',
-        orbitCaseRef: 'ORB-2026-FTAS-0099',
+        orbitCaseRef: 'ORB-2026-FCA-0099',
         submissionDate: '15 Jul 2026',
         stage: GovernanceStage.mjpauDecisionPending,
         verificationStatus: 'Deliberated in MJPAU Cycle 03/2026',
-        currentOwner: 'Prototype Officer D',
-        backupOwner: 'Prototype Officer A',
+        currentOwner: 'Siti Aminah binti Razali (Temp)',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 50,
@@ -3950,7 +4371,7 @@ class MockGovernanceRepository {
           candidateName: 'Siti Sarah binti Ahmad',
           candidateId: 'CAND-8829',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-2 Viva Voce Application',
           paperTitle: 'Kertas Bil. 02/03/2026: Pelantikan Panel Pemeriksa Viva Voce',
           approvedResearchTitle: 'AI-Driven Phishing Detection Systems in Mobile Banking Applications',
@@ -3977,8 +4398,8 @@ class MockGovernanceRepository {
         submissionDate: '15 Aug 2026',
         stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'MJPAU Approved in Cycle 03/2026',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer B',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Muhammad Azrul Bin Mosri',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 20,
@@ -4012,8 +4433,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 03/2026',
           finalGovernanceStatus: 'Approved by MJPAU',
-          primaryOwner: 'Prototype Officer A',
-          backupOwner: 'Prototype Officer B',
+          primaryOwner: 'Nor Munira Binti Mahmood',
+          backupOwner: 'Muhammad Azrul Bin Mosri',
           operationalTeam: 'Postgraduate Admissions & Supervision',
           nextRequiredAction: 'Generate and issue formal supervisor appointment letter',
           handoffDate: '13 Sep 2026',
@@ -4031,8 +4452,8 @@ class MockGovernanceRepository {
         submissionDate: '02 Jul 2026',
         stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'MJPAU Approved in Cycle 03/2026',
-        currentOwner: 'Prototype Officer B',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Muhammad Azrul Bin Mosri',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 60,
@@ -4090,8 +4511,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 03/2026',
           finalGovernanceStatus: 'Approved by MJPAU',
-          primaryOwner: 'Prototype Officer B',
-          backupOwner: 'Prototype Officer C',
+          primaryOwner: 'Muhammad Azrul Bin Mosri',
+          backupOwner: 'Nor Munira Binti Mahmood',
           operationalTeam: 'Progressions & Candidature Support',
           nextRequiredAction: 'Establish Proposal Defence session date & time',
           handoffDate: '13 Sep 2026',
@@ -4109,8 +4530,8 @@ class MockGovernanceRepository {
         submissionDate: '10 Jul 2026',
         stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'MJPAU Approved in Cycle 03/2026',
-        currentOwner: 'Prototype Officer C',
-        backupOwner: 'Prototype Officer D',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Siti Aminah binti Razali (Temp)',
         team: 'Examinations & Governance Secretariat',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 55,
@@ -4168,8 +4589,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 03/2026',
           finalGovernanceStatus: 'Approved by MJPAU',
-          primaryOwner: 'Prototype Officer C',
-          backupOwner: 'Prototype Officer D',
+          primaryOwner: 'Nor Munira Binti Mahmood',
+          backupOwner: 'Siti Aminah binti Razali (Temp)',
           operationalTeam: 'Examinations & Governance Secretariat',
           nextRequiredAction: 'Establish Viva Voce session date & time',
           handoffDate: '13 Sep 2026',
@@ -4181,14 +4602,14 @@ class MockGovernanceRepository {
         candidateId: 'CAND-8833',
         candidateName: 'Devi a/p Murugan',
         programme: 'Doctor of Philosophy (Information Technology)',
-        faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        faculty: 'Faculty of Computing and Analytics (FCA)',
         applicationType: 'PGR12-1',
-        orbitCaseRef: 'ORB-2026-FTAS-0077',
+        orbitCaseRef: 'ORB-2026-FCA-0077',
         submissionDate: '28 Jun 2026',
         stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'MJPAU Approved in Cycle 03/2026',
-        currentOwner: 'Prototype Officer D',
-        backupOwner: 'Prototype Officer A',
+        currentOwner: 'Siti Aminah binti Razali (Temp)',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Progressions & Candidature Support',
         managerOversight: 'Prototype Senior Officer E (Delegated Operational Authority)',
         ageDays: 70,
@@ -4199,7 +4620,7 @@ class MockGovernanceRepository {
           candidateName: 'Devi a/p Murugan',
           candidateId: 'CAND-8833',
           programme: 'Doctor of Philosophy (Information Technology)',
-          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+          faculty: 'Faculty of Computing and Analytics (FCA)',
           applicationType: 'PGR12-1 Proposal Defence Application',
           paperTitle: 'Kertas Pertimbangan MJPAU Bil. 03/2026',
           approvedResearchTitle: 'Secure Enclave Architectures for Decentralised Cloud Storage',
@@ -4246,8 +4667,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 03/2026',
           finalGovernanceStatus: 'Approved by MJPAU',
-          primaryOwner: 'Prototype Officer D',
-          backupOwner: 'Prototype Officer A',
+          primaryOwner: 'Siti Aminah binti Razali (Temp)',
+          backupOwner: 'Nor Munira Binti Mahmood',
           operationalTeam: 'Progressions & Candidature Support',
           nextRequiredAction: 'Establish Proposal Defence session date & time',
           handoffDate: '13 Sep 2026',
@@ -4265,8 +4686,8 @@ class MockGovernanceRepository {
         submissionDate: '15 Jun 2026',
         stage: GovernanceStage.mjpauApprovedAwaitingExecution,
         verificationStatus: 'MJPAU Approved in Cycle 03/2026',
-        currentOwner: 'Prototype Officer A',
-        backupOwner: 'Prototype Officer C',
+        currentOwner: 'Nor Munira Binti Mahmood',
+        backupOwner: 'Nor Munira Binti Mahmood',
         team: 'Postgraduate Admissions & Supervision',
         managerOversight: 'Prototype Manager (OUMGC Oversight)',
         ageDays: 80,
@@ -4300,8 +4721,8 @@ class MockGovernanceRepository {
           pgcCycle: 'PGC Cycle 08/2026',
           mjpauCycle: 'MJPAU Cycle 03/2026',
           finalGovernanceStatus: 'Approved by MJPAU',
-          primaryOwner: 'Prototype Officer A',
-          backupOwner: 'Prototype Officer C',
+          primaryOwner: 'Nor Munira Binti Mahmood',
+          backupOwner: 'Nor Munira Binti Mahmood',
           operationalTeam: 'Postgraduate Admissions & Supervision',
           nextRequiredAction: 'Update academic registry and issue formal endorsement notification',
           handoffDate: '13 Sep 2026',
@@ -4420,14 +4841,140 @@ class MockGovernanceRepository {
         timestamp: '15 Aug 2026, 02:00 PM',
         title: 'Handed over from M02 to Ready for PGC',
         description: 'All 6 verification checkpoints verified 100% in Applications Management Centre.',
-        actor: 'Prototype Officer A',
+        actor: 'Nor Munira Binti Mahmood',
         eventType: 'stage',
         badgeVariant: OrbitBadgeVariant.warning,
       ),
     ];
   }
 
-  List<CommitteeMember> getFacultyPgcMembers() {
+  List<CommitteeMember> getFacultyPgcMembers([String? faculty]) {
+    final fac = (faculty ?? '').toLowerCase();
+    if (fac.contains('business') || fac.contains('fbm') || fac.contains('pengurusan')) {
+      return const [
+        CommitteeMember(
+          name: 'Assoc. Prof. Dr. Zahir bin Osman',
+          role: 'Pengerusi',
+          isChairperson: true,
+          designation: 'Associate Professor & Dean',
+          faculty: 'Faculty of Business and Management (FBM)',
+        ),
+        CommitteeMember(
+          name: 'Dr. Nusrah Samat',
+          role: 'Penyelaras Program Pascasiswazah',
+          designation: 'Senior Lecturer',
+          faculty: 'Faculty of Business and Management (FBM)',
+        ),
+        CommitteeMember(
+          name: 'Prof. Dr. Ahmad Zaidi',
+          role: 'Ahli Jawatankuasa',
+          designation: 'Professor',
+          faculty: 'Faculty of Business and Management (FBM)',
+        ),
+        CommitteeMember(
+          name: 'Dr. David Lim',
+          role: 'Ahli Jawatankuasa',
+          designation: 'Senior Lecturer',
+          faculty: 'Faculty of Business and Management (FBM)',
+        ),
+        CommitteeMember(
+          name: 'Encik Hafiz bin Yusof',
+          role: 'Pegawai Eksekutif (Urus Setia)',
+          isSecretariat: true,
+          designation: 'OUM Graduate Centre',
+          faculty: 'OUM Graduate Centre',
+        ),
+        CommitteeMember(
+          name: 'Puan Noraini binti Ramli',
+          role: 'Penolong Pegawai Tadbir (Urus Setia)',
+          isSecretariat: true,
+          designation: 'OUM Graduate Centre',
+          faculty: 'OUM Graduate Centre',
+        ),
+      ];
+    } else if (fac.contains('technology') || fac.contains('applied') || fac.contains('ftas') || fac.contains('sains')) {
+      return const [
+        CommitteeMember(
+          name: 'Assoc. Prof. Dr. Raziana binti Che Aziz',
+          role: 'Pengerusi',
+          isChairperson: true,
+          designation: 'Associate Professor & Dean',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        ),
+        CommitteeMember(
+          name: 'Assoc. Prof. Dr. Noor Aini',
+          role: 'Penyelaras Program Pascasiswazah',
+          designation: 'Associate Professor',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        ),
+        CommitteeMember(
+          name: 'Dr. Lim Boon Keng',
+          role: 'Ahli Jawatankuasa',
+          designation: 'Senior Lecturer',
+          faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+        ),
+        CommitteeMember(
+          name: 'Encik Hafiz bin Yusof',
+          role: 'Pegawai Eksekutif (Urus Setia)',
+          isSecretariat: true,
+          designation: 'OUM Graduate Centre',
+          faculty: 'OUM Graduate Centre',
+        ),
+      ];
+    } else if (fac.contains('computing') || fac.contains('analytics') || fac.contains('fca') || fac.contains('komputer')) {
+      return const [
+        CommitteeMember(
+          name: 'Prof. Dr. Nantha Kumar a/l Subramaniam',
+          role: 'Pengerusi',
+          isChairperson: true,
+          designation: 'Professor & Dean',
+          faculty: 'Faculty of Computing & Analytics (FCA)',
+        ),
+        CommitteeMember(
+          name: 'Assoc. Prof. Dr. Wong',
+          role: 'Penyelaras Program Pascasiswazah',
+          designation: 'Associate Professor',
+          faculty: 'Faculty of Computing & Analytics (FCA)',
+        ),
+        CommitteeMember(
+          name: 'Dr. Karen Lee',
+          role: 'Ahli Jawatankuasa',
+          designation: 'Senior Lecturer',
+          faculty: 'Faculty of Computing & Analytics (FCA)',
+        ),
+        CommitteeMember(
+          name: 'Encik Hafiz bin Yusof',
+          role: 'Pegawai Eksekutif (Urus Setia)',
+          isSecretariat: true,
+          designation: 'OUM Graduate Centre',
+          faculty: 'OUM Graduate Centre',
+        ),
+      ];
+    } else if (fac.contains('social') || fac.contains('humanities') || fac.contains('fssh') || fac.contains('kemasyarakatan')) {
+      return const [
+        CommitteeMember(
+          name: 'Assoc. Prof. Dr. Hamidah binti Mat',
+          role: 'Pengerusi',
+          isChairperson: true,
+          designation: 'Associate Professor & Dean',
+          faculty: 'Faculty of Social Sciences & Humanities (FSSH)',
+        ),
+        CommitteeMember(
+          name: 'Dr. Zainal Abidin',
+          role: 'Penyelaras Program Pascasiswazah',
+          designation: 'Senior Lecturer',
+          faculty: 'Faculty of Social Sciences & Humanities (FSSH)',
+        ),
+        CommitteeMember(
+          name: 'Encik Hafiz bin Yusof',
+          role: 'Pegawai Eksekutif (Urus Setia)',
+          isSecretariat: true,
+          designation: 'OUM Graduate Centre',
+          faculty: 'OUM Graduate Centre',
+        ),
+      ];
+    }
+
     return const [
       CommitteeMember(
         name: 'Prof. Dr. Ahmad Zakaria',

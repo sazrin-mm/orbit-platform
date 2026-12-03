@@ -122,7 +122,10 @@ class EfficiencyImpactSection extends StatelessWidget {
     required IconData icon,
   }) {
     return Container(
-      padding: const EdgeInsets.all(OrbitSpacing.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: OrbitSpacing.md,
+        vertical: OrbitSpacing.xs + 2,
+      ),
       decoration: BoxDecoration(
         color: OrbitColors.surfaceSubdued,
         borderRadius: OrbitSpacing.borderRadiusMd,

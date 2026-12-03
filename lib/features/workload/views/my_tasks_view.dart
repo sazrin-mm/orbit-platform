@@ -11,6 +11,7 @@ import '../../governance/views/widgets/pgr12/pgr12_operational_workspace_modal.d
 import '../models/workload_data.dart';
 import '../view_models/workload_view_model.dart';
 import 'widgets/assign_task_modal.dart';
+import 'widgets/governance_handoff_execution_modal.dart';
 
 /// Flagship Personal Action Centre for ORBIT.
 ///
@@ -62,11 +63,24 @@ class _MyTasksViewState extends State<MyTasksView> {
               x.candidateName.toLowerCase().contains(candidateName.toLowerCase())),
       orElse: () => _govViewModel.cases.first,
     );
-    Pgr12OperationalWorkspaceModal.show(
-      context,
-      governanceCase: c,
-      viewModel: _govViewModel,
-    );
+    final isPgr12 = c.applicationType.contains('PGR12') ||
+        c.applicationType.toLowerCase().contains('proposal') ||
+        c.applicationType.toLowerCase().contains('viva');
+    if (isPgr12) {
+      Pgr12OperationalWorkspaceModal.show(
+        context,
+        governanceCase: c,
+        viewModel: _govViewModel,
+      );
+    } else {
+      GovernanceHandoffExecutionModal.show(
+        context,
+        governanceCase: c,
+        viewModel: _govViewModel,
+        actor: InstitutionConfig.activeProfile.name,
+        onExecuted: () => widget.viewModel.reloadTasks(),
+      );
+    }
   }
 
   @override
@@ -740,6 +754,10 @@ class _MyTasksViewState extends State<MyTasksView> {
 
           const SizedBox(height: OrbitSpacing.xl),
 
+          _buildManagerExecutionPackagesCard(context, activeProfile),
+
+          const SizedBox(height: OrbitSpacing.lg),
+
           // Section 1: Unassigned Operational Handoffs Requiring Triage
           OrbitCard(
             title: 'Unassigned Handoffs Requiring Officer Allocation',
@@ -858,6 +876,100 @@ class _MyTasksViewState extends State<MyTasksView> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildManagerExecutionPackagesCard(
+    BuildContext context,
+    OrbitUserProfile activeProfile,
+  ) {
+    final packages = _govViewModel.cases.where((c) {
+      final h = c.operationalHandoff;
+      if (h == null) return false;
+      final isAssigned = WorkloadViewModel.isMatchingStaff(c.currentOwner, activeProfile.name) ||
+          WorkloadViewModel.isMatchingStaff(c.currentOwner, 'Prototype Manager') ||
+          WorkloadViewModel.isMatchingStaff(h.primaryOwner, activeProfile.name) ||
+          WorkloadViewModel.isMatchingStaff(h.primaryOwner, 'Prototype Manager') ||
+          WorkloadViewModel.isMatchingStaff(c.managerOversight, 'Prototype Manager');
+      return isAssigned;
+    }).toList();
+
+    return OrbitCard(
+      title: 'Case Work Packages Requiring Governance Execution',
+      subtitle: 'Post-MJPAU approved packages awaiting official letter issuance, appointment dispatch, and registry sign-off',
+      titleIcon: Icons.assignment_turned_in_rounded,
+      headerAction: OrbitBadge(
+        label: '${packages.where((c) => !(c.operationalHandoff?.isExecutionCompleted ?? false)).length} PENDING',
+        variant: OrbitBadgeVariant.primary,
+      ),
+      child: packages.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(OrbitSpacing.md),
+              child: Text(
+                'No post-MJPAU governance execution packages are currently staged.',
+                style: TextStyle(color: OrbitColors.textSecondary),
+              ),
+            )
+          : Column(
+              children: packages.map((c) {
+                final h = c.operationalHandoff!;
+                final completed = h.completedTasksCount;
+                final total = h.totalTasksCount;
+                final done = h.isExecutionCompleted;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: OrbitSpacing.sm),
+                  padding: const EdgeInsets.all(OrbitSpacing.md),
+                  decoration: BoxDecoration(
+                    color: OrbitColors.surfaceSubdued,
+                    borderRadius: OrbitSpacing.borderRadiusMd,
+                    border: Border.all(color: OrbitColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${c.orbitCaseRef} · ${c.candidateName} (${c.applicationType})',
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${c.faculty} • Owner: ${h.primaryOwner} • Minutes: ${c.mjpauMinutesRecord?.minutesReference ?? 'MJPAU Verified'}',
+                              style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OrbitBadge(
+                        label: done ? 'ALL READY ($completed/$total)' : '$completed/$total COMPLETED',
+                        variant: done ? OrbitBadgeVariant.success : OrbitBadgeVariant.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        key: ValueKey('my_tasks_open_exec_${c.id}'),
+                        onPressed: () => _openCaseWorkspace(
+                          context,
+                          caseId: c.id,
+                          candidateName: c.candidateName,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: done ? OrbitColors.surface : OrbitColors.blueHorizon,
+                          foregroundColor: done ? OrbitColors.textPrimary : Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: Icon(done ? Icons.visibility_outlined : Icons.play_arrow_rounded, size: 14),
+                        label: Text(
+                          done ? 'View Executed' : 'Open Execution Desk',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
     );
   }
 

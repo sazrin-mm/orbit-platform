@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../config/institution_config.dart';
 import '../../design_system/orbit_colors.dart';
+import '../debug/orbit_debug_switch_panel.dart';
 import 'orbit_header.dart';
 import 'orbit_sidebar.dart';
 
@@ -10,11 +12,13 @@ class OrbitShell extends StatefulWidget {
     required this.body,
     this.selectedRoute = 'home',
     this.onRouteSelected,
+    this.onPersonaSelected,
   });
 
   final Widget body;
   final String selectedRoute;
   final ValueChanged<String>? onRouteSelected;
+  final ValueChanged<OrbitUserProfile>? onPersonaSelected;
 
   @override
   State<OrbitShell> createState() => _OrbitShellState();
@@ -23,6 +27,7 @@ class OrbitShell extends StatefulWidget {
 class _OrbitShellState extends State<OrbitShell> {
   bool _isSidebarCollapsed = false;
   bool _userExplicitlyCollapsed = false;
+  double _sidebarWidth = 268.0;
 
   void _toggleSidebar() {
     setState(() {
@@ -47,6 +52,7 @@ class _OrbitShellState extends State<OrbitShell> {
           drawer: isMobile
               ? Drawer(
                   child: OrbitSidebar(
+                    key: ValueKey('sidebar_drawer_${InstitutionConfig.activeProfile.id}_${widget.selectedRoute}'),
                     selectedRoute: widget.selectedRoute,
                     onRouteSelected: (route) {
                       widget.onRouteSelected?.call(route);
@@ -58,30 +64,61 @@ class _OrbitShellState extends State<OrbitShell> {
               : null,
           body: Row(
             children: [
-              if (!isMobile)
+              if (!isMobile) ...[
                 OrbitSidebar(
+                  key: ValueKey('sidebar_${InstitutionConfig.activeProfile.id}_${widget.selectedRoute}'),
                   selectedRoute: widget.selectedRoute,
                   onRouteSelected: (route) => widget.onRouteSelected?.call(route),
                   isCollapsed: effectiveCollapsed,
+                  customWidth: _sidebarWidth,
                   onToggleCollapse: _toggleSidebar,
                 ),
+                if (!effectiveCollapsed)
+                  MouseRegion(
+                    cursor: SystemMouseCursors.resizeColumn,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragUpdate: (details) {
+                        setState(() {
+                          _sidebarWidth = (_sidebarWidth + details.delta.dx).clamp(190.0, 420.0);
+                        });
+                      },
+                      child: Container(
+                        width: 6,
+                        color: Colors.transparent,
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 2,
+                          color: const Color(0xFFCBD5E1),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
               Expanded(
                 child: Column(
                   children: [
                     OrbitHeader(
+                      key: ValueKey('header_${InstitutionConfig.activeProfile.id}_${widget.selectedRoute}'),
                       onMenuToggle: isMobile
                           ? () => Scaffold.of(context).openDrawer()
                           : _toggleSidebar,
                       isSidebarCollapsed: effectiveCollapsed,
+                      onNavigateToRoute: widget.onRouteSelected,
+                      onPersonaSelected: (selectedProfile) {
+                        debugPrint('[OrbitShell] Forwarding onPersonaSelected: targetId=${selectedProfile.id}');
+                        widget.onPersonaSelected?.call(selectedProfile);
+                      },
                     ),
                     Expanded(
                       child: KeyedSubtree(
-                        key: ValueKey(widget.selectedRoute),
+                        key: ValueKey('workspace_subtree_${InstitutionConfig.activeProfile.id}_${widget.selectedRoute}'),
                         child: SelectionArea(
                           child: widget.body,
                         ),
                       ),
                     ),
+                    const OrbitDebugSwitchPanel(),
                   ],
                 ),
               ),

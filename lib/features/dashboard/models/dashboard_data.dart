@@ -101,6 +101,59 @@ class UpcomingSession {
   final String schedulingStatusLabel;
   final String panelConfirmationLabel;
   final OrbitBadgeVariant panelConfirmationVariant;
+
+  /// True when this calendar slot represents an institutional PGC / MJPAU governance
+  /// committee meeting rather than an individual doctoral candidate examination.
+  bool get isGovernanceMeeting =>
+      sessionType == 'PGC / MJPAU Meeting' ||
+      sessionType.toLowerCase().contains('meeting') ||
+      sessionType.toLowerCase().contains('pgc') ||
+      sessionType.toLowerCase().contains('mjpau') ||
+      candidateId.startsWith('PGC-') ||
+      candidateId.startsWith('MJPAU-');
+
+  /// True when this slot is a doctoral candidate Proposal Defence or Viva Voce examination.
+  bool get isCandidateExamination =>
+      !isGovernanceMeeting &&
+      (sessionType == 'Proposal Defence' || sessionType == 'Viva Voce');
+
+  UpcomingSession copyWith({
+    String? id,
+    String? candidateName,
+    String? candidateId,
+    String? programme,
+    String? sessionType,
+    String? date,
+    String? time,
+    String? chairperson,
+    String? panelReportStatus,
+    OrbitBadgeVariant? panelReportVariant,
+    String? readinessStatus,
+    OrbitBadgeVariant? readinessVariant,
+    String? primaryOwner,
+    String? schedulingStatusLabel,
+    String? panelConfirmationLabel,
+    OrbitBadgeVariant? panelConfirmationVariant,
+  }) {
+    return UpcomingSession(
+      id: id ?? this.id,
+      candidateName: candidateName ?? this.candidateName,
+      candidateId: candidateId ?? this.candidateId,
+      programme: programme ?? this.programme,
+      sessionType: sessionType ?? this.sessionType,
+      date: date ?? this.date,
+      time: time ?? this.time,
+      chairperson: chairperson ?? this.chairperson,
+      panelReportStatus: panelReportStatus ?? this.panelReportStatus,
+      panelReportVariant: panelReportVariant ?? this.panelReportVariant,
+      readinessStatus: readinessStatus ?? this.readinessStatus,
+      readinessVariant: readinessVariant ?? this.readinessVariant,
+      primaryOwner: primaryOwner ?? this.primaryOwner,
+      schedulingStatusLabel: schedulingStatusLabel ?? this.schedulingStatusLabel,
+      panelConfirmationLabel: panelConfirmationLabel ?? this.panelConfirmationLabel,
+      panelConfirmationVariant: panelConfirmationVariant ?? this.panelConfirmationVariant,
+    );
+  }
 }
 
 /// Governance & Execution Pipeline Stage model.

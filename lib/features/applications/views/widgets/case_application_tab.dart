@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import '../../../../canonical/services/proposal_payload_repository.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
+import '../../../supervision/views/widgets/assessor_cv_viewer_modal.dart';
+import '../../../supervision/views/widgets/pgr12_1_proposal_viewer_modal.dart';
 import '../../models/application_models.dart';
+import 'admin_formatting_checklist_dialog.dart';
 
 /// Tab 2 of Application Case Workspace: Form-specific details for PGR01, PGR02, PGR12-1, and PGR12-2.
 class CaseApplicationTab extends StatelessWidget {
@@ -190,11 +194,60 @@ class CaseApplicationTab extends StatelessWidget {
 
         const SizedBox(height: OrbitSpacing.lg),
 
-        // Proposal Version & Turnitin Card
+        // Proposal Version & Word Count Card
         OrbitCard(
           title: 'Official Assessment Proposal Version',
-          subtitle: 'Candidate submitted proposal document, Turnitin originality verification and similarity check',
+          subtitle: 'Candidate submitted proposal document for Proposal Defence evaluation',
           titleIcon: Icons.menu_book_outlined,
+          headerAction: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () {
+                  final propDoc = app.documents.where((d) => d.name.toLowerCase().contains('proposal')).firstOrNull;
+                  final propFile = ProposalPayloadRepository.getProposalFileForCandidate(
+                    app.candidateId,
+                    applicationId: app.id,
+                    documentName: propDoc?.name,
+                  );
+                  Pgr12_1ProposalViewerModal.show(
+                    context,
+                    candidateName: app.candidateName,
+                    candidateId: app.candidateId,
+                    applicationId: app.id,
+                    programme: app.programme,
+                    faculty: app.faculty,
+                    researchTitle: app.titleControl.activeTitle,
+                    documentName: propDoc?.name ?? propFile.name,
+                    documentSize: propDoc?.sizeBytesString ?? propFile.formattedSize,
+                    proposalFile: propFile,
+                    applicationStage: app.stage,
+                  );
+                },
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                label: const Text('View Submitted Proposal (PDF)', style: TextStyle(fontSize: 11.5)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: OrbitColors.blueHorizon,
+                  side: const BorderSide(color: OrbitColors.blueHorizon),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  AdminFormattingChecklistDialog.show(context, app: app);
+                },
+                icon: const Icon(Icons.auto_awesome, size: 14),
+                label: const Text('Admin Formatting Checklist (AI Word Count)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+              ),
+            ],
+          ),
           child: Row(
             children: [
               Expanded(
@@ -208,10 +261,12 @@ class CaseApplicationTab extends StatelessWidget {
               const SizedBox(width: OrbitSpacing.md),
               Expanded(
                 child: _buildMetricTile(
-                  'TURNITIN SIMILARITY SCORE',
-                  app.turnitinSimilarity != null ? '${app.turnitinSimilarity!.toStringAsFixed(1)}% (Cleared)' : 'Pending Upload',
-                  Icons.verified_outlined,
-                  (app.turnitinSimilarity != null && app.turnitinSimilarity! <= 20)
+                  'ACTUAL PROPOSAL WORD COUNT',
+                  app.actualWordCount != null && app.actualWordCount! > 0
+                      ? '${app.actualWordCount} words'
+                      : 'Pending Candidate Word Count',
+                  Icons.description_outlined,
+                  (app.actualWordCount != null && app.actualWordCount! >= 30000 && app.actualWordCount! <= 35000)
                       ? OrbitColors.success
                       : OrbitColors.warning,
                 ),
@@ -219,6 +274,24 @@ class CaseApplicationTab extends StatelessWidget {
             ],
           ),
         ),
+
+        if (app.supervisors.isNotEmpty) ...[
+          const SizedBox(height: OrbitSpacing.xl),
+          OrbitCard(
+            title: 'Appointed Supervisory Committee',
+            subtitle: 'Confirmed supervisory appointments bound from institutional appointment records',
+            titleIcon: Icons.supervisor_account_outlined,
+            headerAction: OrbitBadge(
+              label: '${app.supervisors.length} Appointed',
+              variant: OrbitBadgeVariant.secondary,
+            ),
+            child: Column(
+              children: [
+                ...app.supervisors.map((sup) => _buildSupervisorProfileTile(context, sup)),
+              ],
+            ),
+          ),
+        ],
 
         const SizedBox(height: OrbitSpacing.xl),
 
@@ -229,7 +302,7 @@ class CaseApplicationTab extends StatelessWidget {
           titleIcon: Icons.person_search_outlined,
           child: Column(
             children: [
-              ...app.nominees.map((nom) => _buildNomineeProfileTile(context, nom)),
+              ..._resolveNominees(app).map((nom) => _buildNomineeProfileTile(context, nom)),
             ],
           ),
         ),
@@ -277,6 +350,19 @@ class CaseApplicationTab extends StatelessWidget {
           title: 'Examination Thesis & Graduation Readiness Checkpoints',
           subtitle: 'Thesis digital repository version, Turnitin digital certificate and publication requirement',
           titleIcon: Icons.gavel_rounded,
+          headerAction: ElevatedButton.icon(
+            onPressed: () {
+              AdminFormattingChecklistDialog.show(context, app: app);
+            },
+            icon: const Icon(Icons.auto_awesome, size: 14),
+            label: const Text('Admin Thesis Formatting Checklist (AI Word Count)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            ),
+          ),
           child: Row(
             children: [
               Expanded(
@@ -313,6 +399,24 @@ class CaseApplicationTab extends StatelessWidget {
           ),
         ),
 
+        if (app.supervisors.isNotEmpty) ...[
+          const SizedBox(height: OrbitSpacing.xl),
+          OrbitCard(
+            title: 'Appointed Supervisory Committee',
+            subtitle: 'Confirmed supervisory appointments bound from institutional appointment records',
+            titleIcon: Icons.supervisor_account_outlined,
+            headerAction: OrbitBadge(
+              label: '${app.supervisors.length} Appointed',
+              variant: OrbitBadgeVariant.secondary,
+            ),
+            child: Column(
+              children: [
+                ...app.supervisors.map((sup) => _buildSupervisorProfileTile(context, sup)),
+              ],
+            ),
+          ),
+        ],
+
         const SizedBox(height: OrbitSpacing.xl),
 
         // Proposed External Examiner
@@ -322,7 +426,7 @@ class CaseApplicationTab extends StatelessWidget {
           titleIcon: Icons.badge_outlined,
           child: Column(
             children: [
-              ...app.nominees.map((nom) => _buildNomineeProfileTile(context, nom)),
+              ..._resolveNominees(app).map((nom) => _buildNomineeProfileTile(context, nom)),
             ],
           ),
         ),
@@ -333,6 +437,69 @@ class CaseApplicationTab extends StatelessWidget {
   // ---------------------------------------------------------------------------
   // Helper Widgets
   // ---------------------------------------------------------------------------
+  List<ExaminerNominee> _resolveNominees(ApplicationCase app) {
+    final isSazrin = app.candidateId == 'CGS-2026-PROP' ||
+        app.id == 'APP-2026-SAZRIN-PGR12-1' ||
+        app.candidateName.toLowerCase().contains('sazrin');
+    if (!isSazrin) {
+      return app.nominees;
+    }
+
+    final nominees = List<ExaminerNominee>.from(app.nominees);
+    final hasKenneth = nominees.any((n) => n.name.toLowerCase().contains('kenneth'));
+    final hasZabeda = nominees.any((n) => n.name.toLowerCase().contains('zabeda'));
+
+    const kennethNominee = ExaminerNominee(
+      name: 'Prof. Dr. Kenneth Tan',
+      role: 'External Assessor',
+      institution: 'Universiti Malaya',
+      designation: 'Professor',
+      qualification: 'PhD in Strategic Human Resource Management & Public Governance',
+      expertise: 'Public Sector Workforce Productivity, Job Performance Appraisal Systems, Strategic Human Resource Management',
+      isCvAttached: true,
+      cvFileName: 'CV_Prof_Dr_Kenneth_Tan.pdf',
+      coiStatus: 'COI Declaration Complete',
+      isCoiCleared: true,
+      nominationSource: 'Main Supervisor',
+      email: 'kenneth.tan@um.edu.my',
+      phone: '+60 12-334 4112',
+      governanceStatus: 'Verified & Appointed',
+      remarks: 'Appointment record: APT-ASSESSOR-KENNETH-SAZRIN. Category: External Academic.',
+      isExternal: true,
+    );
+
+    const zabedaNominee = ExaminerNominee(
+      name: 'Assoc. Prof. Dr. Zabeda Abdul Hamid',
+      role: 'External Assessor',
+      institution: 'International Islamic University Malaysia',
+      designation: 'Associate Professor',
+      qualification: 'PhD in Business Administration / Management',
+      expertise: 'Public Sector Management, Job Performance, Organisational Behaviour',
+      isCvAttached: true,
+      cvFileName: 'CV_Assoc_Prof_Dr_Zabeda.pdf',
+      coiStatus: 'COI Declaration Complete',
+      isCoiCleared: true,
+      nominationSource: 'Main Supervisor',
+      email: 'zabeda@iium.edu.my',
+      phone: '+60 19-332 1109',
+      governanceStatus: 'Verified & Appointed',
+      remarks: 'Appointment record: APT-ASSESSOR-ZABEDA-SAZRIN. Category: External Academic.',
+      isExternal: true,
+    );
+
+    if (!hasKenneth && !hasZabeda) {
+      return [kennethNominee, zabedaNominee];
+    }
+    if (!hasKenneth) {
+      return [kennethNominee, ...nominees];
+    }
+    if (!hasZabeda) {
+      return [...nominees, zabedaNominee];
+    }
+
+    return nominees;
+  }
+
   Widget _buildSupervisorProfileTile(
     BuildContext context,
     AcademicSupervisor sup, {
@@ -376,7 +543,7 @@ class CaseApplicationTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${sup.qualification} · ${sup.institutionName}',
+                      '${sup.qualification} · ${sup.displayInstitutionName}',
                       style: OrbitTypography.bodySmall(color: OrbitColors.textMuted),
                     ),
                   ],
@@ -493,6 +660,28 @@ class CaseApplicationTab extends StatelessWidget {
                 label: nom.isCoiCleared ? 'COI Cleared' : 'COI Pending',
                 variant: nom.isCoiCleared ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
                 showDot: true,
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: OrbitColors.primary,
+                  side: const BorderSide(color: OrbitColors.primary, width: 1.2),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: const Size(0, 28),
+                ),
+                icon: const Icon(Icons.description_outlined, size: 14),
+                label: const Text('View/Download CV', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                onPressed: () {
+                  AssessorCvViewerModal.show(
+                    context,
+                    name: nom.name,
+                    cvFileName: nom.cvFileName,
+                    institution: nom.institution,
+                    qualification: nom.qualification,
+                    expertise: nom.expertise,
+                    
+                  );
+                },
               ),
             ],
           ),

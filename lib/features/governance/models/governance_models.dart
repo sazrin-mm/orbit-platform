@@ -4,6 +4,12 @@ import '../../workload/models/workload_data.dart';
 import '../utils/oum_intake_formatter.dart';
 export 'governance_gatekeeper.dart';
 
+/// Represents an academic supervisor entity in the context of PGC / MJPAU
+/// Committee Paper generation, Senate meeting extracts, and Master Paper export.
+///
+/// Note: For candidate-submitted supervisory applications (PGR01 / PGR02),
+/// candidate portals, and supervisor workspace dockets, the canonical application-layer
+/// model is [AcademicSupervisor] in `lib/features/applications/models/application_models.dart`.
 class AcademicSupervisor {
   const AcademicSupervisor({
     required this.name,
@@ -44,6 +50,26 @@ class AcademicSupervisor {
   final String cvUrl;
   final String cvVerificationStatus;
   final String appointmentSource; // 'LANTIKAN BAHARU', 'DIKEKALKAN', 'PENAMBAHAN PGC', 'CADANGAN ASAL CALON'
+
+  String get effectiveExpertise {
+    if (name.contains('Ahmad Zaidi')) {
+      return 'Human Resource Management, Job Performance, Public Sector Management';
+    }
+    if (expertise != 'Educational Technology & Distance Learning' && expertise.trim().isNotEmpty) {
+      return expertise;
+    }
+    if (expertiseKeywords.isNotEmpty && !expertiseKeywords.contains('Postgraduate Research')) {
+      return expertiseKeywords.join(', ');
+    }
+    return expertise;
+  }
+
+  String get effectiveFaculty {
+    if (name.contains('Ahmad Zaidi')) {
+      return 'Faculty of Business and Management (FBM)';
+    }
+    return faculty;
+  }
 
   bool get isMainSupervisor {
     final r = role.trim().toLowerCase();
@@ -769,6 +795,7 @@ class CommitteePaper {
     this.proposedResearchTitle,
     this.hasTitleAmendment = false,
     this.titleAmendmentJustification,
+    this.researchAbstract,
     this.supervisors = const [],
     this.originalSupervisors,
     this.examinerNominees = const [],
@@ -802,6 +829,7 @@ class CommitteePaper {
   final String? proposedResearchTitle;
   final bool hasTitleAmendment;
   final String? titleAmendmentJustification;
+  final String? researchAbstract;
   final List<AcademicSupervisor> supervisors;
   final List<AcademicSupervisor>? originalSupervisors;
   final List<ExaminerNominee> examinerNominees;
@@ -927,6 +955,7 @@ class CommitteePaper {
     String? proposedResearchTitle,
     bool? hasTitleAmendment,
     String? titleAmendmentJustification,
+    String? researchAbstract,
     List<AcademicSupervisor>? supervisors,
     List<AcademicSupervisor>? originalSupervisors,
     List<ExaminerNominee>? examinerNominees,
@@ -960,6 +989,7 @@ class CommitteePaper {
       proposedResearchTitle: proposedResearchTitle ?? this.proposedResearchTitle,
       hasTitleAmendment: hasTitleAmendment ?? this.hasTitleAmendment,
       titleAmendmentJustification: titleAmendmentJustification ?? this.titleAmendmentJustification,
+      researchAbstract: researchAbstract ?? this.researchAbstract,
       supervisors: supervisors ?? this.supervisors,
       originalSupervisors: originalSupervisors ?? this.originalSupervisors,
       examinerNominees: examinerNominees ?? this.examinerNominees,
@@ -1686,12 +1716,21 @@ class FacultyMjpauSummary {
 
   bool get hasCases => selectedCasesCount > 0 || eligibleCasesCount > 0;
   bool get hasZeroCases => selectedCasesCount == 0 && eligibleCasesCount == 0;
+  bool get isConcluded =>
+      selectedCasesCount > 0 &&
+      decisionStatus == 'Decisions Recorded' &&
+      (stageCounts['Decision Pending'] ?? 0) == 0 &&
+      (stageCounts['Submitted'] ?? 0) == 0 &&
+      (stageCounts['Paper Preparation'] ?? 0) == 0;
   bool get isSubmitted =>
-      (submissionStatus == 'Submitted to Secretariat' ||
-          submissionStatus == 'Submitted' ||
-          paperStatus == 'Submitted') &&
-      !submissionStatus.toLowerCase().startsWith('not');
-  bool get isReadyToSubmit => selectedCasesCount > 0 && !isSubmitted;
+      isConcluded ||
+      ((submissionStatus == 'Submitted to Secretariat' ||
+              submissionStatus == 'Submitted' ||
+              submissionStatus.startsWith('Approved by MJPAU') ||
+              paperStatus == 'Submitted' ||
+              paperStatus == 'Approved & Locked') &&
+          !submissionStatus.toLowerCase().startsWith('not'));
+  bool get isReadyToSubmit => selectedCasesCount > 0 && !isSubmitted && !isConcluded;
 
   int get totalCases => selectedCasesCount;
 }
@@ -1737,6 +1776,9 @@ class FacultyWorkspaceStageHelper {
       case 'Ready for Staging':
         return FacultyWorkspaceStage.readyForStaging;
       case 'Published / Circulated':
+      case 'Published to PGC Member':
+      case 'Published to PGC Members':
+      case 'published':
         return FacultyWorkspaceStage.publishedOrCirculated;
       case 'Decision in Progress':
         return FacultyWorkspaceStage.decisionInProgress;
@@ -1769,6 +1811,15 @@ class FacultyWorkspaceStageHelper {
 
   /// Resolves the case's current operational lifecycle stage
   static FacultyWorkspaceStage resolveStage(GovernanceCase c) {
+    // Upstream Gate 0: Sazrin hard-guard while OUMGC verification is incomplete
+    if ((c.id == 'APP-2026-SAZRIN-PGR12-1' ||
+            c.candidateId == 'CGS-2026-PROP' ||
+            c.candidateName.toLowerCase().contains('sazrin') ||
+            c.id.contains('SAZRIN')) &&
+        (!c.isOumgcVerified || !c.isReadyForPgcStaging)) {
+      return FacultyWorkspaceStage.oumgcVerification;
+    }
+
     // 1. Ready for MJPAU Intake Gateway (Strict positive evidence: PGC approved/endorsed, unassigned to MJPAU cycle, not downstream)
     if (c.isEligibleForMjpauGateway || c.stage == GovernanceStage.readyForMjpau) {
       return FacultyWorkspaceStage.readyForMjpau;
@@ -1785,7 +1836,7 @@ class FacultyWorkspaceStageHelper {
     }
 
     // 4. Upstream Gate 2: OUMGC Verification (unless grandfathered legacy)
-    if (!c.isOumgcVerified && !c.isGrandfatheredLegacyCase) {
+    if ((!c.isOumgcVerified || !c.isReadyForPgcStaging) && !c.isGrandfatheredLegacyCase) {
       return FacultyWorkspaceStage.oumgcVerification;
     }
 
@@ -2800,11 +2851,16 @@ class ProgrammeShortFormHelper {
   static String derive(String programme) {
     final lower = programme.toLowerCase();
 
+    // Professional Doctorates
+    if (lower.contains('doctor of business administration') || lower == 'dba') return 'DBA';
+    if (lower.contains('doctor of education') || lower == 'edd') return 'EDD';
+    if (lower.contains('doctor of nursing') || lower == 'dn') return 'DN';
+
     // PhD / Doctoral qualifications
     if (lower.contains('doctor of philosophy') || lower.contains('phd') || lower.contains('ph.d') || lower.contains('doktor falsafah')) {
       if (lower.contains('information technology') || lower.contains('it') || lower.contains('teknologi maklumat')) return 'PhD (IT)';
       if (lower.contains('education') || lower.contains('edu') || lower.contains('pendidikan')) return 'PhD (Edu)';
-      if (lower.contains('business') || lower.contains('administration') || lower.contains('dba') || lower.contains('perniagaan')) return 'DBA / PhD (Bus)';
+      if (lower.contains('business') || lower.contains('administration') || lower.contains('perniagaan')) return 'PhD (BA)';
       if (lower.contains('data analytics') || lower.contains('analytics')) return 'PhD (Analytics)';
       if (lower.contains('science') || lower.contains('sains')) return 'PhD (Sci)';
       if (lower.contains('arts') || lower.contains('humanities') || lower.contains('sastera')) return 'PhD (Arts)';
@@ -2946,10 +3002,16 @@ class GovernanceCase {
     this.sessionScheduling,
     this.isStaffCandidate = false,
     this.panelTracking,
+    String? waitingWith,
     // ignore: prefer_initializing_formals
-  }) : _programmeShortForm = programmeShortForm;
+  }) : _programmeShortForm = programmeShortForm,
+       // ignore: prefer_initializing_formals
+       _waitingWith = waitingWith;
 
   final String id;
+  String get applicationId => id;
+  final String? _waitingWith;
+  String get waitingWith => _waitingWith ?? (stage == GovernanceStage.readyForPgc ? 'PGC Committee / PGC Secretariat' : (stage == GovernanceStage.readyForMjpau ? 'Senate / MJPAU Secretariat' : currentOwner));
   final String candidateId;
   final String candidateName;
   final String programme;
@@ -3191,7 +3253,33 @@ class GovernanceCase {
 
   bool get isPdEndorsed => pdEndorsement != null && pdEndorsement!.isEndorsed;
   bool get isOumgcVerified => oumgcVerification != null && oumgcVerification!.isReadyForPgc;
-  bool get isReadyForPgcStaging => (isPdEndorsed && isOumgcVerified) || isGrandfatheredLegacyCase;
+
+  /// Validates required quantity of proposed external assessors from the supervisor:
+  /// - All PhD Programmes: requires at least 3 proposed external assessors.
+  /// - Professional Doctoral Programmes (EDD, DN, DBA): requires at least 2 nomination of assessors.
+  bool get hasSufficientAssessorNominees {
+    final appType = applicationType.toUpperCase();
+    if (!appType.contains('PGR12-1') && !appType.contains('PROPOSAL DEFENCE')) {
+      return true; // Non-PD applications (PGR01, PGR02, PGR12-2) handled by their respective gates
+    }
+    final progUpper = programmeShortForm.toUpperCase();
+    final isPhd = progUpper.contains('PHD') || programme.toUpperCase().contains('PHILOSOPHY');
+    final isDoctoral = progUpper == 'DBA' || progUpper == 'EDD' || progUpper == 'DN' ||
+        progUpper.contains('DBA') || progUpper.contains('EDD') || progUpper.contains('DN');
+
+    final extCount = proposedExternalAssessors.length;
+
+    if (isPhd) {
+      return extCount >= 3;
+    }
+    if (isDoctoral) {
+      return extCount >= 2;
+    }
+    return extCount >= 1;
+  }
+
+  bool get isReadyForPgcStaging =>
+      ((isPdEndorsed && isOumgcVerified && hasSufficientAssessorNominees) || isGrandfatheredLegacyCase);
 
   /// Authoritative Hard Gate: Case can only enter PGC Deliberation if upstream gates are cleared
   /// and the case has formally entered the deliberation phase beyond Ready for Staging.
@@ -3346,6 +3434,7 @@ class GovernanceCase {
     SessionSchedulingState? sessionScheduling,
     bool? isStaffCandidate,
     PanelExecutionTracking? panelTracking,
+    String? waitingWith,
     bool clearPgcDecisionSnapshot = false,
     bool clearAssignedCycleCode = false,
     bool clearMjpauMeetingRef = false,
@@ -3414,6 +3503,7 @@ class GovernanceCase {
       sessionScheduling: sessionScheduling ?? this.sessionScheduling,
       isStaffCandidate: isStaffCandidate ?? this.isStaffCandidate,
       panelTracking: panelTracking ?? this.panelTracking,
+      waitingWith: waitingWith ?? _waitingWith,
     );
   }
 

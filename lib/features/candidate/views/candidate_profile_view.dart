@@ -6,6 +6,7 @@ import '../../../design_system/orbit_typography.dart';
 import '../../../shared/services/file_service/orbit_file_service.dart';
 import '../../../shared/widgets/orbit_badge.dart';
 import '../../../shared/widgets/orbit_card.dart';
+import '../../../shared/widgets/orbit_reset_password_modal.dart';
 import '../../../shared/widgets/orbit_window_modal.dart';
 import '../models/candidate_models.dart';
 
@@ -447,6 +448,20 @@ class _CandidateProfileViewState extends State<CandidateProfileView> {
                 ],
               ),
               const Spacer(),
+              OutlinedButton.icon(
+                onPressed: () => OrbitResetPasswordModal.show(
+                  context,
+                  profile: InstitutionConfig.activeProfile,
+                ),
+                icon: const Icon(Icons.lock_reset_rounded, size: 16),
+                label: const Text('Reset Password'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F2A4A),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+              ),
+              const SizedBox(width: 8),
               if (!_isEditing)
                 ElevatedButton.icon(
                   onPressed: () => setState(() => _isEditing = true),

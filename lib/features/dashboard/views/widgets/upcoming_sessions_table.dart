@@ -33,6 +33,10 @@ class UpcomingSessionsTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final candidateSessions = sessions
+        .where((s) => s.isCandidateExamination)
+        .toList();
+
     return OrbitCard(
       title: 'Upcoming PD & Viva Voce Sessions',
       subtitle: 'Scheduled defence and examination panels awaiting governance execution & panel readiness',
@@ -42,7 +46,7 @@ class UpcomingSessionsTable extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           OrbitBadge(
-            label: '${sessions.length} Cases',
+            label: '${candidateSessions.length} Cases',
             variant: OrbitBadgeVariant.primary,
           ),
           if (onOpenCalendar != null) ...[
@@ -123,7 +127,7 @@ class UpcomingSessionsTable extends StatelessWidget {
                       const Divider(height: 1, color: OrbitColors.border),
 
                       // Data Rows
-                      if (sessions.isEmpty)
+                      if (candidateSessions.isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(OrbitSpacing.xl),
                           child: Center(
@@ -134,7 +138,7 @@ class UpcomingSessionsTable extends StatelessWidget {
                           ),
                         )
                       else
-                        ...sessions.map(
+                        ...candidateSessions.map(
                           (session) => _TableRow(
                             session: session,
                             onLaunchWorkspace: () {

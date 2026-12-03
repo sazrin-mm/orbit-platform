@@ -45,7 +45,7 @@ class DailyInspirationCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisSize: MainAxisSize.min,
         children: [
           // 1. Top Section: Header + Quote + Author
           Column(
@@ -68,13 +68,16 @@ class DailyInspirationCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Text(
-                    'DAILY INSPIRATION',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: OrbitColors.blueHorizon,
+                  const Flexible(
+                    child: Text(
+                      'DAILY INSPIRATION',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                        color: OrbitColors.blueHorizon,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -86,9 +89,9 @@ class DailyInspirationCard extends StatelessWidget {
               Text(
                 '“${quote.text}”',
                 style: const TextStyle(
-                  fontSize: 16.0,
+                  fontSize: 15.0,
                   fontWeight: FontWeight.w500,
-                  height: 1.45,
+                  height: 1.4,
                   color: OrbitColors.textPrimary,
                   fontStyle: FontStyle.italic,
                   letterSpacing: -0.1,
@@ -101,7 +104,7 @@ class DailyInspirationCard extends StatelessWidget {
               Text(
                 '— ${quote.author}',
                 style: const TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 13.0,
                   fontWeight: FontWeight.w600,
                   color: OrbitColors.textSecondary,
                   letterSpacing: 0.1,
@@ -117,11 +120,14 @@ class DailyInspirationCard extends StatelessWidget {
             children: [
               const Icon(Icons.calendar_today_outlined, size: 12, color: OrbitColors.textMuted),
               const SizedBox(width: 5),
-              Text(
-                formattedDate,
-                style: OrbitTypography.bodySmall(color: OrbitColors.textMuted).copyWith(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  formattedDate,
+                  style: OrbitTypography.bodySmall(color: OrbitColors.textMuted).copyWith(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],

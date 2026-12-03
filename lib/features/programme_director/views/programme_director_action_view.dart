@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../canonical/registries/organisational_assignment_resolver.dart';
 import '../../../config/institution_config.dart';
 import '../../../design_system/orbit_colors.dart';
 import '../../../design_system/orbit_spacing.dart';
@@ -23,15 +24,21 @@ class ProgrammeDirectorActionView extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.programmeDirectorName,
+    this.programmeDirectorId,
     this.assignedProgrammes,
     this.faculty = 'Faculty of Education',
+    this.initialTab,
+    this.initialApplicationId,
     this.onNavigateToRoute,
   });
 
   final ApplicationsViewModel viewModel;
   final String? programmeDirectorName;
+  final String? programmeDirectorId;
   final List<String>? assignedProgrammes;
   final String faculty;
+  final String? initialTab;
+  final String? initialApplicationId;
   final ValueChanged<String>? onNavigateToRoute;
 
   @override
@@ -44,31 +51,119 @@ class _ProgrammeDirectorActionViewState
   String _activeTab = 'pending';
   String _searchQuery = '';
   String _typeFilter = 'All Types';
+  bool _hasHandledInitialApp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialTab != null && widget.initialTab!.isNotEmpty) {
+      _activeTab = widget.initialTab!;
+    }
+    if (widget.initialApplicationId != null && widget.initialApplicationId!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_hasHandledInitialApp) {
+          _hasHandledInitialApp = true;
+          _handleInitialApplicationOpen();
+        }
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(ProgrammeDirectorActionView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != null && widget.initialTab != oldWidget.initialTab) {
+      setState(() {
+        _activeTab = widget.initialTab!;
+      });
+    }
+    if (widget.initialApplicationId != null &&
+        widget.initialApplicationId != oldWidget.initialApplicationId) {
+      _hasHandledInitialApp = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_hasHandledInitialApp) {
+          _hasHandledInitialApp = true;
+          _handleInitialApplicationOpen();
+        }
+      });
+    }
+  }
+
+  void _handleInitialApplicationOpen() {
+    if (!mounted || widget.initialApplicationId == null) return;
+    final targetId = widget.initialApplicationId!;
+    final allApps = widget.viewModel.applications;
+    ApplicationCase? app;
+    for (final a in allApps) {
+      if (a.id == targetId ||
+          a.candidateId == targetId ||
+          a.orbitCaseRef.toLowerCase() == targetId.toLowerCase()) {
+        app = a;
+        break;
+      }
+    }
+    if (app != null) {
+      _openReviewModal(app);
+    }
+  }
 
   String get _pdName =>
       widget.programmeDirectorName ?? InstitutionConfig.activeProfile.displayName;
 
-  List<String> get _pdProgrammes {
-    if (widget.assignedProgrammes != null && widget.assignedProgrammes!.isNotEmpty) {
-      return widget.assignedProgrammes!;
+  String get _pdFaculty {
+    if (widget.faculty != 'Faculty of Education') return widget.faculty;
+    return InstitutionConfig.activeProfile.faculty ?? widget.faculty;
+  }
+
+
+  /// Canonical representation of assigned programmes derived from authoritative OrganisationalAssignmentResolver and ProgrammeRegistry.
+  /// Only programmes for which the active academic is the authorized Programme Director in the canonical roster are included.
+  List<String> get _canonicalAssignedProgrammes {
+    final authorized = OrganisationalAssignmentResolver.getAuthorizedProgrammesForAcademic(
+      name: _pdName,
+      academicId: InstitutionConfig.activeProfile.academicId ?? InstitutionConfig.activeProfile.id,
+      email: InstitutionConfig.activeProfile.email,
+    );
+    if (authorized.isNotEmpty) {
+      return authorized.map((p) => p.programmeName).toSet().toList();
     }
-    if (InstitutionConfig.activeProfile.assignedProgrammes.isNotEmpty) {
-      return InstitutionConfig.activeProfile.assignedProgrammes;
-    }
-    return const [
-      'Doctor of Philosophy (Education)',
-      'PhD in Education',
-      'Doctor of Education (EdD)',
-    ];
+    return const [];
   }
 
   void _openReviewModal(ApplicationCase app) {
+    if (_canonicalAssignedProgrammes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Access Denied: No active Programme Director assignment.'),
+          backgroundColor: OrbitColors.error,
+        ),
+      );
+      return;
+    }
+
+    final isAuthorized = OrganisationalAssignmentResolver.isAuthorizedProgrammeDirectorForCase(
+      programmeQuery: app.programme,
+      academicId: InstitutionConfig.activeProfile.academicId ?? InstitutionConfig.activeProfile.id,
+      academicName: _pdName,
+      email: InstitutionConfig.activeProfile.email,
+    );
+    if (!isAuthorized) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Access Denied: You are not the authorized Programme Director for this programme.'),
+          backgroundColor: OrbitColors.error,
+        ),
+      );
+      return;
+    }
+
     PdReviewModal.show(
       context,
       viewModel: widget.viewModel,
       applicationCase: app,
       programmeDirectorName: _pdName,
       programmeDirectorProgramme: app.programme,
+      authorizedProgrammes: _canonicalAssignedProgrammes,
     );
   }
 
@@ -78,16 +173,27 @@ class _ProgrammeDirectorActionViewState
       animation: widget.viewModel,
       builder: (context, _) {
         final allProgrammeApps =
-            widget.viewModel.getApplicationsForProgrammeDirector(_pdProgrammes);
+            widget.viewModel.getApplicationsForProgrammeDirector(
+              _canonicalAssignedProgrammes,
+              academicName: _pdName,
+              academicId: InstitutionConfig.activeProfile.academicId ?? InstitutionConfig.activeProfile.id,
+              email: InstitutionConfig.activeProfile.email,
+            );
         final pendingActionApps =
-            widget.viewModel.getPendingPdActions(_pdProgrammes);
+            widget.viewModel.getPendingPdActions(
+              _canonicalAssignedProgrammes,
+              academicName: _pdName,
+              academicId: InstitutionConfig.activeProfile.academicId ?? InstitutionConfig.activeProfile.id,
+              email: InstitutionConfig.activeProfile.email,
+            );
 
         // Filter based on active tab and search
         final displayedApps = allProgrammeApps.where((app) {
           // 1. Tab filter
           if (_activeTab == 'pending') {
-            final isPending = app.stage == ApplicationStage.facultyReview ||
-                app.waitingWith == WaitingWithParty.programmeDirector;
+            final isPending = (app.stage == ApplicationStage.facultyReview ||
+                    app.waitingWith == WaitingWithParty.programmeDirector) &&
+                app.waitingWith != WaitingWithParty.facultyDean;
             if (!isPending) return false;
           } else if (_activeTab == 'pgr01') {
             if (app.applicationType != ApplicationType.pgr01Nomination) return false;
@@ -122,19 +228,26 @@ class _ProgrammeDirectorActionViewState
           return true;
         }).toList();
 
-        final endorsedCount = allProgrammeApps
-            .where((a) =>
-                a.stage == ApplicationStage.oumgcVerification ||
-                a.stage == ApplicationStage.readyForPgc ||
-                a.stage == ApplicationStage.submittedToPgc ||
-                a.stage == ApplicationStage.approved)
-            .length;
+        final isUnassigned = _canonicalAssignedProgrammes.isEmpty;
+        final pendingCount = isUnassigned ? 0 : pendingActionApps.length;
+        final endorsedCount = isUnassigned
+            ? 0
+            : allProgrammeApps
+                .where((a) =>
+                    a.stage == ApplicationStage.oumgcVerification ||
+                    a.stage == ApplicationStage.readyForPgc ||
+                    a.stage == ApplicationStage.submittedToPgc ||
+                    a.stage == ApplicationStage.approved)
+                .length;
 
-        final returnedCount = allProgrammeApps
-            .where((a) =>
-                a.stage == ApplicationStage.returnedForAction ||
-                a.stage == ApplicationStage.blockedAdditionalInfo)
-            .length;
+        final returnedCount = isUnassigned
+            ? 0
+            : allProgrammeApps
+                .where((a) =>
+                    a.stage == ApplicationStage.returnedForAction ||
+                    a.stage == ApplicationStage.blockedAdditionalInfo)
+                .length;
+        final totalCount = isUnassigned ? 0 : allProgrammeApps.length;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -147,21 +260,24 @@ class _ProgrammeDirectorActionViewState
                 children: [
                   // 1. Programme Director Authority Header
                   _buildPdAuthorityHeader(
-                    pendingCount: pendingActionApps.length,
+                    pendingCount: pendingCount,
                     endorsedCount: endorsedCount,
                     returnedCount: returnedCount,
-                    totalProgrammeCount: allProgrammeApps.length,
+                    totalProgrammeCount: totalCount,
                   ),
 
                   const SizedBox(height: OrbitSpacing.lg),
 
-                  // 2. Action Queue Filter Tabs & Search Bar
-                  _buildQueueControls(pendingActionApps.length),
-
-                  const SizedBox(height: OrbitSpacing.md),
+                  // 2. Action Queue Filter Tabs & Search Bar (Only shown for actively assigned PDs)
+                  if (_canonicalAssignedProgrammes.isNotEmpty) ...[
+                    _buildQueueControls(pendingActionApps.length),
+                    const SizedBox(height: OrbitSpacing.md),
+                  ],
 
                   // 3. Main Applications Queue
-                  if (displayedApps.isEmpty)
+                  if (_canonicalAssignedProgrammes.isEmpty)
+                    _buildNoAssignmentState()
+                  else if (displayedApps.isEmpty)
                     _buildEmptyQueueState()
                   else
                     ...displayedApps.map((app) => _buildApplicationActionCard(app, isWide)),
@@ -212,16 +328,76 @@ class _ProgrammeDirectorActionViewState
                                 .copyWith(fontSize: 20),
                           ),
                         ),
-                        const OrbitBadge(
-                          label: 'Programme Director Action Centre',
-                          variant: OrbitBadgeVariant.primary,
+                        OrbitBadge(
+                          label: _canonicalAssignedProgrammes.isEmpty
+                              ? 'No Active PD Appointment'
+                              : 'Programme Director Action Centre',
+                          variant: _canonicalAssignedProgrammes.isEmpty
+                              ? OrbitBadgeVariant.neutral
+                              : OrbitBadgeVariant.primary,
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${widget.faculty} · Assigned Authority: ${_pdProgrammes.join(" · ")}',
-                      style: OrbitTypography.bodySmall(color: OrbitColors.textMuted),
+                      _canonicalAssignedProgrammes.isEmpty
+                          ? '$_pdFaculty · No Active Programme Director Appointment'
+                          : '$_pdFaculty · Programme Director',
+                      style: OrbitTypography.bodySmall(color: OrbitColors.textMuted).copyWith(fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Text(
+                          'Assigned Programmes:',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: OrbitColors.textMuted),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _canonicalAssignedProgrammes.isEmpty
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: OrbitColors.surfaceSubdued,
+                                    borderRadius: OrbitSpacing.borderRadiusSm,
+                                    border: Border.all(color: OrbitColors.border),
+                                  ),
+                                  child: const Text(
+                                    'None (No active Programme Director assignment)',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: OrbitColors.textMuted),
+                                  ),
+                                )
+                              : Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: _canonicalAssignedProgrammes.map((p) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: OrbitColors.surfaceSubdued,
+                                        borderRadius: OrbitSpacing.borderRadiusSm,
+                                        border: Border.all(color: OrbitColors.border),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.school_outlined, size: 12, color: OrbitColors.blueHorizon),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              p,
+                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: OrbitColors.textPrimary),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -245,7 +421,9 @@ class _ProgrammeDirectorActionViewState
                 icon: Icons.pending_actions_rounded,
                 color: pendingCount > 0 ? OrbitColors.critical : OrbitColors.textPrimary,
                 badgeVariant: pendingCount > 0 ? OrbitBadgeVariant.critical : OrbitBadgeVariant.neutral,
-                badgeText: pendingCount > 0 ? 'Action Required' : 'Cleared',
+                badgeText: pendingCount > 0
+                    ? 'Action Required'
+                    : (_canonicalAssignedProgrammes.isEmpty ? 'No Assignment' : 'Cleared'),
               ),
               _buildMetricTile(
                 label: 'Endorsed & Staged',
@@ -253,7 +431,7 @@ class _ProgrammeDirectorActionViewState
                 icon: Icons.verified_outlined,
                 color: OrbitColors.blueHorizon,
                 badgeVariant: OrbitBadgeVariant.info,
-                badgeText: 'In OUMGC / PGC',
+                badgeText: _canonicalAssignedProgrammes.isEmpty ? 'No Assignment' : 'In OUMGC / PGC',
               ),
               _buildMetricTile(
                 label: 'Returned / Clarification',
@@ -261,7 +439,7 @@ class _ProgrammeDirectorActionViewState
                 icon: Icons.undo_rounded,
                 color: OrbitColors.warning,
                 badgeVariant: OrbitBadgeVariant.warning,
-                badgeText: 'Awaiting Amendment',
+                badgeText: _canonicalAssignedProgrammes.isEmpty ? 'No Assignment' : 'Awaiting Amendment',
               ),
               _buildMetricTile(
                 label: 'Total Programme Cases',
@@ -269,7 +447,7 @@ class _ProgrammeDirectorActionViewState
                 icon: Icons.folder_shared_outlined,
                 color: OrbitColors.textSecondary,
                 badgeVariant: OrbitBadgeVariant.neutral,
-                badgeText: 'Doctoral Scope',
+                badgeText: _canonicalAssignedProgrammes.isEmpty ? 'No Assignment' : 'Doctoral Scope',
               ),
             ],
           ),
@@ -420,8 +598,10 @@ class _ProgrammeDirectorActionViewState
 
   /// 3. Individual Application Action Card
   Widget _buildApplicationActionCard(ApplicationCase app, bool isWide) {
-    final isActionRequired = app.stage == ApplicationStage.facultyReview ||
-        app.waitingWith == WaitingWithParty.programmeDirector;
+    final isAwaitingDean = app.waitingWith == WaitingWithParty.facultyDean;
+    final isActionRequired = !isAwaitingDean &&
+        (app.stage == ApplicationStage.facultyReview ||
+            app.waitingWith == WaitingWithParty.programmeDirector);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -465,7 +645,10 @@ class _ProgrammeDirectorActionViewState
                     ],
                   ),
                 ),
-                OrbitBadge(label: app.stage.label, variant: app.stage.badgeVariant),
+                OrbitBadge(
+                  label: isAwaitingDean ? 'Awaiting Faculty Dean Review' : app.stage.label,
+                  variant: isAwaitingDean ? OrbitBadgeVariant.warning : app.stage.badgeVariant,
+                ),
               ],
             ),
 
@@ -555,6 +738,34 @@ class _ProgrammeDirectorActionViewState
           SizedBox(height: 6),
           Text(
             'No pending applications requiring Programme Director review in your assigned doctoral programmes.',
+            style: TextStyle(fontSize: 12.5, color: OrbitColors.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoAssignmentState() {
+    return Container(
+      padding: const EdgeInsets.all(36),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: OrbitColors.surface,
+        borderRadius: OrbitSpacing.borderRadiusLg,
+        border: Border.all(color: OrbitColors.border),
+      ),
+      child: Column(
+        children: const [
+          Icon(Icons.assignment_late_outlined, color: OrbitColors.warning, size: 48),
+          SizedBox(height: 12),
+          Text(
+            'No active Programme Director assignment',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          SizedBox(height: 6),
+          Text(
+            'No postgraduate programmes are currently assigned to your academic profile. Programme cases and review queues are restricted to officially appointed Programme Directors.',
+            textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.5, color: OrbitColors.textMuted),
           ),
         ],

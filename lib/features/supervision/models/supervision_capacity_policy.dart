@@ -2,11 +2,14 @@ import '../../../../shared/widgets/orbit_badge.dart';
 
 /// Authoritative Academic Rank classification for OUM postgraduate supervision.
 ///
-/// Implements Product Owner Authoritative Table 1: Maximum Active Supervision Limits:
+/// Implements MJPAU-endorsed supervision capacity limits:
 /// - Professor (Profesor) -> 50 active candidates (1:50)
 /// - Associate Professor (Profesor Madya) -> 45 active candidates (1:45)
 /// - Senior Lecturer (Dr.) (Pensyarah Kanan (Dr.)) -> 40 active candidates (1:40)
 /// - Lecturer (Dr.) (Pensyarah (Dr.)) -> 20 active candidates (1:20)
+///
+/// Approval Authority: MJPAU
+/// Approval Reference: Configurable / TBC
 enum AcademicRank {
   professor(50, 'Professor', 'Profesor', '1:50'),
   associateProfessor(45, 'Associate Professor', 'Profesor Madya', '1:45'),
@@ -161,7 +164,53 @@ class SupervisionCapacityPolicy {
     );
   }
 
-  /// Direct resolver for maximum active candidates given an [AcademicRank].
+  /// Direct resolver for maximum active candidates given an [AcademicRank] or rank string.
   static int? maximumSupervisionCapacity(AcademicRank? rank) =>
       rank?.maxActiveSupervision;
+
+  /// Official capacity limit derived from authoritative policy.
+  ///
+  /// Limits:
+  /// - Professor -> 50
+  /// - Associate Professor -> 45
+  /// - Senior Lecturer -> 40
+  /// - Lecturer -> 20
+  /// - Unknown/unverified rank -> profile-defined capacity or null (Capacity Verification Required).
+  static int? getMaximumCapacity(dynamic rank, {int? profileDefinedCapacity}) {
+    if (rank is AcademicRank) return rank.maxActiveSupervision;
+    if (rank is String) {
+      final parsed = AcademicRank.tryParse(rank);
+      if (parsed != null) return parsed.maxActiveSupervision;
+      final lower = rank.toLowerCase().trim();
+      if (lower.contains('senior lecturer') || lower.contains('pensyarah kanan')) {
+        return 40;
+      }
+      if (lower.contains('associate') || lower.contains('madya')) {
+        return 45;
+      }
+      if (lower.contains('lecturer') || lower.contains('pensyarah')) {
+        return 20;
+      }
+      if (lower.contains('prof')) {
+        return 50;
+      }
+    }
+    // Unknown or unverified rank: strictly return profile-defined capacity or null (no silent 40 fallback)
+    return profileDefinedCapacity;
+  }
+
+  /// Official capacity status derived from authoritative policy
+  static CapacityStatus getCapacityStatus({
+    dynamic academicRank,
+    required int currentSuperviseesCount,
+  }) {
+    String? rankStr;
+    if (academicRank is AcademicRank) {
+      rankStr = academicRank.englishTitle;
+    } else if (academicRank is String) {
+      rankStr = academicRank;
+    }
+    final report = evaluate(rankOrName: rankStr, activeCount: currentSuperviseesCount);
+    return report.status;
+  }
 }

@@ -228,7 +228,22 @@ class MasterCommitteePaper {
   final String paperReference;
   final MasterPaperCategory category;
   final String paperTitle;
-  String get canonicalPaperTitle => paperTitle;
+  String get canonicalPaperTitle {
+    var t = paperTitle;
+    t = t.replaceAll(
+      'DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION) DAN PHD IN BUSINESS ADMINISTRATION',
+      'DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION)',
+    );
+    t = t.replaceAll(
+      'PHD IN BUSINESS ADMINISTRATION',
+      'DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION)',
+    );
+    t = t.replaceAll(
+      'DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION), DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION)',
+      'DOCTOR OF PHILOSOPHY (BUSINESS ADMINISTRATION)',
+    );
+    return t;
+  }
   final String objective;
   final String background;
   final String recommendation;
@@ -458,44 +473,160 @@ class MasterCommitteePaper {
     final mjpauCycleStr = isPgc ? 'Bil. 09/2026' : meetingNum;
     final mjpauMeetingDateStr = '15 Oktober 2026';
 
-    // Unique programme list from active cases (e.g. Doctor of Education and Doctor of Philosophy (Education))
-    final programmes = sourceCases.map((c) => c.programme).toSet().toList()..sort();
-    final programmeNamesOfficial = programmes.isNotEmpty
-        ? programmes.join(' dan ')
-        : 'Doctor of Education dan Doctor of Philosophy (Education)';
+    // Determine which appointment types are present in the agenda
+    final hasSupervisor = sourceCases.any((c) =>
+        c.applicationType.toUpperCase().contains('PGR01') ||
+        c.applicationType.toUpperCase().contains('PGR02') ||
+        c.applicationType.toLowerCase().contains('penyelia') ||
+        c.applicationType.toLowerCase().contains('supervisor'));
+    final hasAssessor = sourceCases.any((c) =>
+        c.applicationType.toUpperCase().contains('PGR12-1') ||
+        c.applicationType.toLowerCase().contains('penilai') ||
+        c.applicationType.toLowerCase().contains('proposal'));
+    final hasExaminer = sourceCases.any((c) =>
+        c.applicationType.toUpperCase().contains('PGR12-2') ||
+        c.applicationType.toLowerCase().contains('pemeriksa') ||
+        c.applicationType.toLowerCase().contains('viva'));
 
-    // LOCKED OFFICIAL OUM MJPAU TEMPLATE WORDING (REVISION 04A)
-    final officialTitle =
-        'PELANTIKAN PENYELIA, PENILAI DAN PEMERIKSA BAGI PELAJAR PROGRAM ${programmeNamesOfficial.toUpperCase()}';
+    final roleTerms = <String>[];
+    if (hasSupervisor) roleTerms.add('PENYELIA');
+    if (hasAssessor) roleTerms.add('PENILAI');
+    if (hasExaminer) roleTerms.add('PEMERIKSA');
 
-    // 1. Objektif - Exact Mail-Merge Locked Pattern
-    final lockedObjective =
-        'Kertas ini bertujuan untuk mendapatkan pengesahan dari ahli-ahli mesyuarat berhubung pelantikan penyelia, penilai dan pemeriksa bagi program $programmeNamesOfficial.';
+    final String rolesMalay;
+    if (roleTerms.isEmpty) {
+      rolesMalay = '';
+    } else if (roleTerms.length == 1) {
+      rolesMalay = roleTerms.first;
+    } else if (roleTerms.length == 2) {
+      rolesMalay = '${roleTerms[0]} DAN ${roleTerms[1]}';
+    } else {
+      rolesMalay = '${roleTerms.sublist(0, roleTerms.length - 1).join(', ')} DAN ${roleTerms.last}';
+    }
 
-    // 2. Kandungan - Exact Mail-Merge Locked Pattern
-    final lockedBackground =
-        'Mesyuarat Jawatankuasa Akademik Pascasiswazah yang telah diadakan pada $pgcMeetingDateStr telah meneliti dan memperakukan pelantikan penyelia, penilai dan pemeriksa bagi pelajar $programmeNamesOfficial seperti senarai pada Lampiran 1.';
+    final appointmentPrefix = rolesMalay.isNotEmpty ? 'PELANTIKAN $rolesMalay' : '';
 
-    final lockedRecommendation =
-        'Ahli Jawatankuasa adalah dimohon untuk meneliti dan meluluskan cadangan pelantikan penyelia, pertukaran penyelia, serta pelantikan panel penilai dan pemeriksa bagi calon yang dinamakan.';
+    // Canonical normalization helper to eliminate duplicate title representations
+    String normalizeProgramme(String prog) {
+      final p = prog.trim();
+      final pLower = p.toLowerCase();
+      if (pLower.contains('business administration') || pLower.contains('(ba)')) {
+        if (pLower.contains('doctor of business administration') || pLower == 'dba') {
+          return 'Doctor of Business Administration (DBA)';
+        }
+        return 'Doctor of Philosophy (Business Administration)';
+      }
+      if (pLower.contains('education') || pLower.contains('(edu)')) {
+        if (pLower.contains('doctor of education') || pLower == 'edd') {
+          return 'Doctor of Education';
+        }
+        return 'Doctor of Philosophy (Education)';
+      }
+      if (pLower.contains('information technology') || pLower.contains('it')) {
+        return 'Doctor of Philosophy (Information Technology)';
+      }
+      if (pLower.contains('nursing') || pLower.contains('dn')) {
+        return 'Doctor of Nursing';
+      }
+      if (pLower.contains('science') || pLower.contains('(sc)')) {
+        return 'Doctor of Philosophy (Science)';
+      }
+      if (pLower.contains('arts')) {
+        return 'Doctor of Philosophy (Arts)';
+      }
+      return p;
+    }
 
-    // 3. Penutup - Exact Mail-Merge Locked Pattern
-    final lockedClosing =
-        'Sehubungan dengan itu, pengesahan MJPAU adalah diperlukan untuk pelantikan penyelia, penilai dan pemeriksa bagi program $programmeNamesOfficial seperti senarai pada Lampiran 1.';
+    // Unique programme list strictly from active agenda cases
+    final programmes = sourceCases
+        .map((c) => normalizeProgramme(c.programme))
+        .where((p) => p.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+
+    final String programmeNamesOfficial;
+    if (programmes.isNotEmpty) {
+      if (programmes.length == 1) {
+        programmeNamesOfficial = programmes.first;
+      } else if (programmes.length == 2) {
+        programmeNamesOfficial = '${programmes[0]} dan ${programmes[1]}';
+      } else {
+        programmeNamesOfficial = '${programmes.sublist(0, programmes.length - 1).join(', ')} dan ${programmes.last}';
+      }
+    } else {
+      programmeNamesOfficial = '';
+    }
+
+    // Dynamic official title based strictly on active applications in agenda
+    final officialTitle = sourceCases.isEmpty || appointmentPrefix.isEmpty || programmeNamesOfficial.isEmpty
+        ? 'PENGESAHAN MAKLUMAN JAWATANKUASA AKADEMIK: TIADA PERMOHONAN AGENDA BAGI SESI INI'
+        : '$appointmentPrefix BAGI PELAJAR PROGRAM ${programmeNamesOfficial.toUpperCase()}';
+
+    final rolesLower = rolesMalay.isNotEmpty ? rolesMalay.toLowerCase() : 'penyelia, penilai dan pemeriksa';
+
+    // 1. Objektif - Dynamic Mail-Merge Pattern
+    final lockedObjective = sourceCases.isEmpty
+        ? 'Kertas ini bertujuan untuk memaklumkan kepada ahli-ahli mesyuarat bahawa tiada permohonan pelantikan dikemukakan bagi fakulti ini bagi sesi mesyuarat ini.'
+        : 'Kertas ini bertujuan untuk mendapatkan pengesahan dari ahli-ahli mesyuarat berhubung pelantikan $rolesLower bagi program $programmeNamesOfficial.';
+
+    // 2. Kandungan - Dynamic Mail-Merge Pattern
+    final lockedBackground = sourceCases.isEmpty
+        ? 'Jawatankuasa Akademik Pascasiswazah $facultyName mengesahkan tiada sebarang permohonan pelantikan aktif bagi pusingan ini.'
+        : 'Mesyuarat Jawatankuasa Akademik Pascasiswazah yang telah diadakan pada $pgcMeetingDateStr telah meneliti dan memperakukan pelantikan $rolesLower bagi pelajar $programmeNamesOfficial seperti senarai pada Lampiran 1.';
+
+    final lockedRecommendation = sourceCases.isEmpty
+        ? 'Ahli Jawatankuasa adalah dimohon untuk mengambil maklum ketiadaan permohonan bagi sesi ini.'
+        : 'Ahli Jawatankuasa adalah dimohon untuk meneliti dan meluluskan cadangan pelantikan $rolesLower bagi calon yang dinamakan.';
+
+    // 3. Penutup - Dynamic Mail-Merge Pattern
+    final lockedClosing = sourceCases.isEmpty
+        ? 'Sehubungan dengan itu, tiada permohonan pelantikan diperlukan untuk dibawa ke MJPAU bagi fakulti ini bagi sesi mesyuarat ini.'
+        : 'Sehubungan dengan itu, pengesahan MJPAU adalah diperlukan untuk pelantikan $rolesLower bagi program $programmeNamesOfficial seperti senarai pada Lampiran 1.';
+
+    final shortFac = OrbitFaculty.shortName(facultyName);
+    final String pgcChairPerson;
+    final String deanName;
+    switch (shortFac) {
+      case 'FoE':
+        deanName = 'Assoc. Prof. Dr. Mahani binti Abdul Malik';
+        pgcChairPerson = 'Assoc. Prof. Dr. Mahani binti Abdul Malik (Dekan Fakulti Pendidikan)';
+        break;
+      case 'FBM':
+        deanName = 'Assoc. Prof. Dr. Zahir bin Osman';
+        pgcChairPerson = 'Assoc. Prof. Dr. Zahir bin Osman (Dekan Fakulti Perniagaan dan Pengurusan)';
+        break;
+      case 'FSSH':
+        deanName = 'Assoc. Prof. Dr. Hamidah binti Mat';
+        pgcChairPerson = 'Assoc. Prof. Dr. Hamidah binti Mat (Dekan Fakulti Sains Sosial dan Kemanusiaan)';
+        break;
+      case 'FTAS':
+        deanName = 'Assoc. Prof. Dr. Raziana binti Che Aziz';
+        pgcChairPerson = 'Assoc. Prof. Dr. Raziana binti Che Aziz (Dekan Fakulti Teknologi dan Sains Gunaan)';
+        break;
+      case 'FCA':
+        deanName = 'Prof. Dr. Nantha Kumar a/l Subramaniam';
+        pgcChairPerson = 'Prof. Dr. Nantha Kumar a/l Subramaniam (Dekan Fakulti Pengkomputeran dan Analitik)';
+        break;
+      default:
+        deanName = 'Assoc. Prof. Dr. Mahani binti Abdul Malik';
+        pgcChairPerson = 'Assoc. Prof. Dr. Mahani binti Abdul Malik (Dekan Fakulti Pendidikan)';
+        break;
+    }
 
     // Default Faculty PGC Attendance list
     final defaultPresent = presentMembers ??
-        const [
-          CommitteeMember(name: 'Prof. Dr. Ahmad Zakaria', role: 'Pengerusi', isChairperson: true, designation: 'Professor & Dean', faculty: 'Faculty of Education (FoE)'),
-          CommitteeMember(name: 'Assoc. Prof. Dr. Siti Mariam binti Abdullah', role: 'Penyelaras Program Pascasiswazah', designation: 'Associate Professor', faculty: 'Faculty of Education (FoE)'),
-          CommitteeMember(name: 'Dr. Wong Mei Yee', role: 'Pensyarah Kanan (Pendidikan)', designation: 'Senior Lecturer', faculty: 'Faculty of Education (FoE)'),
-          CommitteeMember(name: 'Dr. Noraini binti Yusof', role: 'Pensyarah Kanan (Kurikulum)', designation: 'Senior Lecturer', faculty: 'Faculty of Education (FoE)'),
-          CommitteeMember(name: 'Dr. Ramesh a/l Krishnan', role: 'Pensyarah Kanan (Teknologi Pendidikan)', designation: 'Senior Lecturer', faculty: 'Faculty of Education (FoE)'),
+        [
+          CommitteeMember(name: deanName, role: 'Pengerusi', isChairperson: true, designation: 'Dean & PGC Chair', faculty: facultyName),
+          CommitteeMember(name: 'Assoc. Prof. Dr. Siti Mariam binti Abdullah', role: 'Penyelaras Program Pascasiswazah', designation: 'Associate Professor', faculty: facultyName),
+          CommitteeMember(name: 'Dr. Wong Mei Yee', role: 'Pensyarah Kanan', designation: 'Senior Lecturer', faculty: facultyName),
+          CommitteeMember(name: 'Dr. Noraini binti Yusof', role: 'Pensyarah Kanan', designation: 'Senior Lecturer', faculty: facultyName),
+          CommitteeMember(name: 'Dr. Ramesh a/l Krishnan', role: 'Pensyarah Kanan', designation: 'Senior Lecturer', faculty: facultyName),
         ];
 
     final defaultAbsent = absentMembers ??
-        const [
-          CommitteeMember(name: 'Prof. Madya Dr. Zulkifli bin Ismail', role: 'Ahli Jawatankuasa (Cuti Sabatikal Perubatan)', isPresent: false, designation: 'Associate Professor', faculty: 'Faculty of Education (FoE)'),
+        [
+          CommitteeMember(name: 'Prof. Madya Dr. Zulkifli bin Ismail', role: 'Ahli Jawatankuasa (Cuti Sabatikal Perubatan)', isPresent: false, designation: 'Associate Professor', faculty: facultyName),
         ];
 
     final defaultSecretariat = secretariatMembers ??
@@ -526,7 +657,7 @@ class MasterCommitteePaper {
       meetingDate: isPgc ? pgcMeetingDateStr : mjpauMeetingDateStr,
       meetingVenue: 'Google Meet',
       chairPerson: isPgc
-          ? 'Prof. Dr. Ahmad Zakaria (Dekan Fakulti Pendidikan)'
+          ? pgcChairPerson
           : 'Prof. Dato’ Dr. Mansor Fadzil (Timbalan Naib Canselor)',
       secretariat: isPgc
           ? 'Encik Hafiz bin Yusof - OUM Graduate Centre'

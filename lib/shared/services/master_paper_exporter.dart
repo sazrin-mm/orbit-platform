@@ -250,16 +250,21 @@ class MasterPaperExporter {
       buffer.writeln('<table>');
 
       if (sec.type == MasterPaperSectionType.pelantikanPenyelia || sec.type == MasterPaperSectionType.penambahanPenyelia) {
-        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:24%;">NAMA PELAJAR</th><th style="width:12%; text-align:center;">PROGRAM</th><th style="width:32%;">TAJUK KAJIAN</th><th>PENYELIA UTAMA &amp; BERSAMA</th></tr></thead>');
+        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:24%;">BUTIRAN PELAJAR</th><th style="width:12%; text-align:center;">PROGRAM</th><th style="width:32%;">TAJUK KAJIAN</th><th>CADANGAN PENYELIA</th></tr></thead>');
         buffer.writeln('<tbody>');
         int caseIdx = 1;
         for (final c in sec.cases) {
           final sups = c.paper.supervisors;
-          final mainSup = sups.where((s) => s.role.toLowerCase().contains('main')).firstOrNull ?? sups.firstOrNull;
-          final coSup = sups.where((s) => s.role.toLowerCase().contains('co')).firstOrNull;
-
-          final mainSupHtml = mainSup != null ? _formatSupervisorHtml(mainSup, 'PENYELIA 1') : '';
-          final coSupHtml = coSup != null ? '<br><br>${_formatSupervisorHtml(coSup, 'PENYELIA 2')}' : '';
+          final supsHtml = sups.isEmpty
+              ? 'Penyelia OUM'
+              : sups.asMap().entries.map((entry) {
+                  final sIdx = entry.key + 1;
+                  final s = entry.value;
+                  final roleTag = s.role.isNotEmpty
+                      ? s.role
+                      : (sIdx == 1 ? 'PENYELIA 1' : 'PENYELIA $sIdx');
+                  return _formatSupervisorHtml(s, roleTag);
+                }).join('<br><br>');
 
           final repeatIndicator = c.isRepeatExam ? '<br><span style="color:#991b1b; font-weight:bold;">(${c.repeatExamIndicator})</span>' : '';
 
@@ -268,40 +273,147 @@ class MasterPaperExporter {
           buffer.writeln('<td><strong>${c.candidateName}</strong><br><small style="color:#334155;">${c.candidateId}<br>INTAKE: ${c.intake}</small>$repeatIndicator</td>');
           buffer.writeln('<td style="text-align:center; font-weight:bold;">${c.programmeShortForm}</td>');
           buffer.writeln('<td>${c.paper.activeTitle}<br><small style="color:#64748b;">Word Count: ${c.paper.wordCount}</small></td>');
-          buffer.writeln('<td>$mainSupHtml$coSupHtml</td>');
+          buffer.writeln('<td>$supsHtml</td>');
           buffer.writeln('</tr>');
           caseIdx++;
         }
         buffer.writeln('</tbody>');
       } else if (sec.type == MasterPaperSectionType.pertukaranPenyelia) {
-        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:20%;">NAMA PELAJAR</th><th style="width:10%; text-align:center;">PROGRAM</th><th style="width:28%;">TAJUK KAJIAN</th><th style="width:18%;">PENYELIA TERDAHULU</th><th>CADANGAN PENYELIA BAHARU</th></tr></thead>');
+        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:20%;">BUTIRAN PELAJAR</th><th style="width:10%; text-align:center;">PROGRAM</th><th style="width:28%;">TAJUK KAJIAN</th><th style="width:18%;">PENYELIA SEMASA</th><th>CADANGAN PENYELIA BAHARU</th></tr></thead>');
         buffer.writeln('<tbody>');
         int caseIdx = 1;
         for (final c in sec.cases) {
           final proposedSup = c.paper.supervisors.firstOrNull;
           final proposedSupHtml = proposedSup != null ? _formatSupervisorHtml(proposedSup, 'LANTIKAN BAHARU') : '';
           final prevTitle = c.paper.previousResearchTitle.isNotEmpty ? '<small style="color:#64748b;">TAJUK TERDAHULU: ${c.paper.previousResearchTitle}</small><br>' : '';
+          final justification = c.paper.academicJustification.isNotEmpty
+              ? '<br><small style="color:#334155;"><em>Sebab Pertukaran: ${c.paper.academicJustification}</em></small>'
+              : '';
 
           buffer.writeln('<tr>');
           buffer.writeln('<td style="text-align:center; font-weight:bold;">$caseIdx</td>');
-          buffer.writeln('<td><strong>${c.candidateName}</strong><br><small style="color:#334155;">${c.candidateId}<br>INTAKE: ${c.intake}</small></td>');
+          buffer.writeln('<td><strong>${c.candidateName}</strong><br><small style="color:#334155;">${c.candidateId}<br>INTAKE: ${c.intake}</small>$justification</td>');
           buffer.writeln('<td style="text-align:center; font-weight:bold;">${c.programmeShortForm}</td>');
           buffer.writeln('<td>$prevTitle<strong>TAJUK TERKINI:</strong> ${c.paper.activeTitle}<br><small style="color:#64748b;">Word Count: ${c.paper.wordCount}</small></td>');
-          buffer.writeln('<td><strong>${c.previousSupervisor ?? "Prof. Dr. Ismail bin Zakaria"}</strong><br><small style="color:#475569;">Open University Malaysia</small></td>');
-          buffer.writeln('<td>$proposedSupHtml<br><small style="color:#334155;"><em>Justifikasi: ${c.paper.academicJustification}</em></small></td>');
+          buffer.writeln('<td><strong>${c.previousSupervisor ?? "Prof. Dr. Ismail bin Zakaria"}</strong><br><small style="color:#475569;">Open University Malaysia<br>(Bidang: Pengurusan / Perniagaan)</small></td>');
+          buffer.writeln('<td>$proposedSupHtml</td>');
           buffer.writeln('</tr>');
           caseIdx++;
         }
         buffer.writeln('</tbody>');
       } else {
-        // PD and Viva examiners
-        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:20%;">NAMA PELAJAR</th><th style="width:10%; text-align:center;">PROGRAM</th><th style="width:26%;">TAJUK KAJIAN</th><th style="width:14%;">PENYELIA</th><th style="width:15%;">PENILAI / PEMERIKSA 1</th><th style="width:15%;">PENILAI / PEMERIKSA 2</th></tr></thead>');
+        // PD and Viva examiners with 3-column architecture
+        final isPdSection = sec.type == MasterPaperSectionType.pelantikanPenilaiPd;
+        final col1Header = isPdSection ? 'PENILAI 1' : (sec.type == MasterPaperSectionType.pelantikanPemeriksaViva ? 'PEMERIKSA 1' : 'PENILAI / PEMERIKSA 1');
+        final col2Header = isPdSection ? 'PENILAI 2' : (sec.type == MasterPaperSectionType.pelantikanPemeriksaViva ? 'PEMERIKSA 2' : 'PENILAI / PEMERIKSA 2');
+        final col3Header = isPdSection ? 'PENILAI 3' : (sec.type == MasterPaperSectionType.pelantikanPemeriksaViva ? 'PEMERIKSA 3' : 'PENILAI / PEMERIKSA 3');
+
+        buffer.writeln('<thead><tr class="header-row"><th style="width:30px; text-align:center;">BIL</th><th style="width:18%;">BUTIRAN PELAJAR</th><th style="width:8%; text-align:center;">PROGRAM</th><th style="width:24%;">TAJUK KAJIAN</th><th style="width:13%;">PENYELIA</th><th style="width:12%;">$col1Header</th><th style="width:12%;">$col2Header</th><th style="width:13%;">$col3Header</th></tr></thead>');
         buffer.writeln('<tbody>');
         int caseIdx = 1;
         for (final c in sec.cases) {
+          final progUpper = c.programmeShortForm.toUpperCase();
+          final progFullUpper = c.programme.toUpperCase();
+          final isPhd = progUpper.contains('PHD') ||
+              progFullUpper.contains('PHD') ||
+              progFullUpper.contains('DOCTOR OF PHILOSOPHY');
+          final isTwoExaminers = !isPhd &&
+              (progUpper == 'DBA' ||
+                  progUpper == 'EDD' ||
+                  progUpper == 'DN' ||
+                  progUpper.contains('MASTER') ||
+                  progFullUpper.contains('MASTER'));
+
           final nominees = c.paper.examinerNominees;
-          final p1 = nominees.isNotEmpty ? _formatNomineeHtml(nominees[0]) : '-';
-          final p2 = nominees.length > 1 ? _formatNomineeHtml(nominees[1]) : '<span style="font-style:italic; color:#64748b;">TIDAK BERKAITAN</span>';
+          final internalNominee = nominees.where((n) => !n.isExternal && !n.isNotApplicable).firstOrNull ??
+              nominees.where((n) => !n.isExternal).firstOrNull;
+          final externalNominees = nominees.where((n) => n.isExternal && !n.isNotApplicable).toList();
+
+          // Penilai / Pemeriksa 1 (Internal)
+          final p1 = isPdSection
+              ? ((internalNominee != null && internalNominee.nominationStatus == 'DIPERAKUKAN PGC')
+                  ? _formatNomineeHtml(internalNominee)
+                  : '<span style="font-style:italic; color:#64748b;">— (Belum Dilantik — Semasa Deliberasi PGC)</span>')
+              : (internalNominee != null ? _formatNomineeHtml(internalNominee) : (nominees.isNotEmpty ? _formatNomineeHtml(nominees.first) : '-'));
+
+          // Penilai / Pemeriksa 2 (External)
+          String p2;
+          final pool = c.paper.proposedExternalAssessors;
+          final hasPgcDecided = c.pgcOutcome != null;
+          if (isPdSection) {
+            final firstEndorsed = hasPgcDecided ? pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').firstOrNull : null;
+            if (firstEndorsed != null) {
+              p2 = _formatNomineeHtml(firstEndorsed);
+            } else if (isPhd) {
+              p2 = pool.isNotEmpty
+                  ? _formatNomineeHtml(pool.first)
+                  : '<span style="font-style:italic; color:#64748b;">— (Belum Dilantik — Semasa Deliberasi PGC)</span>';
+            } else if (pool.isNotEmpty) {
+              p2 = pool.map((n) => _formatNomineeHtml(n)).join('<br><div style="margin: 3pt 0; border-top: 1px dashed #cbd5e1;"></div>');
+            } else if (externalNominees.isNotEmpty) {
+              p2 = _formatNomineeHtml(externalNominees.first);
+            } else {
+              p2 = '-';
+            }
+          } else if (isTwoExaminers) {
+            if (pool.isNotEmpty) {
+              final selected = pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').firstOrNull;
+              if (selected != null) {
+                p2 = _formatNomineeHtml(selected);
+              } else {
+                p2 = pool.map((n) => _formatNomineeHtml(n)).join('<br><div style="margin: 3pt 0; border-top: 1px dashed #cbd5e1;"></div>');
+              }
+            } else if (externalNominees.isNotEmpty) {
+              p2 = _formatNomineeHtml(externalNominees.first);
+            } else if (nominees.length > 1) {
+              p2 = _formatNomineeHtml(nominees[1]);
+            } else {
+              p2 = '-';
+            }
+          } else {
+            // PhD Viva: Penilai 2 is External Nominee 1
+            if (pool.isNotEmpty) {
+              p2 = _formatNomineeHtml(pool[0]);
+            } else if (externalNominees.isNotEmpty) {
+              p2 = _formatNomineeHtml(externalNominees.first);
+            } else if (nominees.length > 1) {
+              p2 = _formatNomineeHtml(nominees[1]);
+            } else {
+              p2 = '-';
+            }
+          }
+
+          // Penilai / Pemeriksa 3 (PhD External 2 or Tidak Berkaitan for EDD/DBA/DN/Master)
+          String p3;
+          if (isPdSection) {
+            final endorsed = hasPgcDecided ? pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').toList() : <ExaminerNominee>[];
+            final secondEndorsed = endorsed.length > 1 ? endorsed[1] : null;
+            if (isTwoExaminers) {
+              p3 = '<span style="font-style:italic; color:#64748b;">TIDAK BERKAITAN</span>';
+            } else if (secondEndorsed != null) {
+              p3 = _formatNomineeHtml(secondEndorsed);
+            } else if (isPhd) {
+              final candidatesForP3 = endorsed.isEmpty ? pool.skip(1).toList() : pool.where((n) => n.nominationStatus != 'DIPERAKUKAN PGC').toList();
+              p3 = candidatesForP3.isNotEmpty
+                  ? candidatesForP3.map((n) => _formatNomineeHtml(n)).join('<br><div style="margin: 3pt 0; border-top: 1px dashed #cbd5e1;"></div>')
+                  : '<span style="font-style:italic; color:#64748b;">— (Belum Dilantik — Semasa Deliberasi PGC)</span>';
+            } else {
+              p3 = '<span style="font-style:italic; color:#64748b;">TIDAK BERKAITAN</span>';
+            }
+          } else if (isTwoExaminers) {
+            p3 = '<span style="font-style:italic; color:#64748b;">TIDAK BERKAITAN</span>';
+          } else {
+            if (pool.length > 1) {
+              p3 = _formatNomineeHtml(pool[1]);
+            } else if (externalNominees.length > 1) {
+              p3 = _formatNomineeHtml(externalNominees[1]);
+            } else if (nominees.length > 2) {
+              p3 = _formatNomineeHtml(nominees[2]);
+            } else {
+              p3 = '<span style="font-style:italic; color:#64748b;">— (Cadangan Penilai Luar 2)</span>';
+            }
+          }
+
           final supName = c.paper.supervisors.isNotEmpty ? '${c.paper.supervisors.first.name}, OUM' : 'Penyelia OUM';
           final repeatIndicator = c.isRepeatExam ? '<br><span style="color:#991b1b; font-weight:bold;">(${c.repeatExamIndicator})</span>' : '';
 
@@ -313,6 +425,7 @@ class MasterPaperExporter {
           buffer.writeln('<td><strong>$supName</strong></td>');
           buffer.writeln('<td>$p1</td>');
           buffer.writeln('<td>$p2</td>');
+          buffer.writeln('<td>$p3</td>');
           buffer.writeln('</tr>');
           caseIdx++;
         }
@@ -371,7 +484,10 @@ class MasterPaperExporter {
         : '<strong>${ex.name}, $inst</strong>';
 
     final expertiseDisplay = ex.expertise.isNotEmpty ? '<br><small style="color:#475569;">(Bidang: ${ex.expertise})</small>' : '';
-    return '$nameDisplay$expertiseDisplay';
+    final statusDisplay = ex.nominationStatus.isNotEmpty
+        ? '<br><small style="color:#0284c7; font-weight:bold;">[${ex.nominationStatus}]</small>'
+        : '';
+    return '$nameDisplay$expertiseDisplay$statusDisplay';
   }
 
   /// Exposed for testing and preview verification

@@ -25,11 +25,12 @@ class _AssignCaseModalState extends State<AssignCaseModal> {
   final _reasonController = TextEditingController();
 
   static const List<String> staffOptions = [
-    'Prototype Staff A',
-    'Prototype Staff B',
-    'Prototype Staff C',
-    'Prototype Staff D',
+    'Nor Munira Binti Mahmood',
+    'Muhammad Azrul Bin Mosri',
+    'Siti Aminah binti Razali (Temp)',
+    'Prototype Manager',
     'Prototype Manager (OUMGC)',
+    'OUMGC / Prototype Manager',
   ];
 
   @override

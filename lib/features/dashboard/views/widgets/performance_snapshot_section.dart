@@ -111,11 +111,13 @@ class PerformanceSnapshotSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
-                metric.value,
-                style: OrbitTypography.kpiValue(
-                  fontSize: 22,
-                  color: OrbitColors.textPrimary,
+              Flexible(
+                child: Text(
+                  metric.value,
+                  style: OrbitTypography.kpiValue(
+                    fontSize: 22,
+                    color: OrbitColors.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: OrbitSpacing.xs),

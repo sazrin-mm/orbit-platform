@@ -199,7 +199,7 @@ class TeamWorkloadPreviewCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: OrbitSpacing.sm,
-        vertical: OrbitSpacing.xs + 2,
+        vertical: OrbitSpacing.xs,
       ),
       decoration: BoxDecoration(
         color: OrbitColors.surfaceSubdued,

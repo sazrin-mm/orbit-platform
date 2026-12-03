@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
@@ -6,9 +7,12 @@ import '../../../../shared/services/file_service/orbit_file_preview_modal.dart';
 import '../../../../shared/services/file_service/orbit_file_service.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_card.dart';
+import '../../../../shared/widgets/orbit_ai_word_count_card.dart';
 import '../../../../shared/widgets/orbit_window_modal.dart';
 import '../../../applications/models/application_models.dart';
 import '../../../applications/view_models/applications_view_model.dart';
+import '../../../supervision/models/academic_report_forms.dart';
+import '../../../../canonical/services/proposal_payload_repository.dart';
 
 /// Modal for Candidate submitting PGR12-2 - Viva Voce Application.
 /// Strictly enforces that Proposal Defence stage must be complete.
@@ -24,6 +28,8 @@ class Pgr122SubmissionModal extends StatefulWidget {
     required this.thesisTitle,
     required this.supervisors,
     required this.isProposalDefenceCompleted,
+    this.intake,
+    this.initialActualWordCount,
   });
 
   final ApplicationsViewModel viewModel;
@@ -35,6 +41,8 @@ class Pgr122SubmissionModal extends StatefulWidget {
   final String thesisTitle;
   final List<AcademicSupervisor> supervisors;
   final bool isProposalDefenceCompleted;
+  final String? intake;
+  final int? initialActualWordCount;
 
   static Future<void> show(
     BuildContext context, {
@@ -47,6 +55,8 @@ class Pgr122SubmissionModal extends StatefulWidget {
     required String thesisTitle,
     required List<AcademicSupervisor> supervisors,
     required bool isProposalDefenceCompleted,
+    String? intake,
+    int? initialActualWordCount,
   }) {
     return showDialog(
       context: context,
@@ -61,6 +71,8 @@ class Pgr122SubmissionModal extends StatefulWidget {
         thesisTitle: thesisTitle,
         supervisors: supervisors,
         isProposalDefenceCompleted: isProposalDefenceCompleted,
+        intake: intake,
+        initialActualWordCount: initialActualWordCount,
       ),
     );
   }
@@ -72,37 +84,147 @@ class Pgr122SubmissionModal extends StatefulWidget {
 class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
   late final TextEditingController _titleController;
   late final TextEditingController _turnitinController;
+  late final TextEditingController _actualWordCountController;
 
-  OrbitPlatformFile? _thesisFile = OrbitPlatformFile(
-    name: 'Doctoral_Thesis_Ahmad_Razak.pdf',
-    size: 13002342,
-    extension: 'pdf',
-  );
-  OrbitPlatformFile? _checklistFile = OrbitPlatformFile(
-    name: 'Thesis_Formatting_Checklist.pdf',
-    size: 634880,
-    extension: 'pdf',
-  );
-  OrbitPlatformFile? _turnitinFile = OrbitPlatformFile(
-    name: 'Turnitin_Originality_Report.pdf',
-    size: 1204880,
-    extension: 'pdf',
-  );
+  OrbitPlatformFile? _thesisFile;
+  OrbitPlatformFile? _checklistFile;
+  OrbitPlatformFile? _turnitinFile;
+
+  late List<ThesisFormattingChecklistItem> _checklistItems;
 
   bool _candidateDeclared = false;
   String? _errorMessage;
+  String? _wordCountError;
+  final GlobalKey _wordCountKey = GlobalKey();
+
+  static OrbitPlatformFile _documentToPlatformFile(VersionedDocument doc) {
+    int bytes = 0;
+    final s = doc.sizeBytesString.trim().toUpperCase();
+    if (s.endsWith('MB')) {
+      final n = double.tryParse(s.replaceAll('MB', '').trim()) ?? 0;
+      bytes = (n * 1024 * 1024).round();
+    } else if (s.endsWith('KB')) {
+      final n = double.tryParse(s.replaceAll('KB', '').trim()) ?? 0;
+      bytes = (n * 1024).round();
+    } else if (s.endsWith('B')) {
+      bytes = int.tryParse(s.replaceAll('B', '').trim()) ?? 0;
+    }
+    return OrbitPlatformFile(
+      name: doc.name,
+      size: bytes,
+      extension: doc.fileType.toLowerCase(),
+    );
+  }
+
+  String _generatePreviewText(OrbitPlatformFile file) {
+    return 'UNIVERSITI TERBUKA MALAYSIA (OUM)\n'
+        'OUM GRADUATE CENTRE (OUMGC)\n\n'
+        'Document: ${file.name}\n'
+        'Candidate: ${widget.candidateName} (${widget.candidateId})\n'
+        'Programme: ${widget.programme}\n'
+        'Title: ${widget.thesisTitle}\n\n'
+        '--- EXAMINATION DOSSIER PAYLOAD ---\n'
+        'Verified academic payload bound from active candidature record stored in ORBIT.\n';
+  }
+
+  void _scrollToWordCountField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _wordCountKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+          alignment: 0.3,
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.thesisTitle);
-    _turnitinController = TextEditingController(text: '11.8');
+
+    final existingApp = widget.viewModel.applications.where(
+      (a) => a.candidateId == widget.candidateId && a.applicationType == ApplicationType.pgr12_2VivaVoce,
+    ).firstOrNull;
+
+    final existingSimilarity = existingApp?.turnitinSimilarity;
+    _turnitinController = TextEditingController(
+      text: existingSimilarity != null ? existingSimilarity.toString() : '',
+    );
+
+    if (existingApp != null && existingApp.documents.isNotEmpty) {
+      final thesisDoc = existingApp.documents.where(
+        (d) => d.id.endsWith('-1') ||
+            d.name.toLowerCase().contains('thesis') ||
+            d.name.toLowerCase().contains('dissertation') ||
+            d.name.toLowerCase().contains('manuscript'),
+      ).firstOrNull;
+      if (thesisDoc != null) {
+        _thesisFile = _documentToPlatformFile(thesisDoc);
+      }
+
+      final turnitinDoc = existingApp.documents.where(
+        (d) => d.id.endsWith('-2') ||
+            d.name.toLowerCase().contains('turnitin') ||
+            d.name.toLowerCase().contains('originality') ||
+            d.name.toLowerCase().contains('similarity'),
+      ).firstOrNull;
+      if (turnitinDoc != null) {
+        _turnitinFile = _documentToPlatformFile(turnitinDoc);
+      }
+
+      final checklistDoc = existingApp.documents.where(
+        (d) => d.id.endsWith('-3') ||
+            d.name.toLowerCase().contains('checklist') ||
+            d.name.toLowerCase().contains('formatting'),
+      ).firstOrNull;
+      if (checklistDoc != null) {
+        _checklistFile = _documentToPlatformFile(checklistDoc);
+      }
+    }
+
+    final draftCount = widget.viewModel.getCandidateDraftWordCount(widget.candidateId, ApplicationType.pgr12_2VivaVoce);
+    final initialCount = widget.initialActualWordCount ?? existingApp?.actualWordCount ?? draftCount;
+    _actualWordCountController = TextEditingController(
+      text: initialCount != null ? initialCount.toString() : '',
+    );
+    _actualWordCountController.addListener(() {
+      if (_wordCountError != null) {
+        final val = _actualWordCountController.text.trim();
+        if (val.isNotEmpty && (int.tryParse(val) ?? 0) > 0) {
+          _wordCountError = null;
+          if (_errorMessage == 'Actual Word Count is required for submission.' ||
+              _errorMessage == 'Please enter a valid numeric Actual Word Count.') {
+            _errorMessage = null;
+          }
+        }
+      }
+      if (mounted) setState(() {});
+    });
+
+    final initialChecklist = existingApp?.thesisChecklist ??
+        widget.viewModel.getThesisChecklist(widget.candidateId);
+    _checklistItems = initialChecklist.map((i) => i.copyWith()).toList();
+  }
+
+  void _toggleChecklistItem(int index, bool? val) {
+    setState(() {
+      _checklistItems[index] = _checklistItems[index].copyWith(
+        isCandidateCompliant: val ?? false,
+      );
+      _errorMessage = null;
+    });
+    widget.viewModel.saveCandidateThesisChecklist(widget.candidateId, _checklistItems);
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _turnitinController.dispose();
+    _actualWordCountController.dispose();
     super.dispose();
   }
 
@@ -133,6 +255,23 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
     }
   }
 
+  void _saveDraft() {
+    final rawText = _actualWordCountController.text.trim();
+    final count = rawText.isNotEmpty ? int.tryParse(rawText) : null;
+    widget.viewModel.saveCandidateDraftWordCount(
+      widget.candidateId,
+      ApplicationType.pgr12_2VivaVoce,
+      count,
+    );
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Viva Voce draft saved successfully.'),
+        backgroundColor: OrbitColors.success,
+      ),
+    );
+  }
+
   void _submit() {
     if (!widget.isProposalDefenceCompleted) {
       setState(() => _errorMessage =
@@ -145,13 +284,36 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
       setState(() => _errorMessage = 'Thesis title is required.');
       return;
     }
+    final rawWordCount = _actualWordCountController.text.trim();
+    if (rawWordCount.isEmpty) {
+      setState(() {
+        _errorMessage = 'Actual Word Count is required for submission.';
+        _wordCountError = 'Actual Word Count is required for submission.';
+      });
+      _scrollToWordCountField();
+      return;
+    }
+    final actualWordCount = int.tryParse(rawWordCount);
+    if (actualWordCount == null || actualWordCount <= 0) {
+      setState(() {
+        _errorMessage = 'Please enter a valid numeric Actual Word Count.';
+        _wordCountError = 'Please enter a valid numeric Actual Word Count.';
+      });
+      _scrollToWordCountField();
+      return;
+    }
     final turnitinVal = double.tryParse(_turnitinController.text.trim()) ?? 0.0;
     if (turnitinVal >= 30.0) {
       setState(() => _errorMessage = 'Turnitin Similarity Index must be strictly below 30% (< 30%).');
       return;
     }
-    if (_thesisFile == null || _checklistFile == null || _turnitinFile == null) {
-      setState(() => _errorMessage = 'All 3 required dossier documents (Thesis, Formatting Checklist, Turnitin) are mandatory.');
+    if (_thesisFile == null || _turnitinFile == null) {
+      setState(() => _errorMessage = 'Thesis manuscript and Turnitin Similarity report are mandatory.');
+      return;
+    }
+    final incompleteItems = _checklistItems.where((i) => !i.isCandidateCompliant).toList();
+    if (incompleteItems.isNotEmpty) {
+      setState(() => _errorMessage = 'Please declare compliance for all 15 thesis formatting items (${incompleteItems.length} remaining).');
       return;
     }
     if (!_candidateDeclared) {
@@ -160,6 +322,58 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
     }
 
     try {
+      final List<VersionedDocument> docs = [];
+      if (_thesisFile != null) {
+        docs.add(
+          VersionedDocument(
+            id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-1',
+            name: _thesisFile!.name,
+            version: 'v1.0',
+            fileType: _thesisFile!.extension?.toUpperCase() ?? 'PDF',
+            uploadedBy: '${widget.candidateName} (Candidate)',
+            uploadedDate: 'Today',
+            sizeBytesString: _thesisFile!.formattedSize,
+            status: DocumentStatus.pendingReview,
+          ),
+        );
+        if (_thesisFile!.bytes != null && _thesisFile!.bytes!.isNotEmpty) {
+          ProposalPayloadRepository.persistScopedProposalSync(
+            candidateId: widget.candidateId,
+            applicationId: 'APP-${widget.candidateId}-PGR12-2',
+            file: _thesisFile!,
+            provenance: 'candidate_viva_submission',
+          );
+        }
+      }
+      if (_turnitinFile != null) {
+        docs.add(
+          VersionedDocument(
+            id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-2',
+            name: _turnitinFile!.name,
+            version: 'v1.0',
+            fileType: _turnitinFile!.extension?.toUpperCase() ?? 'PDF',
+            uploadedBy: '${widget.candidateName} (Candidate)',
+            uploadedDate: 'Today',
+            sizeBytesString: _turnitinFile!.formattedSize,
+            status: DocumentStatus.pendingReview,
+          ),
+        );
+      }
+      if (_checklistFile != null) {
+        docs.add(
+          VersionedDocument(
+            id: 'DOC-${DateTime.now().millisecondsSinceEpoch}-3',
+            name: _checklistFile!.name,
+            version: 'v1.0',
+            fileType: _checklistFile!.extension?.toUpperCase() ?? 'PDF',
+            uploadedBy: '${widget.candidateName} (Candidate)',
+            uploadedDate: 'Today',
+            sizeBytesString: _checklistFile!.formattedSize,
+            status: DocumentStatus.pendingReview,
+          ),
+        );
+      }
+
       widget.viewModel.submitPgr12_2VivaVoce(
         candidateId: widget.candidateId,
         candidateName: widget.candidateName,
@@ -170,6 +384,9 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
         supervisors: widget.supervisors,
         isProposalDefenceCompleted: widget.isProposalDefenceCompleted,
         turnitinSimilarity: turnitinVal,
+        actualWordCount: actualWordCount,
+        thesisChecklist: _checklistItems,
+        documents: docs,
       );
 
       Navigator.of(context).pop();
@@ -193,7 +410,8 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
       versionBadge: 'Doctoral V1',
       statusBadge: 'Viva Stage',
       statusBadgeVariant: OrbitBadgeVariant.violet,
-      normalMaxWidth: 820,
+      keyPrefix: 'pgr12_2',
+      normalMaxWidth: 880,
       normalMaxHeight: 860,
       body: ListView(
         padding: const EdgeInsets.all(OrbitSpacing.lg),
@@ -266,8 +484,11 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: OrbitSpacing.sm,
+                  runSpacing: OrbitSpacing.xs,
                   children: [
                     Text('1. EXAMINATION THESIS TITLE', style: OrbitTypography.subsectionTitle()),
                     Container(
@@ -324,10 +545,26 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
                                 : OrbitBadgeVariant.secondary,
                           ),
                           const SizedBox(width: 8),
-                          Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          const SizedBox(width: 6),
-                          Text('(${s.institutionName})',
-                              style: const TextStyle(color: OrbitColors.textMuted, fontSize: 12)),
+                          Expanded(
+                            child: RichText(
+                              text: TextSpan(
+                                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                                children: [
+                                  TextSpan(
+                                    text: s.name,
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  const TextSpan(text: ' '),
+                                  TextSpan(
+                                    text: s.institutionName != null
+                                        ? '(${s.displayCategory} · ${s.institutionName})'
+                                        : '(${s.displayCategory})',
+                                    style: const TextStyle(color: OrbitColors.textMuted, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     )),
@@ -370,7 +607,11 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
                       ),
                       if (_thesisFile != null) ...[
                         TextButton(
-                          onPressed: () => OrbitFilePreviewModal.show(context, file: _thesisFile!),
+                          onPressed: () => OrbitFilePreviewModal.show(
+                            context,
+                            file: _thesisFile!,
+                            customPreviewText: _generatePreviewText(_thesisFile!),
+                          ),
                           child: const Text('View'),
                         ),
                         TextButton(
@@ -393,54 +634,7 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
                 ),
                 const SizedBox(height: OrbitSpacing.sm),
 
-                // File 2: Formatting Checklist
-                Container(
-                  padding: const EdgeInsets.all(OrbitSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: OrbitColors.surfaceSubdued,
-                    borderRadius: OrbitSpacing.borderRadiusSm,
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.fact_check_outlined, color: OrbitColors.blueHorizon, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_checklistFile?.name ?? 'Thesis Formatting Checklist',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                            Text(_checklistFile != null ? '${_checklistFile!.formattedSize} · Attached' : 'Not attached',
-                                style: const TextStyle(fontSize: 11, color: OrbitColors.textMuted)),
-                          ],
-                        ),
-                      ),
-                      if (_checklistFile != null) ...[
-                        TextButton(
-                          onPressed: () => OrbitFilePreviewModal.show(context, file: _checklistFile!),
-                          child: const Text('View'),
-                        ),
-                        TextButton(
-                          onPressed: widget.isProposalDefenceCompleted ? _pickChecklistFile : null,
-                          child: const Text('Replace'),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: OrbitColors.critical),
-                          tooltip: 'Remove Checklist file',
-                          onPressed: widget.isProposalDefenceCompleted ? () => setState(() => _checklistFile = null) : null,
-                        ),
-                      ] else ...[
-                        ElevatedButton(
-                          onPressed: widget.isProposalDefenceCompleted ? _pickChecklistFile : null,
-                          child: const Text('Attach File'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: OrbitSpacing.sm),
-
-                // File 3: Turnitin Similarity Report
+                // File 2: Turnitin Similarity Report
                 Container(
                   padding: const EdgeInsets.all(OrbitSpacing.sm),
                   decoration: BoxDecoration(
@@ -477,7 +671,11 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
                       const SizedBox(width: 8),
                       if (_turnitinFile != null) ...[
                         TextButton(
-                          onPressed: () => OrbitFilePreviewModal.show(context, file: _turnitinFile!),
+                          onPressed: () => OrbitFilePreviewModal.show(
+                            context,
+                            file: _turnitinFile!,
+                            customPreviewText: _generatePreviewText(_turnitinFile!),
+                          ),
                           child: const Text('View'),
                         ),
                         TextButton(
@@ -497,6 +695,402 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
                       ],
                     ],
                   ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: OrbitSpacing.md),
+
+          // 4. Authoritative Digital Thesis Formatting Checklist (15 Items)
+          Container(
+            padding: const EdgeInsets.all(OrbitSpacing.md),
+            decoration: BoxDecoration(
+              color: OrbitColors.surfaceSubdued,
+              borderRadius: OrbitSpacing.borderRadiusMd,
+              border: Border.all(color: OrbitColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.fact_check_outlined, color: OrbitColors.blueHorizon, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Digital Thesis Formatting Checklist (15 Authoritative Items)',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    OrbitBadge(
+                      label:
+                          'Candidate Declaration: ${_checklistItems.where((i) => i.isCandidateCompliant).length}/15',
+                      variant: _checklistItems.every((i) => i.isCandidateCompliant)
+                          ? OrbitBadgeVariant.success
+                          : OrbitBadgeVariant.warning,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Digitally verify compliance with OUM Thesis / Dissertation Guidelines (Chapters 1–5). Declaration Page, Abstract & Abstrak, and Word Count are mandatory.',
+                  style: OrbitTypography.bodySmall(color: OrbitColors.textMuted),
+                ),
+                const SizedBox(height: 12),
+                ..._checklistItems.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final item = entry.value;
+                  final isResearchLength = item.number == 10 || item.number == 13 || item.item.toLowerCase().contains('word count') || item.item.toLowerCase().contains('research length');
+                  final policy = ResearchLengthPolicy.getRequirement(programme: widget.programme, stage: AcademicStage.thesis);
+                  final rawCount = _actualWordCountController.text.trim();
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: item.isCandidateCompliant ? OrbitColors.surface : Colors.grey.shade50,
+                      borderRadius: OrbitSpacing.borderRadiusSm,
+                      border: Border.all(
+                        color: item.isCandidateCompliant ? OrbitColors.blueHorizon.withValues(alpha: 0.3) : OrbitColors.border,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Checkbox(
+                              value: item.isCandidateCompliant,
+                              activeColor: OrbitColors.blueHorizon,
+                              onChanged: widget.isProposalDefenceCompleted
+                                  ? (val) => _toggleChecklistItem(idx, val)
+                                  : null,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${item.number}. ${item.item}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: item.isCandidateCompliant ? const Color(0xFF0F2A4A) : Colors.black87,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    item.specification,
+                                    style: const TextStyle(fontSize: 11.5, color: OrbitColors.textSecondary),
+                                  ),
+                                  if (isResearchLength) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: OrbitColors.blueHorizon.withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: OrbitColors.blueHorizon.withValues(alpha: 0.3)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.speed_rounded, size: 14, color: OrbitColors.blueHorizon),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              'Candidate Actual Word Count: ${rawCount.isEmpty ? "Actual Word Count Required" : "$rawCount words"} · Policy Limit: ${policy.formattedRange}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: rawCount.isEmpty ? OrbitColors.critical : OrbitColors.blueHorizon,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                const SizedBox(height: 8),
+                // Optional Supplemental Document (Legacy Attachment Support)
+                if (_checklistFile != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: OrbitColors.surface,
+                      borderRadius: OrbitSpacing.borderRadiusSm,
+                      border: Border.all(color: OrbitColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.attach_file_rounded, size: 16, color: OrbitColors.textMuted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Supplemental Checklist: ${_checklistFile!.name}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                              Text('${_checklistFile!.formattedSize} · Legacy / Optional Attachment', style: const TextStyle(fontSize: 10.5, color: OrbitColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => OrbitFilePreviewModal.show(
+                            context,
+                            file: _checklistFile!,
+                            customPreviewText: _generatePreviewText(_checklistFile!),
+                          ),
+                          child: const Text('View', style: TextStyle(fontSize: 12)),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, size: 16, color: OrbitColors.critical),
+                          tooltip: 'Remove supplemental file',
+                          onPressed: widget.isProposalDefenceCompleted ? () => setState(() => _checklistFile = null) : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  OutlinedButton.icon(
+                    onPressed: widget.isProposalDefenceCompleted ? _pickChecklistFile : null,
+                    icon: const Icon(Icons.attach_file_rounded, size: 16),
+                    label: const Text('Attach Legacy / Signed Checklist PDF (Optional)'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: OrbitColors.textMuted,
+                      side: const BorderSide(color: OrbitColors.border),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          const SizedBox(height: OrbitSpacing.md),
+
+          // 4. Thesis Manuscript Length & Actual Word Count
+          Builder(
+            builder: (context) {
+              final req = ResearchLengthPolicy.getRequirement(
+                programme: widget.programme,
+                stage: AcademicStage.thesis,
+                intake: widget.intake,
+              );
+              final rawCount = _actualWordCountController.text.trim();
+              final enteredVal = rawCount.isNotEmpty ? int.tryParse(rawCount) : null;
+              final assessment = req.assess(enteredVal);
+
+              return OrbitCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text('4. THESIS MANUSCRIPT WORD COUNT', style: OrbitTypography.subsectionTitle()),
+                        ),
+                        if (enteredVal != null && enteredVal > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: assessment.isCompliant
+                                  ? OrbitColors.success.withValues(alpha: 0.1)
+                                  : OrbitColors.warning.withValues(alpha: 0.1),
+                              borderRadius: OrbitSpacing.borderRadiusSm,
+                            ),
+                            child: Text(
+                              assessment.isCompliant
+                                  ? 'Within Required Range'
+                                  : 'Policy Mismatch: ${assessment.label}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: assessment.isCompliant ? OrbitColors.success : OrbitColors.warning,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: OrbitSpacing.sm),
+                    OrbitAiWordCountCard(
+                      isProposal: false,
+                      initialWordCount: enteredVal ?? 78000,
+                      programme: widget.programme,
+                      showApplyButton: widget.isProposalDefenceCompleted,
+                      applyButtonLabel: 'Use AI Word Count (Chapters 1â€“5)',
+                      onApplyWordCount: (count) {
+                        setState(() {
+                          _actualWordCountController.text = count.toString();
+                          _wordCountError = null;
+                          if (_errorMessage == 'Actual Word Count is required for submission.' ||
+                              _errorMessage == 'Please enter a valid numeric Actual Word Count.') {
+                            _errorMessage = null;
+                          }
+                        });
+                      },
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(OrbitSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: OrbitColors.surfaceSubdued,
+                        borderRadius: OrbitSpacing.borderRadiusSm,
+                        border: Border.all(color: OrbitColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.info_outline, size: 18, color: OrbitColors.blueHorizon),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Required research length: ${req.formattedRange}',
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  req.inclusionExclusionBasis,
+                                  style: const TextStyle(color: OrbitColors.textMuted, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: OrbitSpacing.sm),
+                    Text('Actual Word Count *', style: OrbitTypography.tableHeader()),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: _wordCountKey,
+                      controller: _actualWordCountController,
+                      keyboardType: TextInputType.number,
+                      enabled: widget.isProposalDefenceCompleted,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) {
+                        if (_wordCountError != null) {
+                          final val = _actualWordCountController.text.trim();
+                          if (val.isNotEmpty && (int.tryParse(val) ?? 0) > 0) {
+                            setState(() {
+                              _wordCountError = null;
+                              if (_errorMessage == 'Actual Word Count is required for submission.' ||
+                                  _errorMessage == 'Please enter a valid numeric Actual Word Count.') {
+                                _errorMessage = null;
+                              }
+                            });
+                          }
+                        }
+                      },
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                        hintText: 'Enter actual thesis manuscript word count (e.g. 85000)',
+                        suffixText: 'words',
+                        errorText: _wordCountError,
+                      ),
+                    ),
+                    if (enteredVal != null && enteredVal > 0 && assessment.isNonCompliant) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, size: 16, color: OrbitColors.warning),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Policy Mismatch: Manuscript length is ${assessment.label.toLowerCase()} (${req.formattedRange}). Factual value will be preserved and flagged for supervisor review.',
+                              style: const TextStyle(color: OrbitColors.warning, fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (enteredVal != null && enteredVal > 0 && assessment.isCompliant) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.check_circle_outline, size: 16, color: OrbitColors.success),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Compliant: Actual word count is within required research length (${req.formattedRange}).',
+                              style: const TextStyle(color: OrbitColors.success, fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: OrbitSpacing.md),
+
+          // Submission Requirements Summary (Informational)
+          Container(
+            padding: const EdgeInsets.all(OrbitSpacing.sm),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: OrbitSpacing.borderRadiusSm,
+              border: Border.all(color: OrbitColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Submission Requirements Status',
+                  style: OrbitTypography.bodySmall().copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'All mandatory gates must be satisfied for final submission',
+                  style: TextStyle(fontSize: 10.5, color: OrbitColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                _buildRequirementItem(
+                  label: 'Actual Word Count recorded',
+                  isMet: _actualWordCountController.text.trim().isNotEmpty &&
+                      (int.tryParse(_actualWordCountController.text.trim()) ?? 0) > 0,
+                  statusText: _actualWordCountController.text.trim().isNotEmpty &&
+                          (int.tryParse(_actualWordCountController.text.trim()) ?? 0) > 0
+                      ? '${_actualWordCountController.text.trim()} words'
+                      : 'Missing (Mandatory)',
+                ),
+                _buildRequirementItem(
+                  label: 'Examination Thesis Manuscript (PDF)',
+                  isMet: _thesisFile != null,
+                  statusText: _thesisFile != null ? 'Attached' : 'Not attached',
+                ),
+                _buildRequirementItem(
+                  label: 'Turnitin Originality Report (< 30%)',
+                  isMet: _turnitinFile != null &&
+                      (double.tryParse(_turnitinController.text.trim()) ?? 100.0) < 30.0,
+                  statusText: _turnitinFile != null ? '${_turnitinController.text.trim()}%' : 'Not attached',
+                ),
+                _buildRequirementItem(
+                  label: 'Formatting Checklist (Candidate Declaration)',
+                  isMet: _checklistItems.every((i) => i.isCandidateCompliant),
+                  statusText:
+                      'Candidate Declaration: ${_checklistItems.where((i) => i.isCandidateCompliant).length}/15',
+                ),
+                _buildRequirementItem(
+                  label: 'Candidate Final Originality Declaration',
+                  isMet: _candidateDeclared,
+                  statusText: _candidateDeclared ? 'Confirmed' : 'Pending checkbox',
                 ),
               ],
             ),
@@ -532,14 +1126,21 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
           ),
         ],
       ),
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
+      footer: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: OrbitSpacing.sm,
+        runSpacing: OrbitSpacing.xs,
         children: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
-          const SizedBox(width: OrbitSpacing.md),
+          OutlinedButton.icon(
+            onPressed: widget.isProposalDefenceCompleted ? _saveDraft : null,
+            icon: const Icon(Icons.save_outlined, size: 16),
+            label: const Text('Save Draft'),
+          ),
           ElevatedButton.icon(
             onPressed: widget.isProposalDefenceCompleted ? _submit : null,
             icon: const Icon(Icons.send_rounded, size: 16),
@@ -548,6 +1149,44 @@ class _Pgr122SubmissionModalState extends State<Pgr122SubmissionModal> {
               backgroundColor: OrbitColors.violet,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRequirementItem({
+    required String label,
+    required bool isMet,
+    required String statusText,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(
+            isMet ? Icons.check_circle_outline_rounded : Icons.radio_button_unchecked_rounded,
+            size: 15,
+            color: isMet ? OrbitColors.success : OrbitColors.textMuted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: isMet ? OrbitColors.textPrimary : OrbitColors.textSecondary,
+                fontWeight: isMet ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+          Text(
+            statusText,
+            style: TextStyle(
+              fontSize: 10.5,
+              color: isMet ? OrbitColors.success : OrbitColors.warning,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

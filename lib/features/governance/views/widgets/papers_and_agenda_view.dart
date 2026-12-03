@@ -35,6 +35,19 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
   void initState() {
     super.initState();
     _agendaTabController = TabController(length: 3, vsync: this);
+    if (widget.viewModel.selectedFaculty != null && widget.viewModel.selectedFaculty!.isNotEmpty) {
+      _selectedFaculty = widget.viewModel.selectedFaculty!;
+    }
+  }
+
+  @override
+  void didUpdateWidget(PapersAndAgendaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.viewModel.selectedFaculty != null && widget.viewModel.selectedFaculty != _selectedFaculty) {
+      setState(() {
+        _selectedFaculty = widget.viewModel.selectedFaculty!;
+      });
+    }
   }
 
   @override
@@ -48,40 +61,169 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
     final activePgcCycle = widget.viewModel.activePgcCycleCode;
     final activeMjpauCycle = widget.viewModel.activeMjpauCycleCode;
 
+    final effectiveFaculty = (widget.viewModel.selectedFaculty != null && widget.viewModel.selectedFaculty != 'All' && widget.viewModel.selectedFaculty!.isNotEmpty)
+        ? widget.viewModel.selectedFaculty!
+        : _selectedFaculty;
+
     final pgcMasterPaper = widget.viewModel.getMasterPaper(
       CommitteeType.pgc,
       cycleCode: activePgcCycle,
-      faculty: _selectedFaculty,
+      faculty: effectiveFaculty,
     );
     final mjpauMasterPaper = widget.viewModel.getMasterPaper(
       CommitteeType.mjpau,
       cycleCode: activeMjpauCycle,
-      faculty: _selectedFaculty,
+      faculty: effectiveFaculty,
     );
 
     final allPgcCases = widget.viewModel.currentPgcCycleCases;
     final allMjpauCases = widget.viewModel.currentMjpauCycleCases;
 
-    final pgcCases = (_selectedFaculty == 'All')
+    final pgcCases = (effectiveFaculty == 'All')
         ? allPgcCases
-        : allPgcCases.where((c) => OrbitFaculty.matches(c.faculty, _selectedFaculty) || OrbitFaculty.matches(c.facultyShort, _selectedFaculty)).toList();
-    final mjpauCases = (_selectedFaculty == 'All')
+        : allPgcCases.where((c) => OrbitFaculty.matches(c.faculty, effectiveFaculty) || OrbitFaculty.matches(c.facultyShort, effectiveFaculty)).toList();
+    final mjpauCases = (effectiveFaculty == 'All')
         ? allMjpauCases
-        : allMjpauCases.where((c) => OrbitFaculty.matches(c.faculty, _selectedFaculty) || OrbitFaculty.matches(c.facultyShort, _selectedFaculty)).toList();
+        : allMjpauCases.where((c) => OrbitFaculty.matches(c.faculty, effectiveFaculty) || OrbitFaculty.matches(c.facultyShort, effectiveFaculty)).toList();
 
     final evidenceItems = widget.viewModel.supportingEvidenceItems;
     final isPgcClosed = widget.viewModel.isPgcDeliberationClosed;
 
-    final displayFacultyName = _selectedFaculty == 'All'
-        ? 'Faculty of Education (FoE)'
-        : OrbitFaculty.fullName(_selectedFaculty);
-    final displayFacultyShort = _selectedFaculty == 'All'
-        ? 'Institutional / FoE'
-        : OrbitFaculty.shortName(_selectedFaculty);
+    final displayFacultyName = effectiveFaculty == 'All'
+        ? 'All Faculties (Institutional Master)'
+        : OrbitFaculty.fullName(effectiveFaculty);
+    final displayFacultyShort = effectiveFaculty == 'All'
+        ? 'Institutional'
+        : OrbitFaculty.shortName(effectiveFaculty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // PROMINENT FACULTY CATEGORIZATION BAR
+        Container(
+          margin: const EdgeInsets.only(bottom: OrbitSpacing.lg),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: OrbitSpacing.borderRadiusMd,
+            border: Border.all(color: OrbitColors.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.filter_list_rounded, size: 20, color: OrbitColors.blueHorizon),
+                      SizedBox(width: 8),
+                      Text(
+                        'COMMITTEE PAPERS & AGENDAS BY FACULTY',
+                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFF0F172A), letterSpacing: 0.3),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Active: $displayFacultyName',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: OrbitColors.blueHorizon),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    avatar: const Icon(Icons.account_balance_outlined, size: 16),
+                    label: const Text('All Faculties', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: effectiveFaculty == 'All',
+                    selectedColor: OrbitColors.blueHorizon.withValues(alpha: 0.15),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'All');
+                        widget.viewModel.selectFaculty('All');
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.school_outlined, size: 16),
+                    label: const Text('Faculty of Education (FoE)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: OrbitFaculty.matches(effectiveFaculty, 'FoE'),
+                    selectedColor: const Color(0xFFDCFCE7),
+                    checkmarkColor: const Color(0xFF16A34A),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'FoE');
+                        widget.viewModel.selectFaculty('FoE');
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.business_center_outlined, size: 16),
+                    label: const Text('Faculty of Business & Management (FBM)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: OrbitFaculty.matches(effectiveFaculty, 'FBM'),
+                    selectedColor: const Color(0xFFE0E7FF),
+                    checkmarkColor: const Color(0xFF4338CA),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'FBM');
+                        widget.viewModel.selectFaculty('FBM');
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.computer_outlined, size: 16),
+                    label: const Text('Faculty of Technology & Applied Sciences (FTAS)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: OrbitFaculty.matches(effectiveFaculty, 'FTAS'),
+                    selectedColor: const Color(0xFFFEF3C7),
+                    checkmarkColor: const Color(0xFFD97706),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'FTAS');
+                        widget.viewModel.selectFaculty('FTAS');
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.groups_outlined, size: 16),
+                    label: const Text('Faculty of Social Sciences & Humanities (FSSH)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: OrbitFaculty.matches(effectiveFaculty, 'FSSH'),
+                    selectedColor: const Color(0xFFFCE7F3),
+                    checkmarkColor: const Color(0xFFBE185D),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'FSSH');
+                        widget.viewModel.selectFaculty('FSSH');
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.analytics_outlined, size: 16),
+                    label: const Text('Faculty of Computing & Analytics (FCA)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: OrbitFaculty.matches(effectiveFaculty, 'FCA'),
+                    selectedColor: const Color(0xFFCFFAFE),
+                    checkmarkColor: const Color(0xFF0E7490),
+                    onSelected: (sel) {
+                      if (sel) {
+                        setState(() => _selectedFaculty = 'FCA');
+                        widget.viewModel.selectFaculty('FCA');
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
         // SECTION 1: Master Paper Bundles (PGC & MJPAU)
         _buildMasterPaperBundleSection(context, pgcMasterPaper, mjpauMasterPaper),
 
@@ -102,7 +244,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: _selectedFaculty,
+                value: effectiveFaculty,
                 isDense: true,
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                 items: ['All', ...OrbitFaculty.allFaculties].map((f) => DropdownMenuItem(
@@ -112,6 +254,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                 onChanged: (val) {
                   if (val != null) {
                     setState(() => _selectedFaculty = val);
+                    widget.viewModel.selectFaculty(val);
                   }
                 },
               ),
@@ -686,6 +829,7 @@ class _PapersAndAgendaViewState extends State<PapersAndAgendaView> with SingleTi
                       documentId: paper.id,
                       version: paper.version,
                       cycleCode: paper.cycleCode,
+                      faculty: paper.facultyName,
                     );
                   },
                   style: OutlinedButton.styleFrom(

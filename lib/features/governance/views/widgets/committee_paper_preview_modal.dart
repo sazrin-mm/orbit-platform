@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
@@ -7,6 +7,7 @@ import '../../../../shared/widgets/orbit_badge.dart';
 import '../../../../shared/widgets/orbit_window_modal.dart';
 import '../../models/governance_models.dart';
 import '../../view_models/governance_view_model.dart';
+import '../../../supervision/views/widgets/assessor_cv_viewer_modal.dart';
 
 /// Formatted Committee-Ready Paper Preview Modal with Automatic Paper Engine extraction, 16-word title check, versioning & locked snapshot audit.
 class CommitteePaperPreviewModal extends StatefulWidget {
@@ -27,6 +28,34 @@ class CommitteePaperPreviewModal extends StatefulWidget {
     required GovernanceViewModel viewModel,
     required ValueChanged<String> onFinalisePaper,
   }) {
+    if (governanceCase.id == 'APP-2026-SAZRIN-PGR01' ||
+        governanceCase.id.contains('PGR01')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Committee paper generation is not available for completed historical PGR01 records.'),
+          backgroundColor: OrbitColors.textSecondary,
+        ),
+      );
+      return;
+    }
+    if (governanceCase.paper.caseId != governanceCase.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Paper context mismatch: paper is bound to ${governanceCase.paper.caseId}, expected ${governanceCase.id}.'),
+          backgroundColor: OrbitColors.crimson,
+        ),
+      );
+      return;
+    }
+    if (!viewModel.isEligibleForPgc(governanceCase)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+          backgroundColor: OrbitColors.warning,
+        ),
+      );
+      return;
+    }
     showDialog(
       context: context,
       barrierDismissible: true,
@@ -82,6 +111,15 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
       statusBadge: paper.status,
       statusBadgeVariant: paper.status == 'Finalised' ? OrbitBadgeVariant.success : OrbitBadgeVariant.warning,
       onOpenPresentationWindow: () {
+        if (!widget.viewModel.isEligibleForPgc(c)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('PGC publication is unavailable. OUMGC verification must be completed before this application can be staged for PGC.'),
+              backgroundColor: OrbitColors.warning,
+            ),
+          );
+          return;
+        }
         PresentationWindowService.openPresentationWindow(
           context,
           type: 'paper',
@@ -90,9 +128,25 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
           cycleCode: c.assignedCycleCode,
         );
       },
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(OrbitSpacing.lg),
-        child: Column(
+      body: (paper.caseId != c.id)
+          ? Padding(
+              padding: const EdgeInsets.all(OrbitSpacing.xl),
+              child: Container(
+                padding: const EdgeInsets.all(OrbitSpacing.lg),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: OrbitSpacing.borderRadiusMd,
+                  border: Border.all(color: OrbitColors.crimson),
+                ),
+                child: Text(
+                  'Case Context Mismatch: This committee paper is bound to ${paper.caseId}, but active case is ${c.id}. Refusing to render mismatched case paper.',
+                  style: const TextStyle(fontWeight: FontWeight.w700, color: OrbitColors.crimson),
+                ),
+              ),
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(OrbitSpacing.lg),
+              child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Official Institution Paper Header
@@ -730,13 +784,37 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
                     ),
                   ],
                 ),
-                if (supervisor.cvUrl.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    'CV: ${supervisor.cvVersion}',
-                    style: const TextStyle(fontSize: 10, color: OrbitColors.blueHorizon, fontWeight: FontWeight.w600),
+                InkWell(
+                  onTap: () {
+                    AssessorCvViewerModal.show(
+                      context,
+                      name: supervisor.name,
+                      institution: supervisor.institutionName,
+                      expertise: supervisor.expertise,
+                      cvFileName: supervisor.cvUrl.isNotEmpty ? supervisor.cvUrl : null,
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.description_outlined, size: 12, color: OrbitColors.blueHorizon),
+                        const SizedBox(width: 3),
+                        Text(
+                          supervisor.cvUrl.isNotEmpty ? 'CV: ${supervisor.cvVersion}' : 'Lihat CV Rasmi',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: OrbitColors.blueHorizon,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -828,13 +906,38 @@ class _CommitteePaperPreviewModalState extends State<CommitteePaperPreviewModal>
                         ),
                       ],
                     ),
-                    if (examiner.cvUrl.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'CV: ${examiner.cvVersion}',
-                        style: const TextStyle(fontSize: 10, color: OrbitColors.blueHorizon, fontWeight: FontWeight.w600),
+                    InkWell(
+                      onTap: () {
+                        AssessorCvViewerModal.show(
+                          context,
+                          name: examiner.name,
+                          cvFileName: examiner.cvUrl.isNotEmpty ? examiner.cvUrl : null,
+                          institution: examiner.institution,
+                          qualification: examiner.qualification,
+                          expertise: examiner.expertise,
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.description_outlined, size: 12, color: OrbitColors.blueHorizon),
+                            const SizedBox(width: 3),
+                            Text(
+                              examiner.cvUrl.isNotEmpty ? 'CV: ${examiner.cvVersion}' : 'Lihat CV Rasmi',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: OrbitColors.blueHorizon,
+                                fontWeight: FontWeight.w700,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),

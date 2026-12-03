@@ -1,0 +1,16 @@
+{
+  "applicationId": "APP-2026-SAZRIN-PGR01",
+  "orbitCaseRef": "ORB-PGR01-2026-099",
+  "candidateId": "CGS-2026-PROP",
+  "candidateName": "Sazrin bin Mohd",
+  "applicationType": "pgr01Nomination",
+  "stage": "approved",
+  "readiness": "completedHistorical",
+  "waitingWith": "none",
+  "completedDate": "18 January 2026",
+  "queueVisibility": "archived",
+  "isCompleted": true,
+  "isHistorical": true,
+  "approvedTitle": "MAXIMIZING JOB PERFORMANCE AMONG PUBLIC SECTOR EMPLOYEES IN MALAYSIA",
+  "preservationRequirement": "MUST REMAIN PERMANENTLY IN CANDIDATE HISTORY AND EXCLUDED FROM ACTIVE QUEUES"
+}

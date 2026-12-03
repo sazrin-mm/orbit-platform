@@ -2,12 +2,30 @@
 import 'dart:async';
 import 'dart:html' as html;
 import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'orbit_platform_file.dart';
 
 /// Web implementation of browser file picking using HTML Input element and FileReader.
 class OrbitFilePlatformServiceImpl {
   static OrbitPlatformFile? _mockFile;
   static String? _mockError;
+
+  // Tracking properties for verification and automated tests
+  static OrbitPlatformFile? lastViewedOrDownloadedFile;
+  static int viewOrDownloadCallCount = 0;
+  static bool wasDownloadAnchorTriggered = false;
+  static bool wasNewTabRequested = false;
+  static String? lastErrorMessage;
+  static String? lastAttemptedAction;
+
+  static void resetTracking() {
+    lastViewedOrDownloadedFile = null;
+    viewOrDownloadCallCount = 0;
+    wasDownloadAnchorTriggered = false;
+    wasNewTabRequested = false;
+    lastErrorMessage = null;
+    lastAttemptedAction = null;
+  }
 
   static void setMockResult({OrbitPlatformFile? file, String? error}) {
     _mockFile = file;
@@ -148,23 +166,104 @@ class OrbitFilePlatformServiceImpl {
     return completer.future;
   }
 
-  static void viewOrDownloadFile(OrbitPlatformFile file) {
+  static void viewOrDownloadFile(OrbitPlatformFile file, {BuildContext? context}) {
+    downloadFile(file, context: context);
+  }
+
+  static void downloadFile(OrbitPlatformFile file, {BuildContext? context}) {
+    viewOrDownloadCallCount++;
+    lastViewedOrDownloadedFile = file;
+    lastAttemptedAction = 'downloadFile';
+
+    if (file.bytes == null || file.bytes!.isEmpty) {
+      lastErrorMessage = 'The submitted proposal file content is unavailable.';
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The submitted proposal file content is unavailable.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
+      }
+      return;
+    }
+
     try {
-      if (file.dataUrl != null && file.dataUrl!.isNotEmpty) {
-        html.window.open(file.dataUrl!, '_blank');
-        return;
+      final mimeType = file.mimeType ?? (file.isPdf ? 'application/pdf' : 'application/octet-stream');
+      final blob = html.Blob([file.bytes], mimeType);
+      final url = html.Url.createObjectUrlFromBlob(blob);
+
+      // Create a genuine browser download anchor with original filename
+      final anchor = html.AnchorElement(href: url)
+        ..download = file.name
+        ..rel = 'noopener noreferrer';
+      html.document.body?.append(anchor);
+      anchor.click();
+      anchor.remove();
+      wasDownloadAnchorTriggered = true;
+
+      // Revoke the object URL after 60s
+      Timer(const Duration(seconds: 60), () {
+        try {
+          html.Url.revokeObjectUrl(url);
+        } catch (_) {}
+      });
+    } catch (e) {
+      lastErrorMessage = 'The proposal download could not be started. Please try again or allow downloads for this site.';
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The proposal download could not be started. Please try again or allow downloads for this site.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
       }
-      if (file.bytes != null) {
-        final blob = html.Blob([file.bytes], file.mimeType ?? 'application/octet-stream');
-        final url = html.Url.createObjectUrlFromBlob(blob);
-        final anchor = html.AnchorElement(href: url)
-          ..target = '_blank'
-          ..download = file.name;
-        html.document.body?.append(anchor);
-        anchor.click();
-        anchor.remove();
-        html.Url.revokeObjectUrl(url);
+    }
+  }
+
+  static void openInNewWindow(OrbitPlatformFile file, {BuildContext? context}) {
+    viewOrDownloadCallCount++;
+    lastViewedOrDownloadedFile = file;
+    lastAttemptedAction = 'openInNewWindow';
+
+    if (file.bytes == null || file.bytes!.isEmpty) {
+      lastErrorMessage = 'The submitted proposal file content is unavailable.';
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The submitted proposal file content is unavailable.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
       }
-    } catch (_) {}
+      return;
+    }
+
+    try {
+      final mimeType = file.mimeType ?? (file.isPdf ? 'application/pdf' : 'application/octet-stream');
+      final blob = html.Blob([file.bytes], mimeType);
+      final url = html.Url.createObjectUrlFromBlob(blob);
+
+      final dynamic newTab = html.window.open(url, '_blank');
+      if (newTab != null) {
+        wasNewTabRequested = true;
+      }
+
+      Timer(const Duration(seconds: 60), () {
+        try {
+          html.Url.revokeObjectUrl(url);
+        } catch (_) {}
+      });
+    } catch (e) {
+      lastErrorMessage = 'The proposal preview could not be opened in a new window.';
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The proposal preview could not be opened in a new window.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
+      }
+    }
   }
 }

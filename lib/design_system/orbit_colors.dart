@@ -21,10 +21,13 @@ class OrbitColors {
   /// Critical / Crimson / Danger
   static const Color crimson = Color(0xFFD91B5C);
   static const Color danger = crimson;
+  static const Color error = crimson;
 
   /// AI / MUNIRA / Violet
   static const Color muniraViolet = Color(0xFF904198);
   static const Color violet = muniraViolet;
+  static const Color purple = muniraViolet;
+  static const Color purpleDeep = Color(0xFF6B21A8);
 
   /// Sky / Accent
   static const Color sky = Color(0xFF75BEE9);
@@ -40,10 +43,13 @@ class OrbitColors {
   // Semantic / Status Palette
   // ---------------------------------------------------------------------------
   static const Color success = Color(0xFF2E7D32);
+  static const Color successText = success;
   static const Color successLight = Color(0xFFF0FDF4);
+  static const Color successBg = successLight;
   static const Color successBorder = Color(0xFFBBF7D0);
 
   static const Color warning = Color(0xFFD97706);
+  static const Color warningText = warning;
   static const Color warningLight = Color(0xFFFFFBEB);
   static const Color warningBorder = Color(0xFFFDE68A);
 
@@ -124,6 +130,7 @@ class OrbitColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
+  static const LinearGradient purpleGradient = muniraGradient;
 
   static const LinearGradient tealGradient = LinearGradient(
     colors: [tealIlluminate, Color(0xFF22D3EE)],

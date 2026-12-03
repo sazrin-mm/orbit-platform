@@ -280,7 +280,7 @@ void main() {
 
       expect(find.text('Applications Management Centre'), findsOneWidget);
       expect(find.text('All Applications'), findsOneWidget);
-      expect(find.text('12 Displayed'), findsOneWidget);
+      expect(find.text('13 Displayed'), findsOneWidget);
 
       // 2. Click 'Supervisor Nomination / Change' in sidebar submenu
       final sidebarSupervisor = find.text('Supervisor Nomination / Change').first;
@@ -304,14 +304,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Applications Management Centre'), findsOneWidget);
-      expect(find.text('2 Displayed'), findsOneWidget);
+      expect(find.text('3 Displayed'), findsOneWidget);
 
       // 5. Two-Way Sync: Click 'All Applications' tab in Applications Centre
       final allTab = find.text('All Applications').first;
       await tester.tap(allTab);
       await tester.pumpAndSettle();
 
-      expect(find.text('12 Displayed'), findsOneWidget);
+      expect(find.text('13 Displayed'), findsOneWidget);
     });
 
     testWidgets('Fluid Desktop Shell: Responds without overflow across 75%, 90%, 100%, 110%, 125% zoom equivalents',

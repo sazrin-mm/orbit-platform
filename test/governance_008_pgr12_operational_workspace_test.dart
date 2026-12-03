@@ -768,11 +768,11 @@ void main() {
       const mockRepo = MockWorkloadRepository();
       final workloads = mockRepo.getStaffWorkloads();
 
-      // Check all Prototype Officers exist
-      expect(workloads.any((s) => s.name == 'Prototype Officer A'), isTrue);
-      expect(workloads.any((s) => s.name == 'Prototype Officer B'), isTrue);
-      expect(workloads.any((s) => s.name == 'Prototype Officer C'), isTrue);
-      expect(workloads.any((s) => s.name == 'Prototype Officer D'), isTrue);
+      // Check canonical real OUMGC Operational Officers exist (Prototype Officer A-D retired)
+      expect(workloads.any((s) => s.name == 'Nor Munira Binti Mahmood'), isTrue);
+      expect(workloads.any((s) => s.name == 'Muhammad Azrul Bin Mosri'), isTrue);
+      expect(workloads.any((s) => s.name == 'Siti Aminah binti Razali (Temp)'), isTrue);
+      expect(workloads.any((s) => s.name.startsWith('Prototype Officer')), isFalse);
     });
 
     testWidgets('23. UAT03: Pgr12OperationalWorkspaceModal UI renders Availability Calendar and Session Arrangement', (tester) async {

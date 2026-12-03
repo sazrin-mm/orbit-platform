@@ -1,0 +1,513 @@
+diff --git a/lib/features/supervision/views/supervisor_workspace_view.dart b/lib/features/supervision/views/supervisor_workspace_view.dart
+index 587aab3..cc670bb 100644
+--- a/lib/features/supervision/views/supervisor_workspace_view.dart
++++ b/lib/features/supervision/views/supervisor_workspace_view.dart
+@@ -1,4 +1,3 @@
+-import 'package:flutter/foundation.dart';
+ import 'package:flutter/gestures.dart';
+ import 'package:flutter/material.dart';
+ import '../../../config/institution_config.dart';
+@@ -109,12 +108,14 @@ class SupervisorWorkspaceView extends StatefulWidget {
+     this.supervisorName,
+     this.onNavigateToRoute,
+     this.initialTab = 0,
++    this.targetCandidateId,
+   });
+ 
+   final ApplicationsViewModel viewModel;
+   final String? supervisorName;
+   final ValueChanged<String>? onNavigateToRoute;
+   final int initialTab;
++  final String? targetCandidateId;
+ 
+   @override
+   State<SupervisorWorkspaceView> createState() => _SupervisorWorkspaceViewState();
+@@ -122,6 +123,7 @@ class SupervisorWorkspaceView extends StatefulWidget {
+ 
+ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+   late int _activeTab;
++  String? _targetCandidateId;
+   final ScrollController _tabScrollController = ScrollController();
+   String _searchQuery = '';
+   String _stageFilter = 'All Stages';
+@@ -141,6 +143,7 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+   void initState() {
+     super.initState();
+     _activeTab = widget.initialTab.clamp(0, 9);
++    _targetCandidateId = widget.targetCandidateId;
+     WidgetsBinding.instance.addPostFrameCallback((_) {
+       _scrollToActiveTab();
+     });
+@@ -149,6 +152,9 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+   @override
+   void didUpdateWidget(covariant SupervisorWorkspaceView oldWidget) {
+     super.didUpdateWidget(oldWidget);
++    if (widget.targetCandidateId != oldWidget.targetCandidateId) {
++      _targetCandidateId = widget.targetCandidateId;
++    }
+     if (widget.initialTab != oldWidget.initialTab && widget.initialTab != _activeTab) {
+       setState(() {
+         _activeTab = widget.initialTab.clamp(0, 9);
+@@ -234,10 +240,7 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+ 
+             // Supervisee Detail Drawer (Candidate Supervisory Workbench)
+             if (_selectedSupervisee != null)
+-              Positioned(
+-                top: 0,
+-                right: 0,
+-                bottom: 0,
++              Positioned.fill(
+                 child: SuperviseeDetailDrawer(
+                   viewModel: widget.viewModel,
+                   candidateName: _selectedSupervisee!.name,
+@@ -251,6 +254,17 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+                   supervisorName: _activeSupervisorName,
+                   correctionProgress: _selectedSupervisee!.correctionProgress,
+                   onClose: () => setState(() => _selectedSupervisee = null),
++                  onNavigateToRoute: (route) {
++                    setState(() {
++                      _selectedSupervisee = null;
++                      if (route.contains('tab=pgr12_1')) {
++                        _activeTab = 5;
++                        _targetCandidateId = _selectedSupervisee?.candidateId ?? 'CGS-2026-PROP';
++                      }
++                    });
++                    _scrollToActiveTab();
++                    widget.onNavigateToRoute?.call(route);
++                  },
+                 ),
+               ),
+           ],
+@@ -2173,14 +2187,126 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+     final baselineCases =
+         widget.viewModel.getPdEndorsementQueueForSupervisor(_activeSupervisorName);
+ 
+-    final pdCases = [
+-      if (widget.viewModel.isPgr12_1UatModeEnabled &&
+-          !kReleaseMode &&
+-          widget.viewModel.pgr12_1UatCase != null &&
+-          !baselineCases.any((c) => c.id == widget.viewModel.pgr12_1UatCase!.id))
+-        widget.viewModel.pgr12_1UatCase!,
+-      ...baselineCases,
+-    ];
++    // Target candidate priority resolution (from deep link or 360 drawer navigation)
++    final targetCandidateId = _targetCandidateId ??
++        (widget.targetCandidateId?.isNotEmpty == true ? widget.targetCandidateId : null);
++
++    final activeProf = InstitutionConfig.activeProfile;
++    final normalizedActiveSupervisorName = _activeSupervisorName.trim().replaceAll(RegExp(r'\s+'), ' ');
++    final isAhmadZaidi = activeProf.academicId == 'ACAD-AHMAD-ZAIDI' ||
++        activeProf.id == 'supervisor_ahmad_zaidi' ||
++        normalizedActiveSupervisorName == 'Prof. Dr. Ahmad Zaidi' ||
++        _activeSupervisorName.trim().toLowerCase() == 'prof. dr. ahmad zaidi';
++    final isSazrinTargeted = targetCandidateId == 'CGS-2026-PROP';
++
++    // Priority 1: Check if target candidate matches a PGR12-1 application
++    ApplicationCase? targetCase;
++    if (targetCandidateId != null) {
++      if (isSazrinTargeted) {
++        // Sazrin's case may be displayed only when the active supervisor is authorized for Sazrin (Prof. Dr. Ahmad Zaidi)
++        if (isAhmadZaidi) {
++          targetCase = widget.viewModel.applications.where((a) =>
++              a.applicationType == ApplicationType.pgr12_1ProposalDefence &&
++              (a.candidateId == 'CGS-2026-PROP' || a.id == 'APP-2026-SAZRIN-PGR12-1')).firstOrNull;
++        }
++      } else {
++        targetCase = widget.viewModel.applications.where((a) =>
++            a.applicationType == ApplicationType.pgr12_1ProposalDefence &&
++            (a.candidateId == targetCandidateId || a.id == targetCandidateId)).firstOrNull;
++      }
++    }
++
++    // Default to Sazrin's authoritative case ONLY on Ahmad Zaidi desk if no specific target case is resolved
++    if (targetCase == null && isAhmadZaidi) {
++      targetCase = widget.viewModel.applications.where((a) =>
++          a.applicationType == ApplicationType.pgr12_1ProposalDefence &&
++          (a.candidateId == 'CGS-2026-PROP' || a.id == 'APP-2026-SAZRIN-PGR12-1')).firstOrNull;
++    }
++
++    // Synthesize Sazrin's authoritative case ONLY when active supervisor is authorized for Sazrin (Prof. Dr. Ahmad Zaidi)
++    if (targetCase == null && isAhmadZaidi) {
++      targetCase = const ApplicationCase(
++        id: 'APP-2026-SAZRIN-PGR12-1',
++        orbitCaseRef: 'ORB-PGR12-2026-SAZ01',
++        applicationType: ApplicationType.pgr12_1ProposalDefence,
++        candidateId: 'CGS-2026-PROP',
++        candidateName: 'Sazrin bin Mohd',
++        candidateEmail: 'sazrin.mohd@oum.edu.my',
++        faculty: 'Faculty of Business & Management',
++        programme: 'Doctor of Business Administration (DBA)',
++        stage: ApplicationStage.supervisorVerification,
++        readiness: ReadinessStatus.actionRequired,
++        waitingWith: WaitingWithParty.supervisor,
++        submittedDate: '10 Oct 2026',
++        ageDays: 1,
++        dueDays: 13,
++        isOverdue: false,
++        targetPgcCycle: 'PGC Cycle 11/2026',
++        committeePaperStatus: 'Pending Supervisor Verification',
++        nextAction:
++            'Action Required: Main Supervisor Prof. Dr. Ahmad Zaidi to complete PGR12-1 verification and nominate external assessors.',
++        titleControl: TitleControlData(
++          approvedTitle:
++              'MAXIMIZING JOB PERFORMANCE AMONG PUBLIC SECTOR EMPLOYEES IN MALAYSIA',
++          hasTitleAmendment: false,
++        ),
++        ownership: CaseOwnership(
++          team: 'OUMGC Examination Secretariat',
++          primaryOwner: 'Dr. Nusrah binti Samat',
++          backupOwner: 'Postgraduate Secretariat',
++        ),
++        supervisors: [
++          AcademicSupervisor(
++            name: 'Prof. Dr. Ahmad Zaidi',
++            canonicalAcademicId: 'ACAD-AHMAD-ZAIDI',
++            role: 'Main Supervisor',
++            affiliation: 'Internal OUM Academic',
++            institutionName: 'Open University Malaysia',
++            email: 'ahmad_zaidi@oum.edu.my',
++            qualification: 'PhD in Human Resource Management',
++            expertiseKeywords: [
++              'Human Resource Management',
++              'Job Performance',
++              'Public Sector',
++              'Organisational Behaviour'
++            ],
++            mainSupervisionCount: 1,
++            coSupervisionCount: 0,
++            hasFullCv: true,
++            cvDocumentUrl: 'CV_Prof_Ahmad_Zaidi.pdf',
++            coiStatus: 'COI Declaration Complete',
++            coiDeclarationCleared: true,
++          ),
++        ],
++        nominees: [],
++      );
++    }
++
++    final List<ApplicationCase> pdCases = [];
++    final seenIds = <String>{};
++    if (targetCase != null) {
++      pdCases.add(targetCase);
++      seenIds.add(targetCase.id);
++      seenIds.add(targetCase.candidateId);
++    }
++    for (final c in baselineCases) {
++      if (seenIds.contains(c.id) || seenIds.contains(c.candidateId)) continue;
++      // Strictly exclude UAT fixtures from normal runtime
++      if (c.candidateId == Pgr12_1UatFixture.fixtureCandidateId || c.id == Pgr12_1UatFixture.fixtureId) {
++        if (!widget.viewModel.showUatControls || !widget.viewModel.isPgr12_1UatModeEnabled) continue;
++      }
++      pdCases.add(c);
++      seenIds.add(c.id);
++      seenIds.add(c.candidateId);
++    }
++
++    // Include isolated test fixture only if developer UAT mode controls are explicitly active in tests
++    if (widget.viewModel.showUatControls &&
++        widget.viewModel.isPgr12_1UatModeEnabled &&
++        widget.viewModel.pgr12_1UatCase != null &&
++        !pdCases.any((c) => c.id == widget.viewModel.pgr12_1UatCase!.id)) {
++      pdCases.add(widget.viewModel.pgr12_1UatCase!);
++    }
+ 
+     return OrbitCard(
+       child: Column(
+@@ -2191,7 +2317,7 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+             children: [
+               const Expanded(
+                 child: Text(
+-                  'Form PGR12-1 Proposal Defence Readiness Endorsement Desk',
++                  'Supervisor Readiness Verification for Proposal Defence Application',
+                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                   overflow: TextOverflow.ellipsis,
+                 ),
+@@ -2199,7 +2325,7 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+               const SizedBox(width: 12),
+               Row(
+                 children: [
+-                  if (!kReleaseMode) ...[
++                  if (widget.viewModel.showUatControls) ...[
+                     OutlinedButton.icon(
+                       key: const ValueKey('toggle_pgr12_1_uat_mode_button'),
+                       onPressed: () {
+@@ -2244,7 +2370,7 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+               ),
+             ],
+           ),
+-          if (widget.viewModel.isPgr12_1UatModeEnabled && !kReleaseMode) ...[
++          if (widget.viewModel.isPgr12_1UatModeEnabled && widget.viewModel.showUatControls) ...[
+             const SizedBox(height: 12),
+             Container(
+               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+@@ -2268,8 +2394,36 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+             ),
+           ],
+           const Divider(height: 24),
+-          Column(
+-            children: pdCases.map((app) {
++          if (pdCases.isEmpty)
++            Container(
++              padding: const EdgeInsets.all(32),
++              alignment: Alignment.center,
++              child: const Column(
++                children: [
++                  Icon(Icons.inbox_outlined, size: 40, color: Color(0xFF94A3B8)),
++                  SizedBox(height: 12),
++                  Text(
++                    'No proposal defence endorsement cases pending supervisor action.',
++                    style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
++                  ),
++                ],
++              ),
++            )
++          else
++            Column(
++              children: pdCases.map((app) {
++              final supervisorDisplayName = app.supervisors.isNotEmpty
++                  ? app.supervisors.first.name
++                  : (app.candidateId == 'CGS-2026-PROP' ? 'Prof. Dr. Ahmad Zaidi' : _activeSupervisorName);
++              final activeReport = widget.viewModel.getOrCreatePgr12_1Report(
++                app,
++                supervisorName: supervisorDisplayName,
++              );
++              final isReadOnlyCase = !ApplicationsViewModel.isSupervisorEditable(app.stage);
++              final isReturned = app.stage == ApplicationStage.returnedForAction ||
++                  app.stage == ApplicationStage.returnedForAmendment;
++              final existingNominees = activeReport.proposedAssessorNominees;
++
+               return Container(
+                 margin: const EdgeInsets.only(bottom: 12),
+                 padding: const EdgeInsets.all(16),
+@@ -2279,19 +2433,46 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+                   border: Border.all(color: const Color(0xFFE2E8F0)),
+                 ),
+                 child: Row(
++                  crossAxisAlignment: CrossAxisAlignment.start,
+                   children: [
+                     Expanded(
+                       child: Column(
+                         crossAxisAlignment: CrossAxisAlignment.start,
+                         children: [
+-                          Text(app.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+-                          Text('Proposal Title: ${app.titleControl.activeTitle}', style: const TextStyle(fontSize: 12, color: Color(0xFF334155))),
++                          Row(
++                            children: [
++                              Text(app.candidateName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
++                              const SizedBox(width: 8),
++                              Container(
++                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
++                                decoration: BoxDecoration(
++                                  color: const Color(0xFFE2E8F0),
++                                  borderRadius: BorderRadius.circular(4),
++                                ),
++                                child: Text(
++                                  app.candidateId,
++                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
++                                ),
++                              ),
++                            ],
++                          ),
+                           const SizedBox(height: 4),
++                          Text('${app.programme} · ${app.faculty}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
++                          const SizedBox(height: 2),
++                          Text('Main Supervisor: $supervisorDisplayName', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1E293B))),
++                          const SizedBox(height: 2),
++                          Text('Research Title: ${app.titleControl.activeTitle}', style: const TextStyle(fontSize: 12, color: Color(0xFF334155))),
++                          const SizedBox(height: 6),
+                           Wrap(
+                             spacing: 8,
++                            runSpacing: 4,
+                             crossAxisAlignment: WrapCrossAlignment.center,
+                             children: [
+                               OrbitBadge(label: app.stage.label, variant: app.stage.badgeVariant),
++                              OrbitBadge(
++                                label: activeReport.isDraft ? 'Review Status: In Progress' : 'Review Status: Endorsed',
++                                variant: activeReport.isDraft ? OrbitBadgeVariant.warning : OrbitBadgeVariant.success,
++                              ),
+                               if (app.stage == ApplicationStage.blockedAdditionalInfo && app.blockerReason != null)
+                                 Container(
+                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+@@ -2316,101 +2497,94 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
+                                 ),
+                             ],
+                           ),
++                          if (existingNominees.isNotEmpty) ...[
++                            const SizedBox(height: 8),
++                            Wrap(
++                              spacing: 6,
++                              runSpacing: 4,
++                              children: existingNominees.map((n) {
++                                return Container(
++                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
++                                  decoration: BoxDecoration(
++                                    color: const Color(0xFFEFF6FF),
++                                    borderRadius: BorderRadius.circular(4),
++                                    border: Border.all(color: const Color(0xFFBFDBFE)),
++                                  ),
++                                  child: Row(
++                                    mainAxisSize: MainAxisSize.min,
++                                    children: [
++                                      const Icon(Icons.person_outline, size: 13, color: Color(0xFF1D4ED8)),
++                                      const SizedBox(width: 4),
++                                      Text(
++                                        'Nominee: ${n.name} (${n.institution})',
++                                        style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF)),
++                                      ),
++                                    ],
++                                  ),
++                                );
++                              }).toList(),
++                            ),
++                          ],
+                         ],
+                       ),
+                     ),
+-                    Builder(
+-                      builder: (context) {
+-                        final isReadOnlyCase = !ApplicationsViewModel.isSupervisorEditable(app.stage);
+-                        final isReturned = app.stage == ApplicationStage.returnedForAction ||
+-                            app.stage == ApplicationStage.returnedForAmendment;
+-
+-                        return ElevatedButton.icon(
+-                          onPressed: () {
+-                            Pgr12_1SupervisorReportModal.show(
+-                              context,
+-                              isReadOnly: isReadOnlyCase,
+-                              returnedForActionReason: isReturned ? app.blockerReason : null,
+-                              report: widget.viewModel.getPgr12_1Report(app.id) ?? Pgr12_1SupervisorReport(
+-                                id: 'PGR12-1-${app.id}',
+-                                applicationId: app.id,
+-                                candidateId: app.candidateId,
+-                                candidateName: app.candidateName,
+-                                programme: app.programme,
+-                                learningCentre: 'Main Campus (Kuala Lumpur)',
+-                                icPassportNumber: '880112-14-5589',
+-                                intake: 'May 2023 Intake',
+-                                currentSemester: 'Semester 4',
+-                                researchTitle: app.titleControl.activeTitle,
+-                                supervisorName: _activeSupervisorName,
+-                                supervisorAffiliation: AcademicProfileRepository.getProfileByName(_activeSupervisorName).faculty,
+-                                candidateActualWordCount: app.id == Pgr12_1UatFixture.fixtureId
+-                                    ? Pgr12_1UatFixture.syntheticUatActualWordCount
+-                                    : app.actualWordCount,
+-                                isDraft: !isReadOnlyCase,
+-                                proposedAssessorNominees: app.nominees.isNotEmpty
+-                                    ? app.nominees.map((n) {
+-                                        final isDir = n.nominationSource.toLowerCase().contains('directory') ||
+-                                            n.nominationSource.toLowerCase().contains('orbit');
+-                                        return ExternalAssessorNominee(
+-                                          name: n.name,
+-                                          institution: n.institution,
+-                                          qualification: n.qualification,
+-                                          expertise: n.expertise,
+-                                          source: isDir
+-                                              ? AssessorNominationSource.orbitDirectory
+-                                              : AssessorNominationSource.newExternalNomination,
+-                                          isCvReused: n.isCvAttached && isDir,
+-                                          cvFileName: n.cvFileName,
+-                                          governanceStatus: AssessorNominationGovernanceStatus.verifiedForTabling,
+-                                        );
+-                                      }).toList()
+-                                    : null,
+-                              ),
+-                              onSaveDraft: (saved) {
+-                                widget.viewModel.saveSupervisorPgr12_1Draft(saved);
+-                              },
+-                              onSubmit: (r) {
+-                                final mappedNominees = r.proposedAssessorNominees.map((n) {
+-                                  final isDir = n.source == AssessorNominationSource.orbitDirectory;
+-                                  return ExaminerNominee(
+-                                    name: n.name,
+-                                    role: 'External Assessor',
+-                                    institution: n.institution,
+-                                    designation: 'External Assessor',
+-                                    qualification: n.qualification,
+-                                    expertise: n.expertise,
+-                                    isCvAttached: n.hasCvAttached,
+-                                    cvFileName: n.cvFileName,
+-                                    nominationSource: isDir ? 'ORBIT External Directory' : 'New External Assessor Nomination',
+-                                  );
+-                                }).toList();
+-                                widget.viewModel.supervisorEndorsePgr12_1(
+-                                  applicationId: app.id,
+-                                  supervisorName: _activeSupervisorName,
+-                                  nominees: mappedNominees,
+-                                );
+-                                widget.viewModel.saveSupervisorPgr12_1Draft(r);
+-                              },
++                    const SizedBox(width: 12),
++                    ElevatedButton.icon(
++                      onPressed: () {
++                        Pgr12_1SupervisorReportModal.show(
++                          context,
++                          isReadOnly: isReadOnlyCase,
++                          returnedForActionReason: isReturned ? app.blockerReason : null,
++                          report: activeReport,
++                          onSaveDraft: (saved) {
++                            widget.viewModel.saveSupervisorPgr12_1Draft(saved);
++                            setState(() {});
++                          },
++                          onSubmit: (r) {
++                            final mappedNominees = r.proposedAssessorNominees.map((n) {
++                              final isDir = n.source == AssessorNominationSource.orbitDirectory;
++                              return ExaminerNominee(
++                                name: n.name,
++                                role: 'External Assessor',
++                                institution: n.institution,
++                                designation: 'External Assessor',
++                                qualification: n.qualification,
++                                expertise: n.expertise,
++                                isCvAttached: n.hasCvAttached,
++                                cvFileName: n.cvFileName,
++                                nominationSource: isDir ? 'ORBIT External Directory' : 'New External Assessor Nomination',
++                                email: n.email.trim().isNotEmpty ? n.email.trim() : null,
++                                remarks: n.remarks,
++                                submittedAt: DateTime.now(),
++                                governanceStatus: 'Proposed by Supervisor',
++                                isExternal: true,
++                              );
++                            }).toList();
++                            widget.viewModel.supervisorEndorsePgr12_1(
++                              applicationId: app.id,
++                              supervisorName: supervisorDisplayName,
++                              nominees: mappedNominees,
+                             );
++                            widget.viewModel.saveSupervisorPgr12_1Draft(r);
++                            setState(() {});
+                           },
+-                          icon: Icon(
+-                            isReadOnlyCase
+-                                ? Icons.visibility_outlined
+-                                : (isReturned ? Icons.edit_outlined : Icons.verified_outlined),
+-                            size: 16,
+-                          ),
+-                          label: Text(
+-                            isReadOnlyCase
+-                                ? 'View Form PGR12-1'
+-                                : (isReturned ? 'Edit Form PGR12-1' : 'Open Form PGR12-1'),
+-                          ),
+-                          style: ElevatedButton.styleFrom(
+-                            backgroundColor: const Color(0xFF0F2A4A),
+-                            foregroundColor: Colors.white,
+-                          ),
+                         );
+                       },
++                      icon: Icon(
++                        isReadOnlyCase
++                            ? Icons.visibility_outlined
++                            : (isReturned ? Icons.edit_outlined : Icons.verified_outlined),
++                        size: 16,
++                      ),
++                      label: Text(
++                        isReadOnlyCase
++                            ? 'View Form PGR12-1'
++                            : (isReturned ? 'Edit Form PGR12-1' : 'Open Form PGR12-1'),
++                      ),
++                      style: ElevatedButton.styleFrom(
++                        backgroundColor: const Color(0xFF0F2A4A),
++                        foregroundColor: Colors.white,
++                      ),
+                     ),
+                   ],
+                 ),

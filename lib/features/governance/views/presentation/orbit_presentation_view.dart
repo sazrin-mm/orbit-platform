@@ -1,12 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../config/institution_config.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
+import '../../../../shared/widgets/orbit_window_modal.dart';
 import '../../models/governance_models.dart';
 import '../../models/master_committee_paper.dart';
 import '../../view_models/governance_view_model.dart';
+import '../../../supervision/views/widgets/assessor_cv_viewer_modal.dart';
 import '../widgets/master_paper_table_templates.dart';
+
+/// Helper model to represent deduplicated academic profiles for CV modals and presentation buttons
+class _AcademicCvProfileItem {
+  final String name;
+  final String role;
+  final String institution;
+  final String expertise;
+  final String cvUrl;
+  final String cvVersion;
+  final bool isExternal;
+  final int supervisionLoad;
+
+  const _AcademicCvProfileItem({
+    required this.name,
+    required this.role,
+    required this.institution,
+    required this.expertise,
+    required this.cvUrl,
+    this.cvVersion = 'CV V01',
+    required this.isExternal,
+    this.supervisionLoad = 1,
+  });
+}
 
 /// Clean, meeting-friendly standalone Presentation View for committee papers, master agendas, and meeting records.
 /// 
@@ -23,6 +49,8 @@ class OrbitPresentationView extends StatefulWidget {
     this.documentId,
     this.version,
     this.cycleCode,
+    this.faculty,
+    this.isAdmin,
     this.onClose,
   });
 
@@ -31,6 +59,8 @@ class OrbitPresentationView extends StatefulWidget {
   final String? documentId;
   final String? version;
   final String? cycleCode;
+  final String? faculty;
+  final bool? isAdmin;
   final VoidCallback? onClose;
 
   @override
@@ -38,11 +68,39 @@ class OrbitPresentationView extends StatefulWidget {
 }
 
 class _OrbitPresentationViewState extends State<OrbitPresentationView> {
+  bool get _isAdmin {
+    if (widget.isAdmin != null) return widget.isAdmin!;
+    final profile = InstitutionConfig.activeProfile;
+    if (profile.isProgrammeDirector || profile.isAcademic || profile.isSupervisor || profile.isCandidate) {
+      return false;
+    }
+    return (profile.isManager || profile.isOfficer || profile.id == 'manager');
+  }
+  String _getFacultyDeanName(GovernanceCase c) {
+    if (OrbitFaculty.matches(c.faculty, 'FoE')) {
+      return 'Assoc. Prof. Dr. Mahani binti Abdul Malik (Dean & PGC Chair)';
+    }
+    if (OrbitFaculty.matches(c.faculty, 'FBM')) {
+      return 'Assoc. Prof. Dr. Zahir bin Osman (Dean & PGC Chair)';
+    }
+    if (OrbitFaculty.matches(c.faculty, 'FTAS')) {
+      return 'Assoc. Prof. Dr. Raziana binti Che Aziz (Dean & PGC Chair)';
+    }
+    if (OrbitFaculty.matches(c.faculty, 'FSSH')) {
+      return 'Assoc. Prof. Dr. Hamidah binti Mat (Dean & PGC Chair)';
+    }
+    if (OrbitFaculty.matches(c.faculty, 'FCA')) {
+      return 'Prof. Dr. Nantha Kumar A/L Subramaniam (Dean & PGC Chair)';
+    }
+    return 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)';
+  }
+
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _secSummaryKey = GlobalKey();
   final GlobalKey _secDecisionKey = GlobalKey();
   final GlobalKey _sec1Key = GlobalKey();
   final GlobalKey _sec2Key = GlobalKey();
+  final GlobalKey _secAbstractKey = GlobalKey();
   final GlobalKey _sec3Key = GlobalKey();
   final GlobalKey _sec4Key = GlobalKey();
   final GlobalKey _sec5Key = GlobalKey();
@@ -61,6 +119,20 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     super.initState();
     _currentDocType = widget.documentType;
     _currentDocId = widget.documentId;
+  }
+
+  @override
+  void didUpdateWidget(covariant OrbitPresentationView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.documentId != widget.documentId ||
+        oldWidget.documentType != widget.documentType ||
+        oldWidget.faculty != widget.faculty ||
+        oldWidget.cycleCode != widget.cycleCode) {
+      setState(() {
+        _currentDocType = widget.documentType;
+        _currentDocId = widget.documentId;
+      });
+    }
   }
 
   void _scrollToKey(GlobalKey key) {
@@ -101,8 +173,36 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
         final isMasterAgenda = _currentDocType == 'master_agenda';
 
         if (isMasterAgenda) {
-          final pgcPaper = widget.viewModel.getMasterPaper(CommitteeType.pgc);
-          final mjpauPaper = widget.viewModel.getMasterPaper(CommitteeType.mjpau);
+          String? targetFaculty = (widget.faculty != null && widget.faculty!.isNotEmpty && widget.faculty != 'All')
+              ? widget.faculty
+              : (widget.viewModel.selectedFaculty != null && widget.viewModel.selectedFaculty != 'All'
+                  ? widget.viewModel.selectedFaculty
+                  : null);
+          if (targetFaculty == null && _currentDocId != null) {
+            final docUpper = _currentDocId!.toUpperCase();
+            if (docUpper.contains('FTAS') || docUpper.contains('TECHNOLOGY')) {
+              targetFaculty = 'Faculty of Technology and Applied Sciences (FTAS)';
+            } else if (docUpper.contains('FBM') || docUpper.contains('BUSINESS')) {
+              targetFaculty = 'Faculty of Business and Management (FBM)';
+            } else if (docUpper.contains('FOE') || docUpper.contains('EDUCATION')) {
+              targetFaculty = 'Faculty of Education (FoE)';
+            } else if (docUpper.contains('FSSH') || docUpper.contains('SOCIAL')) {
+              targetFaculty = 'Faculty of Social Sciences and Humanities (FSSH)';
+            } else if (docUpper.contains('FCA') || docUpper.contains('COMPUTING')) {
+              targetFaculty = 'Faculty of Computing and Analytics (FCA)';
+            }
+          }
+
+          final pgcPaper = widget.viewModel.getMasterPaper(
+            CommitteeType.pgc,
+            cycleCode: widget.cycleCode,
+            faculty: targetFaculty,
+          );
+          final mjpauPaper = widget.viewModel.getMasterPaper(
+            CommitteeType.mjpau,
+            cycleCode: widget.cycleCode,
+            faculty: targetFaculty,
+          );
           final MasterCommitteePaper masterPaper = _currentDocId != null
               ? ((mjpauPaper.id == _currentDocId || mjpauPaper.cycleCode == _currentDocId)
                   ? mjpauPaper
@@ -392,6 +492,8 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                                         Container(key: _sec1Key, child: _buildSection1Candidate(governanceCase)),
                                         const SizedBox(height: 16),
                                         Container(key: _sec2Key, child: _buildSection2Title(governanceCase, paper)),
+                                        const SizedBox(height: 16),
+                                        Container(key: _secAbstractKey, child: _buildSectionAbstract(governanceCase, paper)),
                                       ],
                                     ),
                                   ),
@@ -438,6 +540,8 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                               Container(key: _sec1Key, child: _buildSection1Candidate(governanceCase)),
                               const SizedBox(height: 16),
                               Container(key: _sec2Key, child: _buildSection2Title(governanceCase, paper)),
+                              const SizedBox(height: 16),
+                              Container(key: _secAbstractKey, child: _buildSectionAbstract(governanceCase, paper)),
                               const SizedBox(height: 16),
                               Container(key: _sec3Key, child: _buildSection3Supervisors(governanceCase, paper)),
                               if (paper.examinerNominees.isNotEmpty || paper.assessorProposalPool.isNotEmpty) ...[
@@ -524,7 +628,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 Icon(Icons.screen_share_rounded, size: 14, color: OrbitColors.tealIlluminate),
                 SizedBox(width: 6),
                 Text(
-                  'AGENDA UTAMA PGC',
+                  'PGC MASTER AGENDA',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -544,7 +648,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             const SizedBox(width: 12),
             ElevatedButton.icon(
               icon: const Icon(Icons.close_rounded, size: 14),
-              label: const Text('Tutup Sesi Pembentangan'),
+              label: const Text('Close Presentation Session'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white.withValues(alpha: 0.15),
                 foregroundColor: Colors.white,
@@ -601,11 +705,15 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _buildDeliberationProgressPill(compact: isCompact),
-                  if (!isPgcClosed && paper.committee == CommitteeType.pgc) ...[
+                  if (_isAdmin &&
+                      !isPgcClosed &&
+                      paper.committee == CommitteeType.pgc &&
+                      !(widget.cycleCode?.toUpperCase().contains('MJPAU') ?? false) &&
+                      !widget.viewModel.isMjpauDecided(faculty: widget.faculty)) ...[
                     const SizedBox(width: 6),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.lock_clock_rounded, size: 14),
-                      label: const Text('Tutup Deliberasi PGC'),
+                      label: const Text('Close PGC Deliberation'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0F172A),
                         foregroundColor: Colors.white,
@@ -764,7 +872,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                       const Icon(Icons.arrow_back_ios_new_rounded, size: 13, color: Colors.white),
                       const SizedBox(width: 5),
                       Text(
-                        isCompact ? 'Agenda PGC' : 'Kembali ke Agenda PGC',
+                        isCompact ? 'PGC Agenda' : 'Back to PGC Agenda',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
@@ -796,13 +904,13 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${config.platformName} • Pembentangan Kes Calon PGC',
+                      '${config.platformName} • PGC Candidate Case Presentation',
                       style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '$cycleInfo • Calon: ${c.candidateName} (${c.candidateId})',
+                      '$cycleInfo • Candidate: ${c.candidateName} (${c.candidateId})',
                       style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.w500),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -874,7 +982,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             Icon(Icons.lock_rounded, size: 15, color: Color(0xFF16A34A)),
             SizedBox(width: 5),
             Text(
-              'Deliberasi Selesai (Snapshot Dikunci)',
+              'Deliberation Closed (Snapshot Locked)',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF15803D)),
             ),
           ],
@@ -903,7 +1011,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
           Text(
             compact
                 ? 'PGC: $completedCases / $totalCases'
-                : 'Kemajuan PGC: $completedCases / $totalCases selesai',
+                : 'PGC Progress: $completedCases / $totalCases completed',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
@@ -920,7 +1028,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 border: Border.all(color: const Color(0xFFF59E0B)),
               ),
               child: Text(
-                '${pendingCases.length} menunggu',
+                '${pendingCases.length} pending',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF92400E)),
               ),
             ),
@@ -931,7 +1039,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
   }
 
   Widget _buildPresentationToolbar() {
-    final isPgcClosed = widget.viewModel.getMasterPaper(CommitteeType.pgc).isLocked;
+    final isMjpauContext = (widget.cycleCode?.toUpperCase().contains('MJPAU') ?? false) ||
+        widget.viewModel.isMjpauDecided(faculty: widget.faculty);
+    final isPgcClosed = widget.viewModel.getMasterPaper(CommitteeType.pgc).isLocked || isMjpauContext;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -953,10 +1063,11 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     children: [
                       const Text('JUMP TO: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: OrbitColors.textMuted)),
                       const SizedBox(width: 8),
-                      _buildQuickJumpBtn('Ringkasan Eksekutif', () => _scrollToKey(_secSummaryKey)),
-                      _buildQuickJumpBtn('Keputusan PGC', () => _scrollToKey(_secDecisionKey)),
+                      _buildQuickJumpBtn('Executive Summary', () => _scrollToKey(_secSummaryKey)),
+                      _buildQuickJumpBtn('PGC Decision', () => _scrollToKey(_secDecisionKey)),
                       _buildQuickJumpBtn('1. Candidate & Intake', () => _scrollToKey(_sec1Key)),
                       _buildQuickJumpBtn('2. Research Title', () => _scrollToKey(_sec2Key)),
+                      _buildQuickJumpBtn('Abstrak Penyelidikan', () => _scrollToKey(_secAbstractKey)),
                       _buildQuickJumpBtn('3. Supervisory Team', () => _scrollToKey(_sec3Key)),
                       _buildQuickJumpBtn('4. Academic Justification', () => _scrollToKey(_sec4Key)),
                       _buildQuickJumpBtn('5. Verification', () => _scrollToKey(_sec5Key)),
@@ -972,11 +1083,11 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _buildDeliberationProgressPill(compact: isCompact),
-                  if (!isPgcClosed) ...[
+                  if (_isAdmin && !isPgcClosed) ...[
                     const SizedBox(width: 6),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.lock_clock_rounded, size: 14),
-                      label: const Text('Tutup Deliberasi PGC'),
+                      label: const Text('Close PGC Deliberation'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0F172A),
                         foregroundColor: Colors.white,
@@ -1243,24 +1354,130 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     );
   }
 
+  Widget _buildSectionAbstract(GovernanceCase c, CommitteePaper paper) {
+    final rawAbstract = (paper.researchAbstract != null && paper.researchAbstract!.trim().isNotEmpty)
+        ? paper.researchAbstract!.trim()
+        : (c.candidateName.toLowerCase().contains('ahmad razak') || c.candidateId.contains('8819'))
+            ? 'This doctoral study examines the relationship between transformational school leadership, teacher digital pedagogical competencies, and student achievement within smart classroom ecosystems in Malaysian public secondary schools. An explanatory sequential mixed-methods design evaluates leadership practices that foster digital instructional adoption.'
+            : (paper.approvedResearchTitle.isNotEmpty
+                ? 'This postgraduate research study investigates the core conceptual framework, methodology, and empirical evaluation of ${paper.approvedResearchTitle}. The investigation incorporates rigorous theoretical foundations and multi-phase empirical data collection aligned with OUM postgraduate guidelines.'
+                : 'This research investigation addresses key pedagogical and empirical frameworks aligned with institutional postgraduate standards.');
+
+    final wordCount = rawAbstract.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+
+    return _buildSectionCard(
+      title: 'SECTION: RESEARCH ABSTRACT / ABSTRAK PENYELIDIKAN',
+      icon: Icons.article_outlined,
+      headerBadge: OrbitBadge(
+        label: '$wordCount Words • Verified Proposal',
+        variant: OrbitBadgeVariant.info,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(OrbitSpacing.md),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: OrbitSpacing.borderRadiusMd,
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Text(
+              rawAbstract,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w500,
+                color: OrbitColors.textPrimary,
+                height: 1.55,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(Icons.verified_outlined, size: 16, color: OrbitColors.tealIlluminate),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Authenticated from Candidate Submitted Manuscript (Chapters 1–3 Body of Proposal).',
+                  style: TextStyle(fontSize: 12.5, color: OrbitColors.textSecondary, fontWeight: FontWeight.w600),
+                ),
+              ),
+              InkWell(
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: rawAbstract));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Teks abstrak disalin ke papan keratan.'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+                borderRadius: OrbitSpacing.borderRadiusSm,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: OrbitColors.surfaceSubdued,
+                    borderRadius: OrbitSpacing.borderRadiusSm,
+                    border: Border.all(color: OrbitColors.border),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.copy_rounded, size: 13, color: OrbitColors.blueHorizon),
+                      SizedBox(width: 4),
+                      Text(
+                        'Salin Abstrak',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: OrbitColors.blueHorizon),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSection3Supervisors(GovernanceCase c, CommitteePaper paper) {
     final hasAddedCoSup = paper.hasPgcAddedSupervisor || paper.originalSupervisors != null;
-    final canAddCoSup = !c.isPgcDecisionLocked && (c.applicationType.contains('PGR01') || c.applicationType.contains('PGR02') || paper.supervisors.length < 2);
+    final isPgr = c.applicationType.contains('PGR01') || c.applicationType.contains('PGR02');
+    final canModifySup = _isAdmin && !c.isPgcDecisionLocked && (isPgr || paper.supervisors.length < 2);
 
     return _buildSectionCard(
       title: 'SECTION 3: SUPERVISORY TEAM & CAPACITY VERIFICATION',
       icon: Icons.supervisor_account_outlined,
-      headerBadge: canAddCoSup
-          ? ElevatedButton.icon(
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
-              label: const Text('+ Tambah Penyelia Bersama'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: OrbitColors.blueHorizon,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-              ),
-              onPressed: () => _showAddCoSupervisorDialog(context, c),
+      headerBadge: canModifySup
+          ? Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
+                  label: const Text('+ Tambah / Ganti Penyelia Utama'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E3A8A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: true),
+                ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
+                  label: const Text('+ Tambah Penyelia Bersama'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: OrbitColors.blueHorizon,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: false),
+                ),
+              ],
             )
           : null,
       child: Column(
@@ -1301,7 +1518,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                   if (paper.pgcAdditionJustification != null && paper.pgcAdditionJustification!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
-                      '• Justifikasi Penambahan PGC: "${paper.pgcAdditionJustification}"',
+                      '• Justifikasi Penambahan / Pengguguran PGC: "${paper.pgcAdditionJustification}"',
                       style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF1D4ED8)),
                     ),
                   ],
@@ -1336,23 +1553,43 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
               provenanceBadge: isPgcAdded
                   ? const OrbitBadge(label: 'PENAMBAHAN PGC', variant: OrbitBadgeVariant.info)
                   : const OrbitBadge(label: 'CADANGAN ASAL CALON', variant: OrbitBadgeVariant.secondary),
+              canRemove: _isAdmin && !c.isPgcDecisionLocked && isPgr,
+              onRemove: () => _showRemoveSupervisorDialog(context, c, sup),
+              removeActionLabel: 'Gugurkan Penyelia Ini',
             );
           }),
-          if (paper.supervisors.length == 1 && canAddCoSup) ...[
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                label: const Text('+ Tambah Penyelia Bersama (Syor PGC Semasa Deliberasi)'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: OrbitColors.blueHorizon,
-                  side: const BorderSide(color: OrbitColors.blueHorizon, style: BorderStyle.solid, width: 1.5),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+          if (canModifySup) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    label: const Text('+ Tambah / Ganti Penyelia Utama (Syor PGC)'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF1E3A8A),
+                      side: const BorderSide(color: Color(0xFF1E3A8A), width: 1.5),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: true),
+                  ),
                 ),
-                onPressed: () => _showAddCoSupervisorDialog(context, c),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    label: const Text('+ Tambah Penyelia Bersama (Syor PGC)'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: OrbitColors.blueHorizon,
+                      side: const BorderSide(color: OrbitColors.blueHorizon, width: 1.5),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: false),
+                  ),
+                ),
+              ],
             ),
           ],
         ],
@@ -1366,6 +1603,23 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     if (isPd) {
       final pool = paper.proposedExternalAssessors;
       final internalAssessors = paper.pdInternalAssessor != null ? [paper.pdInternalAssessor!] : <ExaminerNominee>[];
+
+      final progUpper = c.programme.toUpperCase();
+      final progShortUpper = c.programmeShortForm.toUpperCase();
+      final isPhd = progUpper.contains('PHD') ||
+          progUpper.contains('DOCTOR OF PHILOSOPHY') ||
+          progShortUpper.contains('PHD');
+
+      final endorsed = pool.where((n) => n.nominationStatus == 'DIPERAKUKAN PGC').toList();
+      final penilai2Nominee = pool.where(
+        (n) => n.nominationStatus == 'DIPERAKUKAN PGC' &&
+              (n.role.contains('Penilai 2') || n.role.contains('Penilai Luar 1')),
+      ).firstOrNull ?? endorsed.firstOrNull;
+      final penilai3Nominee = pool.where(
+        (n) => n.nominationStatus == 'DIPERAKUKAN PGC' &&
+              (n.role.contains('Penilai 3') || n.role.contains('Penilai Luar 2')) &&
+              n.name != penilai2Nominee?.name,
+      ).firstOrNull ?? (endorsed.where((n) => n.name != penilai2Nominee?.name).firstOrNull);
 
       return _buildSectionCard(
         title: 'PANEL PENILAI PROPOSAL DEFENCE & KOLAM CADANGAN PENILAI LUAR',
@@ -1396,12 +1650,83 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Penyelia Utama telah mengemukakan ${pool.length} calon Penilai Luar untuk dinilai dan diperakukan oleh PGC mengikut syarat program:',
+                    isPhd
+                        ? 'Program PhD memerlukan 2 Penilai Luar (Penilai 2 & Penilai 3). Penyelia Utama telah mengemukakan ${pool.length} calon Penilai Luar untuk dipilih dan diperakukan oleh PGC:'
+                        : 'Penyelia Utama telah mengemukakan ${pool.length} calon Penilai Luar untuk dinilai dan diperakukan oleh PGC mengikut syarat program:',
                     style: const TextStyle(fontSize: 12.5, color: Color(0xFF166534), fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
             ),
+            if (isPhd && penilai2Nominee != null && penilai3Nominee != null) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: OrbitSpacing.borderRadiusMd,
+                  border: Border.all(color: const Color(0xFF93C5FD), width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.swap_horiz_rounded, size: 24, color: Color(0xFF1D4ED8)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'SUSUNAN PENILAI LUAR PHD DIPERAKUKAN PGC:',
+                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11.5, color: Color(0xFF1E40AF), letterSpacing: 0.5),
+                          ),
+                          const SizedBox(height: 3),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Penilai 2: ${penilai2Nominee.name}',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF1E3A8A)),
+                              ),
+                              const Text('⇄', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF2563EB))),
+                              Text(
+                                'Penilai 3: ${penilai3Nominee.name}',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF15803D)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_isAdmin && !c.isPgcDecisionLocked) ...[
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: const Text('⇄ Tukar Kedudukan (Swap Penilai 2 ⇄ 3)'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                        ),
+                        onPressed: () {
+                          widget.viewModel.swapPgcPhdAssessors(
+                            caseId: c.id,
+                            recordedBy: _getFacultyDeanName(c),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Kedudukan Penilai Luar PhD ditukar: ${penilai3Nominee.name} (Penilai 2) ⇄ ${penilai2Nominee.name} (Penilai 3)'),
+                              backgroundColor: OrbitColors.info,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const Text(
               'CALON-CALON PENILAI LUAR (CADANGAN PENYELIA):',
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Color(0xFF0F172A), letterSpacing: 0.3),
@@ -1410,17 +1735,21 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             ...pool.asMap().entries.map((entry) {
               final idx = entry.key + 1;
               final nominee = entry.value;
-              final isRecommended = nominee.nominationStatus == 'DIPERAKUKAN PGC';
+              final isEndorsed = nominee.nominationStatus == 'DIPERAKUKAN PGC';
+              final isSlot2 = isEndorsed &&
+                  (nominee.role.contains('Penilai 2') ||
+                   nominee.role.contains('Penilai Luar 1') ||
+                   (!nominee.role.contains('Penilai 3') && !nominee.role.contains('Penilai Luar 2') && penilai2Nominee?.name == nominee.name));
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: isRecommended ? const Color(0xFFF8FAFC) : const Color(0xFFFAFAFA),
+                  color: isEndorsed ? const Color(0xFFF8FAFC) : const Color(0xFFFAFAFA),
                   borderRadius: OrbitSpacing.borderRadiusMd,
                   border: Border.all(
-                    color: isRecommended ? const Color(0xFF16A34A) : const Color(0xFFCBD5E1),
-                    width: isRecommended ? 1.8 : 1,
+                    color: isEndorsed ? const Color(0xFF16A34A) : const Color(0xFFCBD5E1),
+                    width: isEndorsed ? 1.8 : 1,
                   ),
                 ),
                 child: Column(
@@ -1440,8 +1769,12 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF0F172A)),
                               ),
                               OrbitBadge(
-                                label: isRecommended ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA',
-                                variant: isRecommended ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
+                                label: isPhd
+                                    ? (isEndorsed
+                                        ? (isSlot2 ? 'PENILAI 2 (DIPERAKUKAN PGC)' : 'PENILAI 3 (DIPERAKUKAN PGC)')
+                                        : 'DICADANGKAN OLEH PENYELIA')
+                                    : (isEndorsed ? 'DIPERAKUKAN PGC' : 'DICADANGKAN OLEH PENYELIA'),
+                                variant: isEndorsed ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,
                               ),
                               const OrbitBadge(
                                 label: 'PENILAI LUAR',
@@ -1454,30 +1787,136 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                             ],
                           ),
                         ),
-                        if (!c.isPgcDecisionLocked && !isRecommended) ...[
-                          ElevatedButton.icon(
-                            icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
-                            label: const Text('Perakukan Calon Ini (PGC)'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF16A34A),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                              textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                            ),
-                            onPressed: () {
-                              widget.viewModel.selectPgcAssessorRecommendation(
-                                caseId: c.id,
-                                assessorName: nominee.name,
-                                recordedBy: 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)',
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Perakuan PGC: ${nominee.name} dipilih sebagai Penilai Luar.'),
-                                  backgroundColor: OrbitColors.success,
+                        if (_isAdmin && !c.isPgcDecisionLocked) ...[
+                          if (isPhd) ...[
+                            if (isEndorsed) ...[
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.swap_horiz_rounded, size: 14),
+                                label: Text(isSlot2 ? 'Tukar ke Penilai 3' : 'Tukar ke Penilai 2'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: OrbitColors.blueHorizon,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                                 ),
-                              );
-                            },
-                          ),
+                                onPressed: () {
+                                  final targetSlot = isSlot2 ? 3 : 2;
+                                  widget.viewModel.selectPgcAssessorRecommendation(
+                                    caseId: c.id,
+                                    assessorName: nominee.name,
+                                    recordedBy: _getFacultyDeanName(c),
+                                    targetAssessorSlot: targetSlot,
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('${nominee.name} ditukar kepada Penilai $targetSlot.'),
+                                      backgroundColor: OrbitColors.info,
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.close_rounded, size: 14),
+                                label: const Text('Batal'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: OrbitColors.critical,
+                                  side: const BorderSide(color: OrbitColors.critical),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
+                                ),
+                                onPressed: () {
+                                  widget.viewModel.unendorsePgcAssessor(
+                                    caseId: c.id,
+                                    assessorName: nominee.name,
+                                    recordedBy: _getFacultyDeanName(c),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Perakuan untuk ${nominee.name} dibatalkan.'),
+                                      backgroundColor: OrbitColors.warning,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ] else ...[
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
+                                label: const Text('Lantik Penilai 2'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1E3A8A),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                ),
+                                onPressed: () {
+                                  widget.viewModel.selectPgcAssessorRecommendation(
+                                    caseId: c.id,
+                                    assessorName: nominee.name,
+                                    recordedBy: _getFacultyDeanName(c),
+                                    targetAssessorSlot: 2,
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Perakuan PGC: ${nominee.name} ditetapkan sebagai Penilai 2.'),
+                                      backgroundColor: OrbitColors.success,
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
+                                label: const Text('Lantik Penilai 3'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF16A34A),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                ),
+                                onPressed: () {
+                                  widget.viewModel.selectPgcAssessorRecommendation(
+                                    caseId: c.id,
+                                    assessorName: nominee.name,
+                                    recordedBy: _getFacultyDeanName(c),
+                                    targetAssessorSlot: 3,
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Perakuan PGC: ${nominee.name} ditetapkan sebagai Penilai 3.'),
+                                      backgroundColor: OrbitColors.success,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ] else ...[
+                            ElevatedButton.icon(
+                              icon: Icon(
+                                isEndorsed ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                                size: 14,
+                              ),
+                              label: Text(isEndorsed ? 'Diperakukan (PGC)' : 'Perakukan Calon Ini (PGC)'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isEndorsed ? const Color(0xFF15803D) : const Color(0xFF16A34A),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                              ),
+                              onPressed: () {
+                                widget.viewModel.selectPgcAssessorRecommendation(
+                                  caseId: c.id,
+                                  assessorName: nominee.name,
+                                  recordedBy: _getFacultyDeanName(c),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Perakuan PGC: ${nominee.name} dipilih sebagai Penilai Luar.'),
+                                    backgroundColor: OrbitColors.success,
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -1541,25 +1980,23 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                             cvUrl: nominee.cvUrl,
                           ),
                         ),
-                        if (nominee.cvUrl.isNotEmpty) ...[
-                          ElevatedButton.icon(
-                            icon: const Icon(Icons.description_rounded, size: 14),
-                            label: Text('Lihat CV — ${nominee.cvVersion.isNotEmpty ? nominee.cvVersion : "CV V01"}'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: OrbitColors.blueHorizon,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                            onPressed: () => _showFullCvDocumentModal(
-                              context,
-                              academicName: nominee.name,
-                              institution: nominee.institution,
-                              cvVersion: nominee.cvVersion.isNotEmpty ? nominee.cvVersion : 'CV V01',
-                              cvUrl: nominee.cvUrl,
-                            ),
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.description_rounded, size: 14),
+                          label: Text('Lihat CV â€” ${nominee.cvVersion.isNotEmpty ? nominee.cvVersion : "CV Rasmi"}'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: OrbitColors.blueHorizon,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                           ),
-                        ],
+                          onPressed: () => _showFullCvDocumentModal(
+                            context,
+                            academicName: nominee.name,
+                            institution: nominee.institution,
+                            cvVersion: nominee.cvVersion.isNotEmpty ? nominee.cvVersion : 'CV Rasmi',
+                            cvUrl: nominee.cvUrl,
+                          ),
+                        )
                       ],
                     ),
                   ],
@@ -1573,10 +2010,12 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Color(0xFF0F172A), letterSpacing: 0.3),
               ),
               const SizedBox(height: 8),
-              ...internalAssessors.map((internal) => _buildAcademicCard(
+              ...internalAssessors.map((internal) {
+                final isRecommended = internal.nominationStatus == 'DIPERAKUKAN PGC';
+                return _buildAcademicCard(
                     context: context,
                     name: internal.name,
-                    role: 'PENILAI DALAM',
+                    role: 'PENILAI DALAMAN (OUM)',
                     isMain: false,
                     isExternal: false,
                     institution: internal.institution,
@@ -1593,7 +2032,27 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     isCvVerified: true,
                     verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
                     verifiedDate: '25 Sep 2026',
-                  )),
+                    provenanceBadge: OrbitBadge(
+                      label: isRecommended ? 'DIPERAKUKAN PGC' : 'PENILAI DALAMAN (OUM)',
+                      variant: isRecommended ? OrbitBadgeVariant.success : OrbitBadgeVariant.primary,
+                    ),
+                    showEndorseAction: _isAdmin && !c.isPgcDecisionLocked,
+                    isEndorsed: isRecommended,
+                    onEndorse: () {
+                      widget.viewModel.selectPgcAssessorRecommendation(
+                        caseId: c.id,
+                        assessorName: internal.name,
+                        recordedBy: _getFacultyDeanName(c),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Penilai Dalaman ${internal.name} telah diperakukan untuk kelulusan PGC.'),
+                          backgroundColor: OrbitColors.success,
+                        ),
+                      );
+                    },
+                  );
+              }),
             ],
           ],
         ),
@@ -1660,7 +2119,24 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                       label: 'PENILAI PD TERDAHULU — CADANGAN PEMERIKSA VIVA',
                       variant: OrbitBadgeVariant.primary,
                     )
-                  : null,
+                  : (ex.nominationStatus == 'DIPERAKUKAN PGC'
+                      ? const OrbitBadge(label: 'DIPERAKUKAN PGC', variant: OrbitBadgeVariant.success)
+                      : null),
+              showEndorseAction: _isAdmin && !c.isPgcDecisionLocked,
+              isEndorsed: ex.nominationStatus == 'DIPERAKUKAN PGC',
+              onEndorse: () {
+                widget.viewModel.selectPgcAssessorRecommendation(
+                  caseId: c.id,
+                  assessorName: displayNominee.name,
+                  recordedBy: _getFacultyDeanName(c),
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('${ex.roleLabel} ${displayNominee.name} diperakukan untuk PGC.'),
+                    backgroundColor: OrbitColors.success,
+                  ),
+                );
+              },
               canReplace: !c.isPgcDecisionLocked,
               onReplace: () => _showReplaceExaminerDialog(context, c, ex),
               onRestore: () {
@@ -1691,6 +2167,10 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     required BuildContext context,
     required String name,
     required String role,
+    bool showEndorseAction = false,
+    bool isEndorsed = false,
+    VoidCallback? onEndorse,
+    String endorseActionLabel = 'Perakukan Calon Ini (PGC)',
     String? roleBadge,
     required bool isMain,
     required bool isExternal,
@@ -1717,6 +2197,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     String? replacementReason,
     String? replacementJustification,
     ExaminerNominee? originalExaminer,
+    bool canRemove = false,
+    VoidCallback? onRemove,
+    String removeActionLabel = 'Gugurkan Penyelia Ini',
   }) {
     return Container(
       width: double.infinity,
@@ -1730,35 +2213,59 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                name,
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF0F172A)),
-              ),
-              OrbitBadge(
-                label: role,
-                variant: isMain ? OrbitBadgeVariant.primary : OrbitBadgeVariant.secondary,
-              ),
-              OrbitBadge(
-                label: isExternal ? 'External' : 'Internal OUM',
-                variant: isExternal ? OrbitBadgeVariant.warning : OrbitBadgeVariant.secondary,
-              ),
-              OrbitBadge(
-                label: coiStatus.contains('Cleared') || coiStatus.contains('Verified') || coiStatus.contains('Complete')
-                    ? 'COI Cleared'
-                    : coiStatus,
-                variant: OrbitBadgeVariant.success,
-              ),
-              if (isCvVerified)
-                const OrbitBadge(
-                  label: 'CV Verified',
-                  variant: OrbitBadgeVariant.success,
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF0F172A)),
+                    ),
+                    OrbitBadge(
+                      label: role,
+                      variant: isMain ? OrbitBadgeVariant.primary : OrbitBadgeVariant.secondary,
+                    ),
+                    OrbitBadge(
+                      label: isExternal ? 'External' : 'Internal OUM',
+                      variant: isExternal ? OrbitBadgeVariant.warning : OrbitBadgeVariant.secondary,
+                    ),
+                    OrbitBadge(
+                      label: coiStatus.contains('Cleared') || coiStatus.contains('Verified') || coiStatus.contains('Complete')
+                          ? 'COI Cleared'
+                          : coiStatus,
+                      variant: OrbitBadgeVariant.success,
+                    ),
+                    if (isCvVerified)
+                      const OrbitBadge(
+                        label: 'CV Verified',
+                        variant: OrbitBadgeVariant.success,
+                      ),
+                    ?provenanceBadge,
+                  ],
                 ),
-              ?provenanceBadge,
+              ),
+              if (showEndorseAction && onEndorse != null) ...[
+                const SizedBox(width: 10),
+                ElevatedButton.icon(
+                  icon: Icon(
+                    isEndorsed ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                    size: 14,
+                  ),
+                  label: Text(isEndorsed ? 'Diperakukan (PGC)' : endorseActionLabel),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isEndorsed ? const Color(0xFF15803D) : const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                  ),
+                  onPressed: onEndorse,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -1950,7 +2457,23 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                   ),
                 ),
               ],
-              if (canReplace && onReplace != null && !isReplaced) ...[
+              if (showEndorseAction) ...[
+                ElevatedButton.icon(
+                  icon: Icon(
+                    isEndorsed ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                    size: 16,
+                  ),
+                  label: Text(isEndorsed ? 'Diperakukan (PGC)' : endorseActionLabel),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isEndorsed ? const Color(0xFF15803D) : const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                  ),
+                  onPressed: onEndorse,
+                ),
+              ],
+              if (_isAdmin && canReplace && onReplace != null && !isReplaced) ...[
                 ElevatedButton.icon(
                   icon: const Icon(Icons.swap_horiz_rounded, size: 16),
                   label: const Text('Ganti Pemeriksa'),
@@ -1974,6 +2497,19 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                   onPressed: onRestore,
+                ),
+              ],
+              if (canRemove && onRemove != null) ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.person_remove_rounded, size: 16),
+                  label: Text(removeActionLabel),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                    side: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                  ),
+                  onPressed: onRemove,
                 ),
               ],
             ],
@@ -2227,11 +2763,96 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             ? '${paper.examinerNominees.first.institution} • (Bidang: ${paper.examinerNominees.first.expertise})'
             : 'Open University Malaysia');
 
-    final externalAcademicWithCv = [
-      ...paper.supervisors.where((s) => s.cvUrl.isNotEmpty).map((s) => MapEntry(s.name, s.cvUrl)),
-      ...paper.assessorProposalPool.where((e) => e.cvUrl.isNotEmpty).map((e) => MapEntry(e.name, e.cvUrl)),
-      ...paper.examinerNominees.where((e) => !e.isNotApplicable && e.cvUrl.isNotEmpty).map((e) => MapEntry(e.name, e.cvUrl)),
-    ];
+    final List<_AcademicCvProfileItem> uniqueAcademics = [];
+    final Set<String> seenAcademicNames = {};
+
+    String canonicalKey(String raw) {
+      var s = raw.toLowerCase().trim();
+      s = s.replaceAll(RegExp(r'\b(profesor|prof\.|prof|assoc\.\s*prof\.|pm\s*dr\.|pm\s*prof\.|prof\s*madya|madya|dr\.|dr|ts\.|ir\.|ir|encik|puan|cik)\b', caseSensitive: false), ' ');
+      s = s.replaceAll(RegExp(r'[^a-z0-9]'), ' ');
+      s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+      s = s.replaceAll('kassim', 'kasim');
+      if (s.contains('faridah') && s.contains('kasim')) {
+        return 'faridah_kasim';
+      }
+      if (s.contains('zulkifli') && s.contains('rahman')) {
+        return 'zulkifli_rahman';
+      }
+      if (s.contains('ahmad') && s.contains('zabidi')) {
+        return 'ahmad_zabidi';
+      }
+      return s;
+    }
+
+    void addAcademic({
+      required String name,
+      required String role,
+      required String institution,
+      required String expertise,
+      required String cvUrl,
+      String cvVersion = 'CV V01',
+      required bool isExternal,
+      int supervisionLoad = 1,
+    }) {
+      final cleanName = name.trim();
+      final normKey = canonicalKey(cleanName);
+      if (cleanName.isEmpty || normKey.isEmpty || seenAcademicNames.contains(normKey)) return;
+      seenAcademicNames.add(normKey);
+      uniqueAcademics.add(_AcademicCvProfileItem(
+        name: cleanName,
+        role: role,
+        institution: institution,
+        expertise: expertise,
+        cvUrl: cvUrl,
+        cvVersion: cvVersion,
+        isExternal: isExternal,
+        supervisionLoad: supervisionLoad,
+      ));
+    }
+
+    // 1. Supervisors first
+    for (var i = 0; i < paper.supervisors.length; i++) {
+      final s = paper.supervisors[i];
+      addAcademic(
+        name: s.name,
+        role: paper.resolveSupervisorMalayRoleTitleCase(s, i),
+        institution: s.institutionName,
+        expertise: s.expertise,
+        cvUrl: s.cvUrl.isNotEmpty ? s.cvUrl : 'https://oum.edu.my/cv/${s.name.replaceAll(" ", "_")}.pdf',
+        cvVersion: s.cvVersion.isNotEmpty ? s.cvVersion : 'CV V01',
+        isExternal: s.isExternal,
+        supervisionLoad: s.mainSupervisionCount + s.coSupervisionCount,
+      );
+    }
+
+    // 2. Proposal pool external assessors (Nominees)
+    for (final a in paper.assessorProposalPool) {
+      addAcademic(
+        name: a.name,
+        role: 'Penilai Luar (Cadangan Penyelia)',
+        institution: a.institution,
+        expertise: a.expertise,
+        cvUrl: a.cvUrl.isNotEmpty ? a.cvUrl : 'https://oum.edu.my/cv/${a.name.replaceAll(" ", "_")}.pdf',
+        cvVersion: a.cvVersion.isNotEmpty ? a.cvVersion : 'CV V01',
+        isExternal: true,
+        supervisionLoad: 1,
+      );
+    }
+
+    // 3. Examiner nominees (if any and not already added)
+    for (final e in paper.examinerNominees) {
+      if (e.isNotApplicable) continue;
+      addAcademic(
+        name: e.name,
+        role: e.roleLabel.isNotEmpty ? e.roleLabel : 'Pemeriksa / Penilai',
+        institution: e.institution,
+        expertise: e.expertise,
+        cvUrl: e.cvUrl.isNotEmpty ? e.cvUrl : 'https://oum.edu.my/cv/${e.name.replaceAll(" ", "_")}.pdf',
+        cvVersion: e.cvVersion.isNotEmpty ? e.cvVersion : 'CV V01',
+        isExternal: !e.institution.toLowerCase().contains('open university malaysia'),
+        supervisionLoad: 1,
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(22),
@@ -2292,7 +2913,18 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     label: c.orbitCaseRef,
                     variant: OrbitBadgeVariant.info,
                   ),
-                  if (!c.isPgcDecisionLocked && (c.applicationType.contains('PGR01') || c.applicationType.contains('PGR02') || paper.supervisors.length < 2))
+                  if (_isAdmin && !c.isPgcDecisionLocked && (c.applicationType.contains('PGR01') || c.applicationType.contains('PGR02') || paper.supervisors.length < 2)) ...[
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
+                      label: const Text('+ Tambah / Ganti Penyelia Utama'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E3A8A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                      ),
+                      onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: true),
+                    ),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
                       label: const Text('+ Tambah Penyelia Bersama'),
@@ -2302,8 +2934,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                       ),
-                      onPressed: () => _showAddCoSupervisorDialog(context, c),
+                      onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: false),
                     ),
+                  ],
                 ],
               ),
             ],
@@ -2376,7 +3009,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             ),
           ),
 
-          if (externalAcademicWithCv.isNotEmpty) ...[
+          if (uniqueAcademics.isNotEmpty) ...[
             const SizedBox(height: 12),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -2394,11 +3027,11 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     ),
                   ],
                 ),
-                ...externalAcademicWithCv.map((entry) => Padding(
+                ...uniqueAcademics.map((item) => Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.account_box_rounded, size: 16),
-                    label: Text('Lihat Profil: ${entry.key}'),
+                    label: Text('Lihat Profil: ${item.name}'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: OrbitColors.blueHorizon,
                       foregroundColor: Colors.white,
@@ -2407,31 +3040,15 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     ),
                     onPressed: () => _showAcademicProfileModal(
                       context,
-                      name: entry.key,
-                      role: 'Ahli Akademik Luar / Penyelia',
-                      institution: entry.key.contains('Charles Tan')
-                          ? 'Universiti Sains Malaysia (USM)'
-                          : (entry.key.contains('Azman')
-                              ? 'Universiti Teknologi Malaysia (UTM)'
-                              : (entry.key.contains('David Wong')
-                                  ? 'Universiti Putra Malaysia (UPM)'
-                                  : (entry.key.contains('Johnathan Lee')
-                                      ? 'Universiti Malaya (UM)'
-                                      : 'Open University Malaysia (OUM)'))),
-                      expertise: entry.key.contains('Charles Tan')
-                          ? 'Distributed Systems, Cloud Architecture, Fault Tolerance'
-                          : (entry.key.contains('Azman')
-                              ? 'Federated Learning, Differential Privacy, Network Security'
-                              : (entry.key.contains('David Wong')
-                                  ? 'Supply Chain Agility, Logistics Strategy, Operations Management'
-                                  : (entry.key.contains('Johnathan Lee')
-                                      ? 'Smart Classrooms, Instructional Design, Adaptive Learning'
-                                      : 'Educational Technology & Distance Learning'))),
-                      isExternal: true,
-                      supervisionLoad: 1,
+                      name: item.name,
+                      role: item.role,
+                      institution: item.institution,
+                      expertise: item.expertise,
+                      isExternal: item.isExternal,
+                      supervisionLoad: item.supervisionLoad,
                       coiStatus: 'Cleared',
-                      cvVersion: 'CV V01',
-                      cvUrl: entry.value,
+                      cvVersion: item.cvVersion,
+                      cvUrl: item.cvUrl,
                       verifiedBy: 'Encik Hafiz bin Yusof (Secretariat)',
                       verifiedDate: '25 Sep 2026',
                     ),
@@ -2655,7 +3272,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     Text(
                       isLocked
                           ? 'Keputusan rasmi telah disahkan dan dikunci. Sebarang pindaan memerlukan pembukaan semula (Reopen Decision).'
-                          : 'Pengerusi atau Urus Setia merekodkan keputusan deliberasi mesyuarat PGC secara rasmi.',
+                          : (_isAdmin
+                              ? 'Pengerusi atau Urus Setia merekodkan keputusan deliberasi mesyuarat PGC secara rasmi.'
+                              : 'Paparan semakan kertas perakuan. Keputusan rasmi hanya direkodkan oleh Urus Setia / Admin semasa mesyuarat PGC.'),
                       style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
                     ),
                   ],
@@ -2665,10 +3284,12 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
               OrbitBadge(
                 label: isLocked
                     ? 'KEPUTUSAN DIKUNCI (LOCKED)'
-                    : (c.pgcVoteTally?.isVotingActive == true ? 'MOD UNDIAN AKTIF' : 'KONSENSUS JAWATANKUASA'),
+                    : (_isAdmin
+                        ? (c.pgcVoteTally?.isVotingActive == true ? 'MOD UNDIAN AKTIF' : 'KONSENSUS JAWATANKUASA')
+                        : 'MOD SEMAKAN (READ-ONLY)'),
                 variant: isLocked
                     ? OrbitBadgeVariant.success
-                    : (c.pgcVoteTally?.isVotingActive == true ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary),
+                    : (_isAdmin && c.pgcVoteTally?.isVotingActive == true ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary),
               ),
             ],
           ),
@@ -2728,7 +3349,21 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                               ),
                             ),
                           ),
-                          if (c.pgcOutcome == PgcDeliberationOutcome.diperakukan || (c.pgcOutcome == PgcDeliberationOutcome.diperakukanDenganPindaan && c.isAmendmentVerified))
+                          if (c.mjpauDecisionSnapshot != null ||
+                              c.mjpauMinutesRecord != null ||
+                              c.stage == GovernanceStage.mjpauApprovedAwaitingExecution)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF15803D),
+                                borderRadius: OrbitSpacing.borderRadiusSm,
+                              ),
+                              child: Text(
+                                'APPROVED BY MJPAU (${c.mjpauMeetingRef ?? "BIL. 09/2026"}) · LOCKED',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.5),
+                              ),
+                            )
+                          else if (c.pgcOutcome == PgcDeliberationOutcome.diperakukan || (c.pgcOutcome == PgcDeliberationOutcome.diperakukanDenganPindaan && c.isAmendmentVerified))
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
@@ -2754,7 +3389,16 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                             ),
                         ],
                       ),
-                      if (!widget.viewModel.getMasterPaper(CommitteeType.pgc).isLocked)
+                      if (!widget.viewModel.getMasterPaper(CommitteeType.pgc).isLocked &&
+                          _isAdmin &&
+                          !c.paper.isLocked &&
+                          c.mjpauDecisionSnapshot == null &&
+                          c.mjpauMinutesRecord == null &&
+                          c.stage != GovernanceStage.mjpauScheduled &&
+                          c.stage != GovernanceStage.mjpauDecisionPending &&
+                          c.stage != GovernanceStage.mjpauApprovedAwaitingExecution &&
+                          c.stage != GovernanceStage.mjpauDeferredRemediation &&
+                          !(widget.cycleCode?.toUpperCase().contains('MJPAU') ?? false))
                         OutlinedButton.icon(
                           icon: const Icon(Icons.lock_open_rounded, size: 16),
                           label: const Text('Buka Semula Keputusan (Reopen Decision)'),
@@ -2832,29 +3476,31 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.verified_rounded, size: 15),
-                              label: const Text('Sahkan Pindaan Selesai'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0F766E),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                            if (_isAdmin) ...[
+                              const SizedBox(width: 10),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.verified_rounded, size: 15),
+                                label: const Text('Sahkan Pindaan Selesai'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: () {
+                                  widget.viewModel.verifyAndClearAmendment(
+                                    caseId: c.id,
+                                    verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)',
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Pindaan telah disahkan lengkap • Kes kini layak ke Kertas Draf MJPAU.'),
+                                      backgroundColor: OrbitColors.success,
+                                    ),
+                                  );
+                                },
                               ),
-                              onPressed: () {
-                                widget.viewModel.verifyAndClearAmendment(
-                                  caseId: c.id,
-                                  verifiedBy: 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)',
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Pindaan telah disahkan lengkap • Kes kini layak ke Kertas Draf MJPAU.'),
-                                    backgroundColor: OrbitColors.success,
-                                  ),
-                                );
-                              },
-                            ),
+                            ],
                           ],
                         ),
                       )
@@ -2910,8 +3556,39 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 ],
               ),
             ),
+          ] else if (!_isAdmin) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: OrbitSpacing.borderRadiusMd,
+                border: Border.all(color: const Color(0xFFCBD5E1)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 22, color: Color(0xFF475569)),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Status Deliberasi: Menunggu Keputusan Mesyuarat PGC',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Keputusan dan deliberasi rasmi hanya boleh direkodkan oleh Urus Setia / Admin semasa persidangan mesyuarat PGC berlangsung. Paparan ini adalah mod semakan sahaja (Read-Only).',
+                          style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ] else ...[
-            // Active Decision Buttons (Unlocked)
+            // Active Decision Buttons (Unlocked) for Admin only
             Wrap(
               spacing: 12,
               runSpacing: 10,
@@ -2982,7 +3659,19 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     );
                   },
                 ),
-                if (c.applicationType.contains('PGR01') || paper.supervisors.length < 2) ...[
+                if (c.applicationType.contains('PGR01') || c.applicationType.contains('PGR02') || paper.supervisors.length < 2) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                    label: const Text('+ Tambah / Ganti Penyelia Utama'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF1E3A8A),
+                      side: const BorderSide(color: Color(0xFF1E3A8A), width: 1.5),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: true),
+                  ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
@@ -2993,7 +3682,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
-                    onPressed: () => _showAddCoSupervisorDialog(context, c),
+                    onPressed: () => _showAddCoSupervisorDialog(context, c, isMain: false),
                   ),
                 ],
                 const SizedBox(width: 8),
@@ -3334,7 +4023,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     );
   }
 
-  void _showAddCoSupervisorDialog(BuildContext context, GovernanceCase c) {
+  void _showAddCoSupervisorDialog(BuildContext context, GovernanceCase c, {bool isMain = false}) {
     final availableCandidates = [
       const AcademicSupervisor(
         name: 'Dr. Wong Mei Yee',
@@ -3454,7 +4143,9 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
 
     AcademicSupervisor selectedCandidate = availableCandidates.first;
     final justificationController = TextEditingController(
-      text: 'Bagi memperkukuh sokongan kepakaran dalam metodologi penyelidikan dan analisis data calon.',
+      text: isMain
+          ? 'Bagi memimpin dan memantau keseluruhan halatuju penyelidikan dan metodologi calon.'
+          : 'Bagi memperkukuh sokongan kepakaran dalam metodologi penyelidikan dan analisis data calon.',
     );
     final searchController = TextEditingController();
     String searchQuery = '';
@@ -3474,53 +4165,51 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 candidate.expertiseKeywords.any((k) => k.toLowerCase().contains(q));
           }).toList();
 
-          return AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.person_add_alt_1_rounded, color: OrbitColors.blueHorizon, size: 24),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Cadangan Penambahan Penyelia Bersama (PGC Deliberation)',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 680,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: OrbitSpacing.borderRadiusSm,
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Calon: ${c.candidateName} (${c.candidateId}) • ${c.programmeShortForm}',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF1E3A8A)),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Penyelia Sedia Ada / Dicadangkan: ${c.paper.supervisors.isNotEmpty ? c.paper.supervisors.asMap().entries.map((e) => "${e.value.name} (${c.paper.resolveSupervisorMalayRoleTitleCase(e.value, e.key)})").join(", ") : "Tiada"}',
-                            style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Perakuan penambahan ini akan direkodkan sebagai "PENAMBAHAN PGC" dengan permohonan asal calon dipelihara dalam rekod audit.',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF2563EB), fontStyle: FontStyle.italic),
-                          ),
-                        ],
-                      ),
+          return OrbitWindowModal(
+            title: isMain
+                ? 'Cadangan Pelantikan / Penggantian Penyelia Utama (PGC Deliberation)'
+                : 'Cadangan Penambahan Penyelia Bersama (PGC Deliberation)',
+            subtitle: 'Calon: ${c.candidateName} (${c.candidateId}) • ${c.programmeShortForm}',
+            titleIcon: Icons.person_add_alt_1_rounded,
+            versionBadge: 'PGC DELIBERATION',
+            statusBadge: isMain ? 'Penyelia Utama' : 'Penyelia Bersama',
+            normalMaxWidth: 1040,
+            normalMaxHeight: 820,
+            enableSelectionArea: true,
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(OrbitSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: OrbitSpacing.borderRadiusSm,
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
                     ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Calon: ${c.candidateName} (${c.candidateId}) • ${c.programmeShortForm}',
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF1E3A8A)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Penyelia Sedia Ada / Dicadangkan: ${c.paper.supervisors.isNotEmpty ? c.paper.supervisors.asMap().entries.map((e) => "${e.value.name} (${c.paper.resolveSupervisorMalayRoleTitleCase(e.value, e.key)})").join(", ") : "Tiada"}',
+                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          isMain
+                              ? 'Pelantikan Penyelia Utama baharu oleh PGC. Penyelia sedia ada akan dipindahkan kepada peranan Penyelia Bersama atau digantikan secara rasmi.'
+                              : 'Perakuan penambahan ini akan direkodkan sebagai "PENAMBAHAN PGC" dengan permohonan asal calon dipelihara dalam rekod audit.',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF2563EB), fontStyle: FontStyle.italic),
+                        ),
+                      ],
+                    ),
+                  ),
                     const SizedBox(height: 16),
 
                     // Search Filter Box
@@ -3746,9 +4435,11 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                     ],
 
                     const SizedBox(height: 14),
-                    const Text(
-                      'Justifikasi Penambahan Penyelia Bersama oleh PGC (Mandatori):',
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: Color(0xFF0F172A)),
+                    Text(
+                      isMain
+                          ? 'Justifikasi Pelantikan / Penggantian Penyelia Utama oleh PGC (Mandatori):'
+                          : 'Justifikasi Penambahan Penyelia Bersama oleh PGC (Mandatori):',
+                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: Color(0xFF0F172A)),
                     ),
                     const SizedBox(height: 2),
                     const Text(
@@ -3760,50 +4451,198 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                       controller: justificationController,
                       maxLines: 2,
                       decoration: InputDecoration(
-                        hintText: 'Nyatakan justifikasi akademik penambahan penyelia bersama...',
+                        hintText: isMain
+                            ? 'Nyatakan justifikasi akademik pelantikan penyelia utama...'
+                            : 'Nyatakan justifikasi akademik penambahan penyelia bersama...',
                         errorText: errorMessage,
                         border: const OutlineInputBorder(),
                       ),
                     ),
                   ],
                 ),
+            ),
+            footer: Container(
+              padding: const EdgeInsets.all(OrbitSpacing.md),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Batal')),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    label: Text(isMain ? 'Sahkan Pelantikan Penyelia Utama' : 'Sahkan Penambahan Penyelia Bersama'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isMain ? const Color(0xFF1E3A8A) : OrbitColors.blueHorizon,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    onPressed: () {
+                      final justification = justificationController.text.trim();
+                      if (justification.isEmpty) {
+                        setDialogState(() {
+                          errorMessage = 'Sila masukkan justifikasi perakuan.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(dialogCtx);
+                      if (isMain) {
+                        widget.viewModel.addPgcMainSupervisor(
+                          caseId: c.id,
+                          supervisor: selectedCandidate,
+                          justification: justification,
+                          recordedBy: _getFacultyDeanName(c),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Penyelia Utama (${selectedCandidate.name}) berjaya ditetapkan untuk perakuan PGC.'),
+                            backgroundColor: OrbitColors.success,
+                          ),
+                        );
+                      } else {
+                        widget.viewModel.addPgcCoSupervisor(
+                          caseId: c.id,
+                          supervisor: selectedCandidate,
+                          justification: justification,
+                          recordedBy: _getFacultyDeanName(c),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Penyelia Bersama (${selectedCandidate.name}) berjaya ditambah untuk perakuan PGC.'),
+                            backgroundColor: OrbitColors.success,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Batal')),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                label: const Text('Sahkan Penambahan Penyelia Bersama'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: OrbitColors.blueHorizon,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                ),
-                onPressed: () {
-                  final justification = justificationController.text.trim();
-                  if (justification.isEmpty) {
-                    setDialogState(() {
-                      errorMessage = 'Sila masukkan justifikasi penambahan.';
-                    });
-                    return;
-                  }
-                  Navigator.pop(dialogCtx);
-                  widget.viewModel.addPgcCoSupervisor(
-                    caseId: c.id,
-                    supervisor: selectedCandidate,
-                    justification: justification,
-                    recordedBy: 'Prof. Dr. Ahmad Zakaria (Dean & PGC Chair)',
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Penyelia Bersama (${selectedCandidate.name}) berjaya ditambah untuk perakuan PGC.'),
-                      backgroundColor: OrbitColors.success,
+          );
+        },
+      ),
+    );
+  }
+
+  void _showRemoveSupervisorDialog(BuildContext context, GovernanceCase c, AcademicSupervisor supervisor) {
+    final justificationController = TextEditingController(
+      text: 'Berdasarkan deliberasi PGC, penyelia digugurkan bagi penstrukturan semula kepakaran mengikut keperluan penyelidikan calon.',
+    );
+    String? errorMessage;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return OrbitWindowModal(
+            title: 'Gugurkan Penyelia Ini (PGC Deliberation)',
+            subtitle: 'Calon: ${c.candidateName} (${c.candidateId}) • ${c.programmeShortForm}',
+            titleIcon: Icons.person_remove_rounded,
+            versionBadge: 'PGC DELIBERATION',
+            statusBadge: supervisor.role,
+            normalMaxWidth: 650,
+            normalMaxHeight: 460,
+            enableSelectionArea: true,
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(OrbitSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: OrbitSpacing.borderRadiusSm,
+                      border: Border.all(color: const Color(0xFFFECACA)),
                     ),
-                  );
-                },
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded, size: 28, color: Color(0xFFDC2626)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pengguguran: ${supervisor.name}',
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: Color(0xFF991B1B)),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${supervisor.role} • ${supervisor.affiliationDisplay}',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Justifikasi Pengguguran oleh PGC (Mandatori):',
+                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: Color(0xFF0F172A)),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Justifikasi rasmi ini akan direkodkan dalam risalah minit PGC dan dimajukan kepada MJPAU.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: justificationController,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      hintText: 'Nyatakan sebab pengguguran penyelia ini...',
+                      errorText: errorMessage,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+            footer: Container(
+              padding: const EdgeInsets.all(OrbitSpacing.md),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Batal')),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.person_remove_rounded, size: 16),
+                    label: const Text('Sahkan Pengguguran Penyelia'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFDC2626),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    onPressed: () {
+                      final justification = justificationController.text.trim();
+                      if (justification.isEmpty) {
+                        setDialogState(() {
+                          errorMessage = 'Sila masukkan justifikasi pengguguran.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(dialogCtx);
+                      widget.viewModel.removePgcSupervisor(
+                        caseId: c.id,
+                        supervisorName: supervisor.name,
+                        justification: justification,
+                        recordedBy: _getFacultyDeanName(c),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Penyelia ${supervisor.name} telah digugurkan dari kertas perakuan PGC.'),
+                          backgroundColor: const Color(0xFFDC2626),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
           );
         },
       ),
@@ -4132,64 +4971,82 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
 
     showDialog(
       context: context,
-      builder: (dialogCtx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: OrbitSpacing.borderRadiusLg),
-        child: Container(
-          width: 720,
+      builder: (dialogCtx) => OrbitWindowModal(
+        title: 'ACADEMIC PROFILE DOSSIER — $name',
+        subtitle: '$institution · $expertise',
+        titleIcon: Icons.account_box_rounded,
+        versionBadge: cvVersion ?? 'CV V01',
+        statusBadge: isExternal ? 'External Academic' : 'Internal OUM',
+        statusBadgeVariant: isExternal ? OrbitBadgeVariant.warning : OrbitBadgeVariant.primary,
+        normalMaxWidth: 1080,
+        normalMaxHeight: 780,
+        enableSelectionArea: true,
+        onClose: () => Navigator.pop(dialogCtx),
+        footer: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F172A),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+              child: const Text('Tutup (Close Snapshot)'),
+            ),
+          ],
+        ),
+        body: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: OrbitSpacing.borderRadiusLg,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: OrbitColors.blueHorizon.withValues(alpha: 0.1),
-                        borderRadius: OrbitSpacing.borderRadiusMd,
-                      ),
-                      child: const Icon(Icons.account_box_rounded, color: OrbitColors.blueHorizon, size: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: OrbitColors.blueHorizon.withValues(alpha: 0.1),
+                      borderRadius: OrbitSpacing.borderRadiusMd,
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Text(
-                                'ACADEMIC PROFILE SNAPSHOT',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: 0.3),
-                              ),
-                              const Spacer(),
-                              const OrbitBadge(
-                                label: 'CV VERIFIED',
-                                variant: OrbitBadgeVariant.success,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            name,
-                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: OrbitColors.blueHorizon),
-                          ),
-                          Text(
-                            '$role • $institution',
-                            style: const TextStyle(fontSize: 14, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
-                          ),
-                        ],
-                      ),
+                    child: const Icon(Icons.account_box_rounded, color: OrbitColors.blueHorizon, size: 28),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              'ACADEMIC PROFILE SNAPSHOT',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: 0.3),
+                            ),
+                            const Spacer(),
+                            const OrbitBadge(
+                              label: 'CV VERIFIED',
+                              variant: OrbitBadgeVariant.success,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          name,
+                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: OrbitColors.blueHorizon),
+                        ),
+                        Text(
+                          '$role • $institution',
+                          style: const TextStyle(fontSize: 14, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
 
                 const Divider(height: 24, thickness: 1, color: Color(0xFFE2E8F0)),
 
@@ -4323,7 +5180,6 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -4336,147 +5192,11 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
     String? verifiedBy,
     String? verifiedDate,
   }) {
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: OrbitSpacing.borderRadiusLg),
-        child: Container(
-          width: 800,
-          height: 650,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: OrbitSpacing.borderRadiusLg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFDC2626), size: 28),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'DOKUMEN RASMI: KURIKULUM VITAE ($cvVersion)',
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                        ),
-                        Text(
-                          '$academicName • $institution',
-                          style: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const OrbitBadge(
-                    label: 'AUTHENTICATED EVIDENCE',
-                    variant: OrbitBadgeVariant.success,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(dialogCtx),
-                  ),
-                ],
-              ),
-
-              const Divider(height: 20, thickness: 1, color: Color(0xFFE2E8F0)),
-
-              // Document Sheet Body
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFAFAFA),
-                    borderRadius: OrbitSpacing.borderRadiusMd,
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Column(
-                            children: [
-                              Text(
-                                academicName.toUpperCase(),
-                                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 0.5),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                institution,
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                          ),
-                        ),
-                        const Divider(thickness: 1.5, color: Color(0xFF0F172A)),
-                        const SizedBox(height: 12),
-                        const Text(
-                          '1.0 KELAYAKAN AKADEMIK & PROFESIONAL',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          '• Doctor of Philosophy (PhD) in Discipline, Top Accredited Institution\n• Master of Science / Arts by Research\n• Bachelor of Science / Arts (First Class / Upper Second)',
-                          style: TextStyle(fontSize: 14, height: 1.5, color: Color(0xFF334155)),
-                        ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          '2.0 PENGALAMAN PENYELIAAN PASCASISWAZAH',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          '• Telah melahirkan graduan PhD dan Master secara Penyelidikan.\n• Berpengalaman luas dalam penyeliaan utama dan bersama merentasi universiti awam & swasta.\n• Tiada rekod pelanggaran etika atau penarikan pelantikan.',
-                          style: TextStyle(fontSize: 14, height: 1.5, color: Color(0xFF334155)),
-                        ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          '3.0 PERAKUAN INTEGRITI & PENGESAHAN URUS SETIA',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Dokumen CV ini telah disahkan ketulenannya oleh ${verifiedBy ?? "Encik Hafiz bin Yusof (Secretariat)"} pada ${verifiedDate ?? "25 Sep 2026"}. Segala maklumat memenuhi keperluan Pekeliling Tadbir Urus Pengajian Siswazah OUM.',
-                          style: const TextStyle(fontSize: 13.5, height: 1.4, color: Color(0xFF334155), fontStyle: FontStyle.italic),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              // Footer
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Rujukan Fail: $cvUrl',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pop(dialogCtx),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F172A),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                    ),
-                    child: const Text('Tutup Dokumen'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    AssessorCvViewerModal.show(
+      context,
+      name: academicName,
+      institution: institution,
+      cvFileName: cvUrl.isNotEmpty ? cvUrl : null,
     );
   }
 
@@ -4527,7 +5247,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
           children: [
             Icon(Icons.gavel_rounded, color: OrbitColors.blueHorizon, size: 24),
             SizedBox(width: 8),
-            Text('Penutupan Sesi Deliberasi PGC (Cycle 09/2026)'),
+            Text('PGC Deliberation Session Closure (Cycle 09/2026)'),
           ],
         ),
         content: SizedBox(
@@ -4537,7 +5257,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Ringkasan Keputusan Deliberasi PGC Fakulti Pendidikan (FoE):',
+                'Summary of PGC Deliberation Decisions:',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
               const SizedBox(height: 12),
@@ -4545,13 +5265,13 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  _buildClosureMetricTile('Jumlah Kes', '$totalCases', const Color(0xFF0F172A), Icons.assignment_outlined),
-                  _buildClosureMetricTile('Diperakukan', '$diperakukan', const Color(0xFF16A34A), Icons.check_circle_outline_rounded),
-                  _buildClosureMetricTile('Pindaan', '$diperakukanDenganPindaan', const Color(0xFF0D9488), Icons.edit_note_rounded),
-                  _buildClosureMetricTile('Ditangguhkan', '$ditangguhkan', const Color(0xFFD97706), Icons.pause_circle_outline_rounded),
-                  _buildClosureMetricTile('Tidak Diperakukan', '$tidakDiperakukan', const Color(0xFFDC2626), Icons.cancel_outlined),
+                  _buildClosureMetricTile('Total Cases', '$totalCases', const Color(0xFF0F172A), Icons.assignment_outlined),
+                  _buildClosureMetricTile('Endorsed', '$diperakukan', const Color(0xFF16A34A), Icons.check_circle_outline_rounded),
+                  _buildClosureMetricTile('With Amendments', '$diperakukanDenganPindaan', const Color(0xFF0D9488), Icons.edit_note_rounded),
+                  _buildClosureMetricTile('Deferred', '$ditangguhkan', const Color(0xFFD97706), Icons.pause_circle_outline_rounded),
+                  _buildClosureMetricTile('Not Endorsed', '$tidakDiperakukan', const Color(0xFFDC2626), Icons.cancel_outlined),
                   _buildClosureMetricTile(
-                    'Pending / Belum Diputuskan',
+                    'Pending Decision',
                     '$pendingCount',
                     pendingCount > 0 ? const Color(0xFFDC2626) : const Color(0xFF64748B),
                     Icons.pending_actions_rounded,
@@ -4576,14 +5296,14 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                           Icon(Icons.block_rounded, size: 18, color: Color(0xFFDC2626)),
                           SizedBox(width: 8),
                           Text(
-                            'PENUTUPAN SESI DISEKAT (BLOCKED)',
+                            'SESSION CLOSURE BLOCKED',
                             style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: Color(0xFF991B1B)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Terdapat $pendingCount kes yang belum diputuskan (${pendingCases.map((p) => p.candidateName).join(', ')}). Semua kes berjadual mesti diputuskan (Diperakukan, Diperakukan dengan Pindaan, Ditangguhkan, atau Tidak Diperakukan) sebelum sesi deliberasi PGC boleh ditutup.',
+                        'There are $pendingCount undecided cases (${pendingCases.map((p) => p.candidateName).join(', ')}). All scheduled cases must be decided (Endorsed, Endorsed with Amendments, Deferred, or Not Endorsed) before closing PGC deliberation.',
                         style: const TextStyle(fontSize: 11.5, color: Color(0xFF7F1D1D), height: 1.35),
                       ),
                     ],
@@ -4603,7 +5323,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Kes yang layak akan dimasukkan ke dalam draf Kertas MJPAU untuk penghantaran kepada Urus Setia MJPAU.',
+                          'Eligible cases will be staged into the draft MJPAU Master Committee Paper for submission to MJPAU Secretariat.',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF15803D)),
                         ),
                       ),
@@ -4615,10 +5335,10 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
           ElevatedButton.icon(
             icon: const Icon(Icons.send_rounded, size: 16),
-            label: Text(isBlocked ? 'Selesaikan Semua Keputusan Kes' : 'Jana Kertas MJPAU (Generate MJPAU Paper)'),
+            label: Text(isBlocked ? 'Resolve All Case Decisions' : 'Generate MJPAU Paper'),
             style: ElevatedButton.styleFrom(
               backgroundColor: isBlocked ? const Color(0xFF94A3B8) : OrbitColors.blueHorizon,
               foregroundColor: Colors.white,
@@ -4662,7 +5382,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Sesi Deliberasi PGC Fakulti Pendidikan (FoE) Ditutup & Dikunci',
+                'PGC Deliberation Session Closed & Locked',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Color(0xFF334155)),
               ),
               const SizedBox(height: 10),
@@ -4677,12 +5397,12 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Kertas kerja PGC telah dikunci sebagai rekod snapshot rasmi. Draf Kertas MJPAU ${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)} (V01) telah berjaya dijana mengikut templat rasmi OUM.',
+                      'PGC Master Paper has been locked as an official immutable snapshot record. Draft MJPAU Paper ${GovernanceMeetingHelper.formatMeetingNumber(widget.viewModel.activeMjpauCycleCode)} (V01) has been generated according to university standards.',
                       style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E293B), height: 1.4),
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Sebanyak $readyCount kes yang layak dimasukkan ke dalam draf Kertas MJPAU untuk penghantaran kepada Urus Setia MJPAU.',
+                      'A total of $readyCount eligible cases have been included in the MJPAU paper for transmission to the MJPAU Secretariat.',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF2563EB)),
                     ),
                   ],
@@ -4694,7 +5414,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
         actions: [
           OutlinedButton.icon(
             icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: const Text('Kembali ke Pusat Tadbir Urus (Return to Governance Centre)'),
+            label: const Text('Return to Governance Centre'),
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF475569),
               side: const BorderSide(color: Color(0xFFCBD5E1)),
@@ -4708,7 +5428,7 @@ class _OrbitPresentationViewState extends State<OrbitPresentationView> {
           ),
           ElevatedButton.icon(
             icon: const Icon(Icons.description_rounded, size: 16),
-            label: const Text('Lihat Kertas Draf MJPAU (View Generated MJPAU Paper)'),
+            label: const Text('View Generated MJPAU Paper'),
             style: ElevatedButton.styleFrom(
               backgroundColor: OrbitColors.blueHorizon,
               foregroundColor: Colors.white,
@@ -4816,58 +5536,21 @@ class _ReplaceExaminerDialogState extends State<_ReplaceExaminerDialog> {
           c.expertise.toLowerCase().contains(q);
     }).toList();
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: OrbitSpacing.borderRadiusLg),
-      child: Container(
-        width: 850,
-        height: 750,
-        padding: const EdgeInsets.all(24),
+    return OrbitWindowModal(
+      title: 'Ganti Pemeriksa Viva Voce — ${widget.currentExaminer.roleLabel}',
+      subtitle: 'Calon: ${widget.currentCase.candidateName} (${widget.currentCase.candidateId}) • ${widget.isInternalSlot ? "Slot Pemeriksa Dalam (OUM)" : "Slot Pemeriksa Luar"}',
+      titleIcon: Icons.swap_horiz_rounded,
+      statusBadge: widget.isInternalSlot ? 'Slot Dalaman (OUM)' : 'Slot Pemeriksa Luar',
+      statusBadgeVariant: OrbitBadgeVariant.warning,
+      normalMaxWidth: 1080,
+      normalMaxHeight: 820,
+      enableSelectionArea: true,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: OrbitSpacing.borderRadiusMd,
-                  ),
-                  child: const Icon(Icons.swap_horiz_rounded, color: Color(0xFFD97706), size: 24),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ganti Pemeriksa Viva Voce — ${widget.currentExaminer.roleLabel}',
-                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Calon: ${widget.currentCase.candidateName} (${widget.currentCase.candidateId}) • ${widget.isInternalSlot ? "Slot Pemeriksa Dalam (OUM)" : "Slot Pemeriksa Luar"}',
-                        style: const TextStyle(fontSize: 13, color: OrbitColors.textMuted, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const Divider(height: 20),
-
-            // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Current Proposed Examiner Card
+            // Current Proposed Examiner Card
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -5070,39 +5753,35 @@ class _ReplaceExaminerDialogState extends State<_ReplaceExaminerDialog> {
                   ],
                 ),
               ),
+      footer: Container(
+        padding: const EdgeInsets.all(OrbitSpacing.md),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Batal'),
             ),
-            const Divider(height: 20),
-
-            // Footer Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Batal'),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.check_rounded, size: 16),
-                  label: const Text('Sahkan Penggantian Pemeriksa (PGC)'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD97706),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-                  ),
-                  onPressed: _canSubmit
-                      ? () {
-                          widget.onConfirm(
-                            _selectedCandidate!,
-                            _selectedReason,
-                            _justificationController.text.trim().isEmpty ? null : _justificationController.text.trim(),
-                          );
-                          Navigator.of(context).pop();
-                        }
-                      : null,
-                ),
-              ],
+            const SizedBox(width: 12),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 16),
+              label: const Text('Sahkan Penggantian Pemeriksa (PGC)'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD97706),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+              onPressed: _canSubmit
+                  ? () {
+                      widget.onConfirm(
+                        _selectedCandidate!,
+                        _selectedReason,
+                        _justificationController.text.trim().isEmpty ? null : _justificationController.text.trim(),
+                      );
+                      Navigator.of(context).pop();
+                    }
+                  : null,
             ),
           ],
         ),
