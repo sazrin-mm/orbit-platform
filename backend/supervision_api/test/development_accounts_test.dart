@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:orbit_registration/registration_rules.dart';
 import 'package:orbit_supervision_api/src/account_database.dart';
 import 'package:orbit_supervision_api/src/database.dart';
 import 'package:orbit_supervision_api/src/database_config.dart';
@@ -10,6 +11,19 @@ import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('registration accepts OUM email by category and normalizes local mobile numbers', () {
+    for (final category in ['admin', 'student', 'staff']) {
+      expect(validRegistrationEmail('demo@OUM.EDU.MY', category), isTrue);
+      expect(validRegistrationEmail('demo@example.com', category), isFalse);
+      expect(validRegistrationEmail('demo@oum.edu.my.example.com', category), isFalse);
+    }
+    expect(validRegistrationEmail('demo@example.com', 'external'), isTrue);
+    expect(validRegistrationEmail('demo@oum.edu.my', 'external'), isTrue);
+    expect(normalizeMalaysianMobile('012-345 6789'), '+60123456789');
+    expect(normalizeMalaysianMobile('+60 11 2345 6789'), '+601123456789');
+    expect(normalizeMalaysianMobile('+12025550101'), isNull);
+    expect(normalizeMalaysianMobile('011-234 5678'), isNull);
+  });
   test('bcrypt hashes verify in a worker isolate', () async {
     final password = newSessionSecret();
     final hash = await hashAccountPassword(password);
@@ -78,14 +92,14 @@ void main() {
       final registration = {
         'fullName': 'Synthetic UAT Applicant',
         'username': username,
-        'email': '$username@orbit.test',
+        'email': '$username@oum.edu.my',
         'password': initial,
         'confirm': initial,
-        'contact': '+12025550155',
+        'contact': '012-345 6789',
         'category': 'student',
         'claimedId': 'SYN-ORB-CAND-02',
-        'facultyDepartment': 'Synthetic Faculty of Computing',
-        'programme': 'Synthetic Doctoral Programme',
+        'facultyDepartment': 'FBM',
+        'programme': 'Doctor of Business Administration (DBA)',
       };
       expect(
         (await call(
@@ -95,6 +109,16 @@ void main() {
         )).status,
         400,
       );
+      for (final invalid in [
+        {'email': '$username@example.com', 'category': 'admin'},
+        {'contact': '+12025550155'},
+        {'facultyDepartment': 'FSSH'},
+      ]) {
+        expect(
+          (await call('POST', 'register', body: {...registration, ...invalid})).status,
+          400,
+        );
+      }
       expect((await call('POST', 'register', body: registration)).status, 201);
       expect((await call('POST', 'register', body: registration)).status, 409);
       final persisted = (await pool.execute(
@@ -112,11 +136,11 @@ void main() {
       expect((signed.data['profile'] as Map)['role'], 'member');
       expect(
         (signed.data['profile'] as Map)['programme'],
-        'Synthetic Doctoral Programme',
+        'Doctor of Business Administration (DBA)',
       );
       expect(
         (signed.data['profile'] as Map)['facultyDepartment'],
-        'Synthetic Faculty of Computing',
+        'FBM',
       );
       expect(
         (await call('GET', 'workspace', token: token)).data['items'],

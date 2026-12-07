@@ -126,11 +126,18 @@ under the current user's private temporary directory. The one-time file
 contains synthetic initial passwords. Move them into your password manager.
 The seed checks the existing synthetic candidature and supervisor bindings.
 
-Self-registration accepts fictional `.test` addresses and reserved scenario
-phone numbers. It grants the restricted member role, even if a user claims a
-synthetic student or staff ID. There is no automated institutional verification,
-email delivery, or role promotion. The development administrator assigns demo
-roles in PostgreSQL through the seed and the seed writes audit records.
+Apply migration `005_registration_contact_and_category.sql` to the development
+database before deploying the updated registration service. It preserves
+existing account values and allows the new registration category and formats.
+
+Use fictional registration details. Student, Staff, and Admin requests require
+an `@oum.edu.my` address. External Applicant requests accept any valid email
+domain. Registration accepts Malaysian mobile numbers and stores them in
+`+60` format. Faculty and programme are optional self-reported selections.
+All self-registrations receive the restricted member role. Admin requests
+require separate approval. The service does not verify email ownership or send
+email. The development administrator assigns demo roles through the seed, which
+writes audit records.
 
 Sessions are opaque bearer values kept in Flutter memory; PostgreSQL holds
 only their digests. Remember Me extends session validity from 2 to 24 hours.

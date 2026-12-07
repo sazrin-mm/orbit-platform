@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:bcrypt/bcrypt.dart';
 import 'package:crypto/crypto.dart';
+import 'package:orbit_registration/registration_rules.dart';
 import 'package:postgres/postgres.dart';
 
 import 'health.dart';
@@ -54,11 +55,7 @@ final class DevelopmentAccounts {
       'category, verified_identifier, supervision_reference, '
       'reported_faculty_department, reported_programme';
   static const _passwordHashIndex = 13;
-  static final _email = RegExp(
-    r'^[a-z0-9][a-z0-9._+-]*@(?:[a-z0-9-]+\.)+test$',
-  );
   static final _username = RegExp(r'^[a-z][a-z0-9_.-]{2,31}$');
-  static final _phone = RegExp(r'^\+120255501[0-9]{2}$');
   static final _syntheticId = RegExp(r'^SYN-[A-Z0-9-]{2,35}$');
 
   Future<HealthResponse> dispatch(
@@ -159,7 +156,7 @@ final class DevelopmentAccounts {
     final name = _value(body, 'fullName');
     final email = _value(body, 'email', max: 254).toLowerCase();
     final username = _value(body, 'username', max: 32).toLowerCase();
-    final contact = _value(body, 'contact');
+    final contact = normalizeMalaysianMobile(_value(body, 'contact'));
     final category = _value(body, 'category');
     final claimed = _value(body, 'claimedId').toUpperCase();
     final faculty = body.containsKey('facultyDepartment')
@@ -170,14 +167,17 @@ final class DevelopmentAccounts {
         : '';
     final password = _value(body, 'password', trim: false);
     if (name.length < 2 ||
-        !_email.hasMatch(email) ||
+        !validRegistrationEmail(email, category) ||
         !_username.hasMatch(username) ||
         fixturePersonaIds.contains(username) ||
         email.endsWith('@personas.orbit.test') ||
         username.startsWith('demo_') ||
         username.startsWith('syn-') ||
-        !_phone.hasMatch(contact) ||
-        !const {'general', 'student', 'staff', 'external'}.contains(category) ||
+        contact == null ||
+        !const {'admin', 'student', 'staff', 'external'}.contains(category) ||
+        (faculty.isNotEmpty && !registrationFaculties.containsKey(faculty)) ||
+        (programme.isNotEmpty &&
+            !(registrationFaculties[faculty]?.$2.contains(programme) ?? false)) ||
         (claimed.isNotEmpty && !_syntheticId.hasMatch(claimed)) ||
         ((category == 'student' || category == 'staff') && claimed.isEmpty) ||
         !validPassword(password) ||
@@ -385,8 +385,10 @@ final class DevelopmentAccounts {
   ) async {
     _fields(body, {'displayName', 'contact'});
     final name = _value(body, 'displayName');
-    final contact = _value(body, 'contact');
-    if (name.length < 2 || !_phone.hasMatch(contact))
+    final rawContact = _value(body, 'contact');
+    final contact = normalizeMalaysianMobile(rawContact) ??
+        (legacyScenarioContact.hasMatch(rawContact) ? rawContact : null);
+    if (name.length < 2 || contact == null)
       throw const AuthFailure(400, 'invalid_fields');
     return _pool.runTx((tx) async {
       final account = await _authenticated(authorization, tx);

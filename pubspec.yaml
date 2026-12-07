@@ -39,6 +39,8 @@ dependencies:
   pdf: ^3.13.0
   archive: ^4.0.9
   http: ^1.6.0
+  orbit_registration:
+    path: packages/orbit_registration
 
 dev_dependencies:
   flutter_test:

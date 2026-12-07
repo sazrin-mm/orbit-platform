@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:orbit_registration/registration_rules.dart';
 
 import '../../config/institution_config.dart';
 import '../../design_system/orbit_theme.dart';
@@ -128,26 +129,25 @@ class _DevelopmentAccountAppState extends State<DevelopmentAccountApp> {
       return openWorkspace(profile, (_) => _accountPage(), _signOut);
     }
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       title: 'ORBIT – OUM Graduate Centre',
       theme: OrbitTheme.lightTheme,
       builder: OrbitTheme.textScaleBuilder,
       home: _profile == null
           ? (_registration
                 ? _AccountForm(
-                    title: 'Create a synthetic account',
-                    submitLabel: 'Create Account',
-                    description: 'Use fictional details and a .test address. No verification email is sent. Self-registration provides account access only.',
+                    title: 'Create your ORBIT account',
+                    submitLabel: 'Create account',
+                    description: 'Use fictional details for this development account. Workspace access requires separate approval.',
                     fields: const [
                       ('fullName', 'Full name'),
                       ('email', 'Email address'),
                       ('username', 'Username'),
-                      ('contact', 'Synthetic contact (+120255501xx)'),
+                      ('contact', 'Mobile number'),
                       (
                         'claimedId',
                         'Synthetic student or staff ID, if applicable',
                       ),
-                      ('facultyDepartment', 'Faculty or department (optional)'),
-                      ('programme', 'Programme (optional)'),
                       ('password', 'Password'),
                       ('confirm', 'Confirm password'),
                     ],
@@ -301,22 +301,32 @@ class _AccountForm extends StatefulWidget {
 
 class _AccountFormState extends State<_AccountForm> {
   final _form = GlobalKey<FormState>();
+  final _emailField = GlobalKey<FormFieldState<String>>();
+  static final _programmeCode = RegExp(r'^(.*?) \(((?:[^()]|\([^()]*\))+)\)$');
+  static const _facultyColors = {
+    'FBM': Color(0xFF244C90),
+    'FSSH': Color(0xFF903954),
+    'FoE': Color(0xFF306238),
+    'FTAS': Color(0xFF81511B),
+    'FCA': Color(0xFF12666B),
+  };
   late final _controllers = {
     for (final (key, _) in widget.fields)
       key: TextEditingController(text: widget.initial[key]),
   };
-  String _category = 'general';
+  String? _category;
+  String? _faculty;
+  String? _programme;
   String? _message;
   bool _busy = false;
+
+  bool get _showAffiliation => _category == 'student' || _category == 'external';
 
   bool _secret(String key) =>
       const {'current', 'password', 'confirm'}.contains(key);
 
   String? _validate(String key, String? raw) {
     final value = raw ?? '';
-    if (key == 'facultyDepartment' || key == 'programme') {
-      return value.length <= 100 ? null : 'Use at most 100 characters.';
-    }
     if (key == 'claimedId') {
       if (value.trim().isEmpty) {
         return _category == 'student' || _category == 'staff'
@@ -329,10 +339,13 @@ class _AccountFormState extends State<_AccountForm> {
           : 'Use a synthetic ID beginning with SYN-.';
     }
     if (value.trim().isEmpty) return 'Required.';
-    if (key == 'email' &&
-        !RegExp(r'^[^@\s]+@[^@\s]+\.test$')
-            .hasMatch(value.trim().toLowerCase())) {
-      return 'Enter a synthetic .test email address.';
+    if (key == 'email') {
+      if (!validRegistrationEmail(value, 'external')) {
+        return 'Enter a valid email address.';
+      }
+      if (_category != null && !validRegistrationEmail(value, _category!)) {
+        return 'Change this to an @oum.edu.my email address to continue.';
+      }
     }
     if (key == 'username' &&
         !RegExp(r'^[a-z][a-z0-9_.-]{2,31}$')
@@ -340,8 +353,9 @@ class _AccountFormState extends State<_AccountForm> {
       return 'Use 3–32 letters, digits, dots, hyphens or underscores, starting with a letter.';
     }
     if (key == 'contact' &&
-        !RegExp(r'^\+120255501[0-9]{2}$').hasMatch(value.trim())) {
-      return 'Use a fictional number from +12025550100 to +12025550199.';
+        normalizeMalaysianMobile(value) == null &&
+        (widget.registration || !legacyScenarioContact.hasMatch(value.trim()))) {
+      return 'Enter a Malaysian mobile number beginning with 01 or +601.';
     }
     if (key == 'password' &&
         (value.runes.length < 12 || utf8.encode(value).length > 72)) {
@@ -362,7 +376,9 @@ class _AccountFormState extends State<_AccountForm> {
     try {
       await widget.submit({
         for (final entry in _controllers.entries) entry.key: entry.value.text,
-        if (widget.registration) 'category': _category,
+        if (widget.registration) 'category': _category!,
+        if (_faculty case final faculty?) 'facultyDepartment': faculty,
+        if (_programme case final programme?) 'programme': programme,
       });
       if (mounted) setState(() => _message = 'Changes saved.');
     } on AccountApiException catch (error) {
@@ -390,72 +406,288 @@ class _AccountFormState extends State<_AccountForm> {
     super.dispose();
   }
 
-  Widget _card() => OrbitCard(
-    title: widget.title,
-    subtitle: widget.description,
-    child: Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.registration)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: DropdownButtonFormField<String>(
-                initialValue: _category,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Requested user category',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'general', child: Text('General')),
-                  DropdownMenuItem(value: 'student', child: Text('Student')),
-                  DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                  DropdownMenuItem(
-                    value: 'external',
-                    child: Text('External applicant'),
-                  ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _category = value ?? 'general'),
+  Widget _field(String key, String label) => TextFormField(
+    key: key == 'email' ? _emailField : null,
+    controller: _controllers[key],
+    enabled: !_busy,
+    obscureText: _secret(key),
+    autocorrect: false,
+    enableSuggestions: !_secret(key),
+    autovalidateMode: key == 'email'
+        ? AutovalidateMode.onUserInteraction
+        : AutovalidateMode.disabled,
+    keyboardType: switch (key) {
+      'email' => TextInputType.emailAddress,
+      'contact' => TextInputType.phone,
+      _ => TextInputType.text,
+    },
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: switch (key) {
+        'email' when _category != null && _category != 'external' =>
+          'Use your @oum.edu.my email address.',
+        'contact' when widget.registration => 'Use 01 or +601 format.',
+        _ => null,
+      },
+    ),
+    validator: (value) => _validate(key, value),
+  );
+
+  void _selectCategory(String? value) {
+    setState(() {
+      _category = value;
+      if (!_showAffiliation) {
+        _faculty = null;
+        _programme = null;
+      }
+    });
+    if (_controllers['email']!.text.trim().isNotEmpty) {
+      _emailField.currentState?.validate();
+    }
+  }
+
+  (String, String?) _programmeLabel(String programme) {
+    final parts = _programmeCode.firstMatch(programme);
+    return (parts?.group(1) ?? programme, parts?.group(2));
+  }
+
+  Color? _programmeColor(String programme) => switch (programme.split(' ').first) {
+    'Doctor' => const Color(0xFF663D96),
+    'Master' || 'Sarjana' => const Color(0xFF205692),
+    'Postgraduate' => const Color(0xFF80520C),
+    _ => null,
+  };
+
+  Widget _option(
+    (String, String?) option, {
+    Color? badgeColor,
+    bool selected = false,
+  }) {
+    final (name, code) = option;
+    final text = Text(
+      name,
+      maxLines: selected ? 1 : null,
+      overflow: selected ? TextOverflow.ellipsis : null,
+    );
+    if (code == null) return text;
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = badgeColor ?? colors.onSecondaryContainer;
+    final background = badgeColor == null
+        ? colors.secondaryContainer
+        : Color.alphaBlend(badgeColor.withValues(alpha: 0.11), colors.surface);
+    return Row(
+      children: [
+        Expanded(child: text),
+        const SizedBox(width: 10),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Text(
+              code,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w700,
               ),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _dropdown({
+    Key? key,
+    required String label,
+    required String? value,
+    required Map<String, (String, String?)> options,
+    required ValueChanged<String?> onChanged,
+    Color? Function(String)? badgeColor,
+    String? hint,
+    FormFieldValidator<String>? validator,
+  }) => DropdownButtonFormField<String>(
+    key: key,
+    initialValue: value,
+    isExpanded: true,
+    itemHeight: null,
+    decoration: InputDecoration(labelText: label, helperText: hint),
+    selectedItemBuilder: (context) => [
+      for (final option in options.entries)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _option(
+            option.value,
+            badgeColor: badgeColor?.call(option.key),
+            selected: true,
+          ),
+        ),
+    ],
+    items: [
+      for (final option in options.entries)
+        DropdownMenuItem(
+          value: option.key,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: _option(option.value, badgeColor: badgeColor?.call(option.key)),
+          ),
+        ),
+    ],
+    validator: validator,
+    onChanged: _busy || options.isEmpty ? null : onChanged,
+  );
+
+  List<Widget> _affiliationFields() {
+    final programmes = registrationFaculties[_faculty]?.$2 ?? const <String>[];
+    return [
+      _dropdown(
+        label: 'Faculty (optional)',
+        badgeColor: (faculty) => _facultyColors[faculty],
+        value: _faculty ?? '',
+        options: {
+          '': ('No faculty selected', null),
+          for (final entry in registrationFaculties.entries)
+            entry.key: (entry.value.$1, entry.key),
+        },
+        onChanged: (value) => setState(() {
+          _faculty = value == '' ? null : value;
+          _programme = null;
+        }),
+      ),
+      _dropdown(
+        key: ValueKey(_faculty),
+        label: 'Programme (optional)',
+        badgeColor: _programmeColor,
+        value: programmes.isEmpty ? null : _programme ?? '',
+        options: {
+          if (programmes.isNotEmpty) '': ('No programme selected', null),
+          for (final programme in programmes)
+            programme: _programmeLabel(programme),
+        },
+        onChanged: (value) => setState(() {
+          _programme = value == '' ? null : value;
+        }),
+        hint: _faculty == null
+            ? 'Select a faculty first.'
+            : programmes.isEmpty
+            ? 'Programme choices are not available for this faculty yet.'
+            : null,
+      ),
+    ];
+  }
+
+  Widget _section(String title, List<Widget> fields) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(title, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 16),
+      ...fields.map((field) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: field,
+      )),
+    ],
+  );
+
+  Widget _formBody() => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.registration) ...[
+          _section('Personal details', [
+            _dropdown(
+              label: 'Requested user category',
+              value: _category,
+              options: const {
+                'admin': ('Admin', null),
+                'student': ('Student', null),
+                'staff': ('Staff', null),
+                'external': ('External applicant', null),
+              },
+              onChanged: _selectCategory,
+              validator: (value) =>
+                  value == null ? 'Select a user category.' : null,
+            ),
+            for (final (key, label) in widget.fields)
+              if (!const {'username', 'password', 'confirm'}.contains(key))
+                _field(key, label),
+          ]),
+          if (_showAffiliation) ...[
+            const Divider(height: 32),
+            _section('Academic affiliation', _affiliationFields()),
+          ],
+          const Divider(height: 32),
+          _section('Sign-in details', [
+            for (final (key, label) in widget.fields)
+              if (const {'username', 'password', 'confirm'}.contains(key))
+                _field(key, label),
+          ]),
+        ] else
           for (final (key, label) in widget.fields)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: TextFormField(
-                controller: _controllers[key],
-                obscureText: _secret(key),
-                autocorrect: false,
-                enableSuggestions: !_secret(key),
-                decoration: InputDecoration(labelText: label),
-                validator: (value) => _validate(key, value),
-              ),
+              child: _field(key, label),
             ),
-          if (_message case final message?)
-            Semantics(liveRegion: true, child: Text(message)),
-          FilledButton(
-            onPressed: _busy ? null : _submit,
-            child: Text(widget.submitLabel),
+        if (_message case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Semantics(liveRegion: true, child: Text(message)),
           ),
-          if (widget.onBack != null)
-            TextButton(
-              onPressed: _busy ? null : widget.onBack,
-              child: const Text('Back to sign in'),
-            ),
-        ],
-      ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(_busy && widget.registration ? 'Creating account…' : widget.submitLabel),
+        ),
+      ],
     ),
   );
 
   @override
-  Widget build(BuildContext context) => widget.registration
-      ? Scaffold(
-          appBar: AppBar(title: const Text('ORBIT – OUM Graduate Centre')),
-          body: _AccountBody(child: _card()),
-        )
-      : _card();
+  Widget build(BuildContext context) {
+    if (!widget.registration) {
+      return OrbitCard(
+        title: widget.title,
+        subtitle: widget.description,
+        child: _formBody(),
+      );
+    }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        title: const Text('ORBIT  |  OUM Graduate Centre'),
+      ),
+      body: _AccountBody(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _busy ? null : widget.onBack,
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Back to sign in'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            OrbitCard(
+              title: widget.title,
+              subtitle: widget.description,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: _formBody(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ProfilePage extends StatelessWidget {
@@ -507,7 +739,7 @@ class _ProfilePage extends StatelessWidget {
           },
           fields: const [
             ('displayName', 'Display name'),
-            ('contact', 'Synthetic contact number'),
+            ('contact', 'Mobile number'),
           ],
           submit: (fields) => save(
             fields['displayName'] as String,

@@ -283,6 +283,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "9.5.0"
+  orbit_registration:
+    dependency: "direct main"
+    description:
+      path: "packages/orbit_registration"
+      relative: true
+    source: path
+    version: "0.1.0"
   package_config:
     dependency: transitive
     description:

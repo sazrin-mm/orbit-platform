@@ -129,11 +129,151 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
-      expect(find.text('Create a synthetic account'), findsOneWidget);
+      expect(find.text('Create your ORBIT account'), findsOneWidget);
       expect(
-        find.textContaining('No verification email is sent'),
+        find.textContaining('Workspace access requires separate approval'),
         findsOneWidget,
       );
+      Finder dropdown(String label) => find.descendant(
+        of: find.ancestor(
+          of: find.text(label),
+          matching: find.byType(DropdownButtonFormField<String>),
+        ),
+        matching: find.byType(DropdownButton<String>),
+      );
+      await tester.tap(dropdown('Requested user category'));
+      await tester.pumpAndSettle();
+      expect(find.text('Admin'), findsOneWidget);
+      expect(find.text('General'), findsNothing);
+      await tester.tap(find.text('Admin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Academic affiliation'), findsNothing);
+      expect(find.text('Use your @oum.edu.my email address.'), findsOneWidget);
+      final email = find.widgetWithText(TextFormField, 'Email address');
+      final emailError = find.text(
+        'Change this to an @oum.edu.my email address to continue.',
+      );
+      await tester.enterText(email, 'demo@example.com');
+      await tester.pumpAndSettle();
+      expect(emailError, findsOneWidget);
+      await tester.tap(dropdown('Requested user category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('External applicant').last);
+      await tester.pumpAndSettle();
+      expect(emailError, findsNothing);
+      expect(find.text('Academic affiliation'), findsOneWidget);
+      await tester.tap(dropdown('Requested user category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Staff').last);
+      await tester.pumpAndSettle();
+      expect(emailError, findsOneWidget);
+      expect(find.text('Academic affiliation'), findsNothing);
+      await tester.enterText(email, 'demo@oum.edu.my');
+      await tester.pumpAndSettle();
+      expect(emailError, findsNothing);
+
+      final category = dropdown('Requested user category');
+      await tester.tap(category);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Student').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Academic affiliation'), findsOneWidget);
+
+      final faculty = dropdown('Faculty (optional)');
+      await tester.ensureVisible(faculty);
+      await tester.tap(faculty);
+      await tester.pumpAndSettle();
+      expect(find.text('FBM'), findsOneWidget);
+      Color? badgeColor(String code) =>
+          tester.widget<Text>(find.text(code).last).style?.color;
+      expect(
+        {for (final code in ['FBM', 'FSSH', 'FoE', 'FTAS', 'FCA']) badgeColor(code)},
+        hasLength(5),
+      );
+      await tester.tap(find.text('Faculty of Business & Management').last);
+      await tester.pumpAndSettle();
+
+      final programme = dropdown('Programme (optional)');
+      await tester.ensureVisible(programme);
+      await tester.tap(programme);
+      await tester.pumpAndSettle();
+      expect(find.text('MBA'), findsOneWidget);
+      expect(find.text('Master of Business Administration').last, findsOneWidget);
+      expect(find.text('Master of Corporate Communication'), findsNothing);
+      await tester.tap(find.text('Master of Business Administration').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(faculty);
+      await tester.tap(faculty);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Faculty of Social Sciences and Humanities').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Master of Business Administration'), findsNothing);
+      await tester.ensureVisible(programme);
+      await tester.tap(programme);
+      await tester.pumpAndSettle();
+      expect(find.text('Master of Corporate Communication').last, findsOneWidget);
+      await tester.tap(find.text('Master of Corporate Communication').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(faculty);
+      await tester.tap(faculty);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Faculty of Education').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Master of Corporate Communication'), findsNothing);
+      await tester.ensureVisible(programme);
+      await tester.tap(programme);
+      await tester.pumpAndSettle();
+      expect(find.text('Postgraduate Diploma in Teaching'), findsWidgets);
+      expect(find.text('Doctor of Education'), findsWidgets);
+      expect({badgeColor('PGDT'), badgeColor('MEd'), badgeColor('EDD')}, hasLength(3));
+      expect(badgeColor('SPBM'), badgeColor('MEd'));
+      await tester.tap(find.text('Postgraduate Diploma in Teaching').last);
+      await tester.pumpAndSettle();
+
+      for (final (name, programmeName, previousProgramme) in [
+        (
+          'Faculty of Technology & Applied Sciences',
+          'Master of Facility Management',
+          'Postgraduate Diploma in Teaching',
+        ),
+        (
+          'Faculty of Computing & Analytics',
+          'Master in Data Science',
+          'Master of Facility Management',
+        ),
+      ]) {
+        await tester.ensureVisible(faculty);
+        await tester.tap(faculty);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+        expect(find.text(previousProgramme), findsNothing);
+        await tester.ensureVisible(programme);
+        await tester.tap(programme);
+        await tester.pumpAndSettle();
+        expect(find.text(previousProgramme), findsNothing);
+        if (programmeName == 'Master in Data Science') {
+          expect(find.text('PHD (IT)'), findsOneWidget);
+        }
+        await tester.tap(find.text(programmeName).last);
+        await tester.pumpAndSettle();
+        expect(find.text(programmeName), findsOneWidget);
+      }
+
+      await tester.ensureVisible(category);
+      await tester.tap(category);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Admin').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Academic affiliation'), findsNothing);
+      await tester.tap(category);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Student').last);
+      await tester.pumpAndSettle();
+      expect(find.text('No faculty selected'), findsOneWidget);
+      expect(find.text('Master in Data Science'), findsNothing);
     },
   );
 }
