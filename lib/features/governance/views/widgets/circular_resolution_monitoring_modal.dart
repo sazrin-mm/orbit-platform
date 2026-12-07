@@ -56,6 +56,14 @@ class _CircularResolutionMonitoringModalState extends State<CircularResolutionMo
     }
     if (cr?.chairConfirmedBy != null) {
       _chairName = cr!.chairConfirmedBy!;
+    } else {
+      final chairMember = widget.viewModel
+          .getFacultyPgcMembers(widget.governanceCase.faculty)
+          .where((m) => m.isChairperson)
+          .firstOrNull;
+      if (chairMember != null) {
+        _chairName = '${chairMember.name} (Dean / Chair)';
+      }
     }
   }
 
@@ -152,6 +160,32 @@ class _CircularResolutionMonitoringModalState extends State<CircularResolutionMo
                   child: const Text('Close'),
                 ),
                 if (!isConfirmed) ...[
+                  if (!canConfirm) ...[
+                    const SizedBox(width: OrbitSpacing.xs),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        for (final v in cr.votes.where((v) => !v.isRecused && !v.hasVoted)) {
+                          widget.viewModel.submitCircularVote(
+                            caseId: widget.governanceCase.id,
+                            memberId: v.memberId,
+                            memberName: v.memberName,
+                            memberRole: v.memberRole,
+                            voteOption: CircularVoteOption.agree,
+                            comment: 'Supported via Circular Resolution quorum simulation.',
+                          );
+                        }
+                        Navigator.of(context).pop();
+                        final refreshed = widget.viewModel.cases.firstWhere((x) => x.id == widget.governanceCase.id);
+                        CircularResolutionMonitoringModal.show(
+                          context,
+                          governanceCase: refreshed,
+                          viewModel: widget.viewModel,
+                        );
+                      },
+                      icon: const Icon(Icons.fast_forward_rounded, size: 15, color: OrbitColors.violet),
+                      label: const Text('Simulate Quorum Votes', style: TextStyle(color: OrbitColors.violet)),
+                    ),
+                  ],
                   const SizedBox(width: OrbitSpacing.xs),
                   OutlinedButton.icon(
                     onPressed: () => _showReCirculateDialog(context),

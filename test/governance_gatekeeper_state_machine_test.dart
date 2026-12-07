@@ -43,21 +43,29 @@ void main() {
 
     // TEST B: Incomplete PGR12-1 blocked at OUMGC Verification
     test('TEST B: Incomplete PGR12-1 (missing supervisory context / assessor panel) blocked at OUMGC Verification', () {
-      final negativeCase = viewModel.cases.firstWhere((c) => c.id == 'GOV-PRE-007');
-      expect(negativeCase.isPdEndorsed, isTrue);
+      final baseCase = viewModel.cases.firstWhere((c) => c.id == 'GOV-PRE-007');
+      expect(baseCase.isPdEndorsed, isTrue);
 
-      final completeness = GovernanceGatekeeper.validateApplicationCompleteness(negativeCase);
+      final incompleteCase = baseCase.copyWith(
+        paper: baseCase.paper.copyWith(
+          supervisors: const [],
+          assessorProposalPool: const [],
+          examinerNominees: const [],
+        ),
+      );
+
+      final completeness = GovernanceGatekeeper.validateApplicationCompleteness(incompleteCase);
       expect(completeness.isComplete, isFalse);
       expect(completeness.blockers, contains('Supervisory record not linked'));
       expect(completeness.blockers, contains('Proposed assessor panel not recorded'));
 
-      final verifyGuard = GovernanceGatekeeper.canVerifyApplication(negativeCase);
+      final verifyGuard = GovernanceGatekeeper.canVerifyApplication(incompleteCase);
       expect(verifyGuard.isAllowed, isFalse);
       expect(verifyGuard.reason, contains('APPLICATION INCOMPLETE'));
 
       expect(
         () => viewModel.markReadyForPgc(
-          caseId: negativeCase.id,
+          caseId: baseCase.id,
           verifierName: 'Officer Test',
         ),
         throwsA(isA<StateError>()),

@@ -285,11 +285,14 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
                   color: isLocked ? OrbitColors.blueHorizon : OrbitColors.success,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  isLocked
-                      ? 'Formal Snapshot Locked (${_currentPaper.version}) by ${_currentPaper.finalisedBy ?? "Secretariat"}'
-                      : 'DEC-403 Autosave Active • ${widget.viewModel.lastSavedStatus}',
-                  style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary, fontWeight: FontWeight.w600),
+                Flexible(
+                  child: Text(
+                    isLocked
+                        ? 'Formal Snapshot Locked (${_currentPaper.version}) by ${_currentPaper.finalisedBy ?? "Secretariat"}'
+                        : 'DEC-403 Autosave Active • ${widget.viewModel.lastSavedStatus}',
+                    style: const TextStyle(fontSize: 11, color: OrbitColors.textSecondary, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -621,7 +624,9 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Text(
-                      _currentPaper.headerMjpauText,
+                      _currentPaper.committee == CommitteeType.pgc
+                          ? 'JAWATANKUASA AKADEMIK PASCASISWAZAH (PGC) — ${GovernanceMeetingHelper.formatMeetingNumber(_currentPaper.cycleCode).toUpperCase()}'
+                          : _currentPaper.headerMjpauText,
                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 0.8, color: Color(0xFF0F172A)),
                     ),
                     const SizedBox(height: 2),
@@ -750,15 +755,17 @@ class _MasterPaperPreviewModalState extends State<MasterPaperPreviewModal> {
                 color: hasFeedback ? const Color(0xFF16A34A) : const Color(0xFF64748B),
               ),
               const SizedBox(width: 8),
-              Text(
-                'MAKLUM BALAS & ULASAN PRA-MESYUARAT AHLI JAWATANKUASA PGC',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 11.5,
-                  color: hasFeedback ? const Color(0xFF166534) : const Color(0xFF334155),
+              Expanded(
+                child: Text(
+                  'MAKLUM BALAS & ULASAN PRA-MESYUARAT AHLI JAWATANKUASA PGC',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 11.5,
+                    color: hasFeedback ? const Color(0xFF166534) : const Color(0xFF334155),
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               OrbitBadge(
                 label: hasFeedback ? '${generalFeedback.length + caseFeedbackList.length} Maklum Balas Direkodkan' : 'Tiada Ulasan Pra-Mesyuarat',
                 variant: hasFeedback ? OrbitBadgeVariant.success : OrbitBadgeVariant.secondary,

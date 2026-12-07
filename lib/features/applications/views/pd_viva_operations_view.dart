@@ -1440,7 +1440,7 @@ class _ChairpersonAppointmentDialogState extends State<_ChairpersonAppointmentDi
           const SizedBox(height: 8),
           Text(
             'Dear ${_selectedAcademician ?? "Academician"},\n\n'
-            'We have the pleasure to inform you that the Centre for Graduate Studies (OUMGC) has appointed you as the CHAIRPERSON for the ${isViva ? "Viva Voce" : "Proposal Defence"} session of the following candidate:\n\n'
+            'We have the pleasure to inform you that the OUM Graduate Centre (OUMGC) has appointed you as the CHAIRPERSON for the ${isViva ? "Viva Voce" : "Proposal Defence"} session of the following candidate:\n\n'
             '• Candidate: ${widget.session.candidateName} (${widget.session.candidateId})\n'
             '• Programme: ${widget.session.programme}\n'
             '• Session Date & Time: ${widget.session.tentativeDate} at ${widget.session.time}\n'
@@ -1448,7 +1448,7 @@ class _ChairpersonAppointmentDialogState extends State<_ChairpersonAppointmentDi
             'As Chairperson, you will oversee the proceedings and submit the official Digital Chairperson Report '
             '(${isViva ? "Form PGR09-1" : "Form PGR11-2"}) through your Chairperson Workspace in ORBIT.\n\n'
             'Thank you for your academic leadership and dedication.\n\n'
-            'CENTRE FOR GRADUATE STUDIES\nOpen University Malaysia',
+            'OUM GRADUATE CENTRE\nOpen University Malaysia',
             style: const TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFF1E293B)),
           ),
         ],

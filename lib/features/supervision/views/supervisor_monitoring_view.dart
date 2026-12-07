@@ -1149,7 +1149,7 @@ class _SupervisionNoticeModalState extends State<_SupervisionNoticeModal> {
                               '• Programme: ${widget.programme}\n'
                               '• Last Recorded Consultation: ${widget.daysSinceMeeting} days ago\n\n'
                               'You are kindly requested to schedule a supervision meeting within five (5) working days and submit the consultation record via your Supervisor Workspace in ORBIT.\n\n'
-                              'Sincerely,\nCentre for Graduate Studies (OUMGC)\nOpen University Malaysia',
+                              'Sincerely,\nOUM Graduate Centre (OUMGC)\nOpen University Malaysia',
                               style: const TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFF1E293B)),
                             ),
                           ],

@@ -6,10 +6,16 @@ import '../../../design_system/orbit_typography.dart';
 import '../../../shared/widgets/orbit_badge.dart';
 import '../../../shared/widgets/orbit_card.dart';
 import '../../applications/view_models/applications_view_model.dart';
+import '../../governance/data/mock_governance_repository.dart';
+import '../../governance/models/governance_models.dart';
+import '../../governance/view_models/governance_view_model.dart';
 import '../models/academic_profile_models.dart';
 import '../models/supervisee_models.dart';
 import '../models/supervision_capacity_policy.dart';
+import '../../../canonical/registries/organisational_assignment_resolver.dart';
 import '../../../canonical/services/assessor_appointment_service.dart';
+import '../../../canonical/services/supervision_handoff_execution_service.dart';
+import '../../../shared/services/notifications/orbit_notification_service.dart';
 import 'widgets/academic_profile_edit_modal.dart';
 import 'widgets/academic_workspace_header.dart';
 import 'widgets/dr_nusrah_academic_commitments_modal.dart';
@@ -37,7 +43,11 @@ class AcademicHomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: viewModel,
+      animation: Listenable.merge([
+        viewModel,
+        SupervisionHandoffExecutionService.instance,
+        OrbitNotificationService.instance,
+      ]),
       builder: (context, _) {
         final profile = InstitutionConfig.activeProfile;
         final supervisees = viewModel.getDynamicSupervisees(profile.displayName);
@@ -51,6 +61,23 @@ class AcademicHomeView extends StatelessWidget {
           rankOrName: academicProfile.academicRank,
           activeCount: supervisees.length,
         );
+        final resolvedAcademicId =
+            OrganisationalAssignmentResolver.resolveAcademicId(
+                  academicId: profile.academicId ?? profile.id,
+                  name: profile.displayName,
+                ) ??
+                (profile.academicId ?? profile.id);
+        final activeAssessorCount =
+            AssessorAppointmentService.getActiveAssessorAppointmentsForAcademic(
+          resolvedAcademicId,
+        ).length;
+        final isClassicExaminerPersona = profile.id == 'supervisor_hamzah' ||
+            profile.id == 'co_supervisor_noraini' ||
+            profile.id == 'pd_nusrah';
+        final activeExaminerCount =
+            (profile.isExaminer && isClassicExaminerPersona) ? 1 : 0;
+        final unreadCount = OrbitNotificationService.instance
+            .getUnreadCount(profile.academicId ?? profile.id);
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(OrbitSpacing.lg),
@@ -64,14 +91,9 @@ class AcademicHomeView extends StatelessWidget {
                     'Welcome back, ${profile.displayName}. Here are your active candidatures, appointments, and pending governance decisions.',
                 portalModeBadge:
                     '${profile.displayName} (${profile.roleTitle})',
-                unreadNotificationsCount: 3,
+                unreadNotificationsCount: unreadCount,
                 onNotificationsPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      backgroundColor: OrbitColors.blueHorizon,
-                      content: Text('Viewing 3 active academic notifications & reminders.'),
-                    ),
-                  );
+                  onNavigateToRoute?.call('notifications');
                 },
                 onProfilePressed: () => onNavigateToRoute?.call('academic_profile'),
                 actions: [
@@ -85,7 +107,12 @@ class AcademicHomeView extends StatelessWidget {
                       textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
-                    onPressed: () => DrNusrahAcademicCommitmentsModal.show(context, onNavigateToRoute: onNavigateToRoute),
+                    onPressed: () => DrNusrahAcademicCommitmentsModal.show(
+                      context,
+                      activeProfile: profile,
+                      viewModel: viewModel,
+                      onNavigateToRoute: onNavigateToRoute,
+                    ),
                   ),
                 ],
                 statusMetrics: [
@@ -107,15 +134,8 @@ class AcademicHomeView extends StatelessWidget {
                   ),
                   HeaderMetricItem(
                     label: 'Active Appointments',
-                    value: profile.isSupervisor
-                        ? 'Main SV ($mainCount) · Co-SV ($coCount)${profile.isAssessor ? " · Assessor (1)" : ""}${profile.isExaminer ? " · Examiner (1)" : ""}'
-                        : (profile.isAssessor && profile.isExaminer
-                            ? 'Assessor (1) · Examiner (1)'
-                            : (profile.isAssessor
-                                ? 'Assessor (1)'
-                                : (profile.isExaminer
-                                    ? 'Examiner (1)'
-                                    : 'No Active Appointments'))),
+                    value:
+                        'Main SV ($mainCount) · Co-SV ($coCount) · Assessor ($activeAssessorCount) · Examiner ($activeExaminerCount)',
                   ),
                   HeaderMetricItem(
                     label: 'Pending Tasks',
@@ -128,6 +148,12 @@ class AcademicHomeView extends StatelessWidget {
 
               // 1b. Relocated ORBIT Standard Academic CV Prompt Banner
               _buildOrbitUniformCvPromptBanner(context, academicProfile),
+
+              // 1c. PGC Circular Resolution Action Banner for PGC Members
+              if (profile.isPgcMember) ...[
+                const SizedBox(height: OrbitSpacing.md),
+                _buildPgcCircularActionBanner(context, profile),
+              ],
 
               const SizedBox(height: OrbitSpacing.xl),
 
@@ -159,24 +185,24 @@ class AcademicHomeView extends StatelessWidget {
                         context: context,
                         width: cardWidth,
                         title: 'PD Assessments',
-                        count: profile.isAssessor ? '1' : '0',
-                        subtitle: profile.isAssessor ? '1 Month Clock · PGR11-1' : 'No Active Assessments',
+                        count: '$activeAssessorCount',
+                        subtitle: activeAssessorCount > 0 ? '1 Month Clock · PGR11-1' : 'No Active Assessments',
                         icon: Icons.assignment_outlined,
                         color: const Color(0xFF0284C7),
-                        badgeText: profile.isAssessor ? 'PGR11-1 Active' : 'None',
-                        badgeVariant: profile.isAssessor ? OrbitBadgeVariant.primary : OrbitBadgeVariant.neutral,
+                        badgeText: activeAssessorCount > 0 ? 'PGR11-1 Active' : 'None',
+                        badgeVariant: activeAssessorCount > 0 ? OrbitBadgeVariant.primary : OrbitBadgeVariant.neutral,
                         onTap: () => onNavigateToRoute?.call('assessor_workspace'),
                       ),
                       _buildResponsibilityCard(
                         context: context,
                         width: cardWidth,
                         title: 'Viva Examinations',
-                        count: profile.isExaminer ? '1' : '0',
-                        subtitle: profile.isExaminer ? '1 Month Clock · PGR09' : 'No Active Examinations',
+                        count: '$activeExaminerCount',
+                        subtitle: activeExaminerCount > 0 ? '1 Month Clock · PGR09' : 'No Active Examinations',
                         icon: Icons.gavel_rounded,
                         color: const Color(0xFF7C3AED),
-                        badgeText: profile.isExaminer ? 'PGR09-1 Active' : 'None',
-                        badgeVariant: profile.isExaminer ? OrbitBadgeVariant.info : OrbitBadgeVariant.neutral,
+                        badgeText: activeExaminerCount > 0 ? 'PGR09-1 Active' : 'None',
+                        badgeVariant: activeExaminerCount > 0 ? OrbitBadgeVariant.info : OrbitBadgeVariant.neutral,
                         onTap: () => onNavigateToRoute?.call('examiner_workspace'),
                       ),
                       _buildResponsibilityCard(
@@ -1050,6 +1076,108 @@ class AcademicHomeView extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPgcCircularActionBanner(
+    BuildContext context,
+    OrbitUserProfile profile,
+  ) {
+    final allCases = GovernanceViewModel.currentInstance?.cases ??
+        MockGovernanceRepository().getCases();
+    final facultyName = profile.faculty ?? '';
+    final openCircularCases = allCases.where((c) {
+      if (!c.isCircularResolution) return false;
+      if (facultyName.isNotEmpty &&
+          !OrbitFaculty.matches(c.faculty, facultyName) &&
+          !OrbitFaculty.matches(c.facultyShort, facultyName)) {
+        return false;
+      }
+      final cr = c.circularResolution;
+      return cr != null &&
+          !cr.isClosed &&
+          c.stage != GovernanceStage.readyForPgc;
+    }).toList();
+
+    if (openCircularCases.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final pendingForMember = openCircularCases.where((c) {
+      final cr = c.circularResolution!;
+      final memberLower = profile.displayName.trim().toLowerCase();
+      final myVote = cr.votes.where((v) {
+        final vn = v.memberName.trim().toLowerCase();
+        return v.memberId == (profile.academicId ?? profile.id) ||
+            vn == memberLower ||
+            (vn.contains('hazalina') && memberLower.contains('hazalina'));
+      }).firstOrNull;
+      return myVote == null || (!myVote.isRecused && !myVote.hasVoted);
+    }).length;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFF5F3FF), Color(0xFFEDE9FE)],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFC4B5FD)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6D28D9).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.how_to_vote_rounded,
+              color: Color(0xFF6D28D9),
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PGC Circular Resolution Open — Action Required',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF4C1D95),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${openCircularCases.length} circulated PGC application(s) are open for ${OrbitFaculty.shortName(facultyName.isEmpty ? "FCA" : facultyName)} ($pendingForMember awaiting ${profile.displayName}\'s vote & comments).',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF5B21B6),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          ElevatedButton.icon(
+            onPressed: () => onNavigateToRoute?.call('pgc_papers'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6D28D9),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            icon: const Icon(Icons.menu_book_rounded, size: 16),
+            label: const Text(
+              'Open PGC Paper & Vote',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
         ],

@@ -657,7 +657,7 @@ class _ChairpersonWorkspaceViewState extends State<ChairpersonWorkspaceView> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Appointed Chairperson: $_currentChairpersonDisplayName • Centre for Graduate Studies (OUMGC)',
+                  'Appointed Chairperson: $_currentChairpersonDisplayName • OUM Graduate Centre (OUMGC)',
                   style: const TextStyle(fontSize: 13, color: OrbitColors.textSecondary, fontWeight: FontWeight.w600),
                 ),
               ],
@@ -1780,7 +1780,7 @@ class _ReconstructedChairpersonReportModalState extends State<_ReconstructedChai
       title: isViva
           ? 'CHAIRPERSON OFFICIAL REPORT — FORM PGR09-1 (VIVA VOCE)'
           : 'CHAIRPERSON OFFICIAL REPORT — FORM PGR11-2 (PROPOSAL DEFENCE)',
-      subtitle: 'Open University Malaysia • Centre for Graduate Studies (OUMGC) • Chaired by: ${widget.chairpersonName}',
+      subtitle: 'Open University Malaysia • OUM Graduate Centre (OUMGC) • Chaired by: ${widget.chairpersonName}',
       popOutUrl: 'chairperson_report?type=${isViva ? "viva" : "pd"}&id=${c.id}',
       initialWidth: 1120,
       initialHeight: 800,

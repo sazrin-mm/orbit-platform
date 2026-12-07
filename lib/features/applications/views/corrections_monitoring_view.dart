@@ -703,13 +703,13 @@ class _CorrectionReminderModalState extends State<_CorrectionReminderModal> {
                             const SizedBox(height: 8),
                             Text(
                               'Dear ${widget.docket.candidateName},\n\n'
-                              'This is an official communication from the Centre for Graduate Studies (OUMGC) concerning your ${widget.docket.stage} thesis corrections for ${widget.docket.programme}.\n\n'
+                              'This is an official communication from the OUM Graduate Centre (OUMGC) concerning your ${widget.docket.stage} thesis corrections for ${widget.docket.programme}.\n\n'
                               '• Correction Outcome: ${widget.docket.outcome} (${widget.docket.durationMonths} Months Duration)\n'
                               '• Start Date: ${widget.docket.startDate}\n'
                               '• Official Due Date: ${widget.docket.dueDate}\n'
                               '• Appointed Examiners: ${widget.docket.panel}\n\n'
                               'Please ensure that your amended manuscript along with $formName (duly verified and endorsed by your supervisor, ${widget.docket.supervisor}) is submitted prior to the stipulated due date to avoid academic penalty or extension fees.\n\n'
-                              'CENTRE FOR GRADUATE STUDIES\nOpen University Malaysia',
+                              'OUM GRADUATE CENTRE\nOpen University Malaysia',
                               style: const TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFF1E293B)),
                             ),
                           ],

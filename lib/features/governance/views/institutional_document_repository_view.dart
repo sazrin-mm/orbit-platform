@@ -12,6 +12,8 @@ import '../../applications/models/application_models.dart';
 import '../../applications/view_models/applications_view_model.dart';
 import '../../supervision/views/widgets/pgr12_1_proposal_viewer_modal.dart';
 import '../../supervision/views/widgets/pgr12_1_supervisor_report_modal.dart';
+import '../services/archived_committee_paper_service.dart';
+import '../view_models/governance_view_model.dart';
 
 /// Institutional Document & Regulatory Repository View for OUMGC Manager/Officers.
 ///
@@ -174,6 +176,10 @@ class _InstitutionalDocumentRepositoryViewState extends State<InstitutionalDocum
           ),
           const SizedBox(height: OrbitSpacing.lg),
 
+          // Past PGC & MJPAU Committee Papers & Historic Minutes Archive (PDF)
+          _buildPastCommitteePapersArchiveSection(context),
+          const SizedBox(height: OrbitSpacing.lg),
+
           // Candidate & Governance Dossier Filing Storage (Audit Control Repository)
           _buildFiledCandidateDossierSection(context),
           const SizedBox(height: OrbitSpacing.lg),
@@ -217,7 +223,7 @@ class _InstitutionalDocumentRepositoryViewState extends State<InstitutionalDocum
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: filtered.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
                 final doc = filtered[index];
                 return Padding(
@@ -228,7 +234,7 @@ class _InstitutionalDocumentRepositoryViewState extends State<InstitutionalDocum
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: OrbitColors.primary.withOpacity(0.08),
+                          color: OrbitColors.primary.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(
@@ -304,6 +310,106 @@ class _InstitutionalDocumentRepositoryViewState extends State<InstitutionalDocum
     );
   }
 
+  Widget _buildPastCommitteePapersArchiveSection(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ArchivedCommitteePaperService.instance,
+      builder: (context, _) {
+        final entries = ArchivedCommitteePaperService.instance.entries;
+        final recent = entries.take(4).toList();
+        return OrbitCard(
+          title: 'Past PGC & MJPAU Committee Papers & Historic Minutes Archive (PDF)',
+          subtitle:
+              'Concluded PGC & MJPAU committee papers are automatically locked and archived here upon MJPAU conclusion, alongside uploaded historic PDF minutes classified by Year and Faculty.',
+          titleIcon: Icons.archive_outlined,
+          headerAction: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OrbitBadge(
+                label: '${entries.length} Locked PDF Papers',
+                variant: OrbitBadgeVariant.info,
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  GovernanceViewModel.currentInstance?.selectTab(5);
+                  widget.onNavigateToRoute?.call('pgc');
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: OrbitColors.blueHorizon,
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.launch_rounded, size: 14),
+                label: const Text(
+                  'Open Past Papers & Archive Workspace',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          child: Column(
+            children: recent.map((entry) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: OrbitColors.surfaceSubdued,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: OrbitColors.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: OrbitColors.critical,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.paperTitle,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: OrbitColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${entry.committee.shortLabel} • ${entry.year} • ${entry.facultyCode} • ${entry.statusLabel} (${entry.fileSizeFormatted})',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: OrbitColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final file = ArchivedCommitteePaperService.instance
+                            .buildPreviewPdfFile(entry);
+                        OrbitFilePreviewModal.show(context, file: file);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.visibility_outlined, size: 14),
+                      label: const Text('Open PDF'),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildFiledCandidateDossierSection(BuildContext context) {
     final vm = ApplicationsViewModel.currentInstance;
     final apps = vm?.applications ?? const <ApplicationCase>[];
@@ -343,7 +449,7 @@ class _InstitutionalDocumentRepositoryViewState extends State<InstitutionalDocum
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: filedRecords.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
                 final rec = filedRecords[index];
                 final app = rec.app;

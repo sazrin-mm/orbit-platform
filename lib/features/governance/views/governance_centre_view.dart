@@ -4,6 +4,7 @@ import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../models/governance_models.dart';
+import '../services/archived_committee_paper_service.dart';
 import '../view_models/governance_view_model.dart';
 import 'widgets/decisions_and_handoffs_view.dart';
 import 'widgets/governance_command_overview.dart';
@@ -87,8 +88,19 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.viewModel,
+      listenable: Listenable.merge([
+        widget.viewModel,
+        ArchivedCommitteePaperService.instance,
+      ]),
       builder: (context, _) {
+        final targetTab = widget.viewModel.selectedTabIndex.clamp(0, _tabLabels.length - 1);
+        if (_tabController.index != targetTab && !_tabController.indexIsChanging) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _tabController.index != targetTab) {
+              _tabController.animateTo(targetTab);
+            }
+          });
+        }
         return Scaffold(
           backgroundColor: OrbitColors.background,
           body: SingleChildScrollView(
@@ -278,7 +290,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
               children: [
                 const Text('PGC Meeting'),
                 const SizedBox(width: 6),
-                _buildTabBadge(widget.viewModel.countReadyForPgc + widget.viewModel.countPgcScheduled),
+                _buildTabBadge(widget.viewModel.activePgcTabBadgeCount),
               ],
             ),
           ),
@@ -288,7 +300,7 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
               children: [
                 const Text('MJPAU Meeting'),
                 const SizedBox(width: 6),
-                _buildTabBadge(widget.viewModel.countReadyForMjpau + widget.viewModel.countMjpauScheduled),
+                _buildTabBadge(widget.viewModel.activeMjpauTabBadgeCount),
               ],
             ),
           ),
@@ -303,7 +315,16 @@ class _GovernanceCentreViewState extends State<GovernanceCentreView> with Single
               ],
             ),
           ),
-          const Tab(text: 'Meeting Records'),
+          Tab(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Past Papers & Archive'),
+                const SizedBox(width: 6),
+                _buildTabBadge(ArchivedCommitteePaperService.instance.entries.length),
+              ],
+            ),
+          ),
           const Tab(text: 'Timeline & Audit'),
         ],
       ),

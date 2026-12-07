@@ -2,6 +2,7 @@ import '../../applications/models/application_models.dart' show ApplicationType;
 import 'package:flutter/material.dart';
 import '../../../../canonical/services/assessor_appointment_service.dart';
 import '../../../../canonical/services/supervision_handoff_execution_service.dart';
+import '../../../../shared/services/notifications/orbit_notification_service.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
 import '../../applications/models/application_models.dart' show ApplicationStage;
 import '../../applications/services/application_storage_service.dart';
@@ -285,6 +286,43 @@ class GovernanceViewModel extends ChangeNotifier {
   int get countMjpauApproved => _cases.where((c) => c.stage == GovernanceStage.mjpauApprovedAwaitingExecution).length;
   int get totalCasesCount => _cases.length;
 
+  int _countUniquePgcWorkspaceCasesForFaculty(String faculty) {
+    final ids = <String>{
+      ...getFacultyCases(faculty).map((c) => c.id),
+      ...getFacultyMjpauEligibleCases(faculty).map((c) => c.id),
+    };
+    return ids.length;
+  }
+
+  /// Active case badge count for the top-level PGC Meeting tab:
+  /// - When drilled into a specific faculty workspace, reflects the exact unique cases in that faculty's working tabs.
+  /// - When on All Faculties Overview, reflects the exact sum across the 5 faculty workspaces.
+  int get activePgcTabBadgeCount {
+    final fac = _selectedFaculty?.trim();
+    if (fac != null && fac.isNotEmpty && fac != 'All') {
+      return _countUniquePgcWorkspaceCasesForFaculty(fac);
+    }
+    return OrbitFaculty.allFaculties.fold<int>(
+      0,
+      (sum, f) => sum + _countUniquePgcWorkspaceCasesForFaculty(f),
+    );
+  }
+
+  /// Active case badge count for the top-level MJPAU Meeting tab:
+  /// - When drilled into a specific faculty MJPAU workspace, reflects the exact cases listed across its 8 stage tabs.
+  /// - When on All Faculties Overview, reflects the exact sum of eligible + in-meeting cases across the 5 faculties.
+  int get activeMjpauTabBadgeCount {
+    final fac = _selectedMjpauFaculty?.trim();
+    if (fac != null && fac.isNotEmpty && fac != 'All') {
+      final s = getFacultyMjpauSummary(fac);
+      return s.eligibleCasesCount + s.selectedCasesCount;
+    }
+    return allFacultyMjpauSummaries.fold<int>(
+      0,
+      (sum, s) => sum + s.eligibleCasesCount + s.selectedCasesCount,
+    );
+  }
+
   CommitteeCycle? get activeMjpauCycle {
     if (activeCycle?.committee == CommitteeType.mjpau) {
       return activeCycle;
@@ -493,10 +531,18 @@ class GovernanceViewModel extends ChangeNotifier {
         : activeMjpauCycleCode;
     final activeMeetingNum = GovernanceMeetingHelper.formatMeetingNumber(activeCode);
 
+    final isFacultyScoped = facultyFilter != null &&
+        facultyFilter.trim().isNotEmpty &&
+        facultyFilter != 'All';
+
+    // Once a faculty MJPAU paper has concluded and all in-meeting decisions are recorded & locked,
+    // the Outcome Modal docket for that faculty must be empty (do not pull unscheduled Ready-for-MJPAU cases).
+    if (isFacultyScoped && isMjpauDecided(cycleCode: activeCode, faculty: facultyFilter)) {
+      return const [];
+    }
+
     final list = _cases.where((c) {
-      if (facultyFilter != null &&
-          facultyFilter.trim().isNotEmpty &&
-          facultyFilter != 'All' &&
+      if (isFacultyScoped &&
           !OrbitFaculty.matches(c.faculty, facultyFilter) &&
           !OrbitFaculty.matches(c.facultyShort, facultyFilter)) {
         return false;
@@ -516,7 +562,8 @@ class GovernanceViewModel extends ChangeNotifier {
       final proposedMatches = c.proposedCycleCode == activeCode &&
           (c.stage == GovernanceStage.mjpauScheduled ||
               c.stage == GovernanceStage.mjpauDecisionPending);
-      final pgcClosedReady = (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
+      final pgcClosedReady = !isFacultyScoped &&
+          (c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
           isPgcDeliberationClosed &&
           c.isReadyForMjpau;
 
@@ -2170,13 +2217,27 @@ class GovernanceViewModel extends ChangeNotifier {
     required CircularVoteOption voteOption,
     String? comment,
   }) {
+    String? votedCandidate;
+    String? votedOrbitRef;
+
+    bool matchesMember(CircularVoteRecord v) {
+      if (v.memberId == memberId) return true;
+      final n1 = v.memberName.trim().toLowerCase();
+      final n2 = memberName.trim().toLowerCase();
+      return n1 == n2 ||
+          (n1.contains('hazalina') && n2.contains('hazalina'));
+    }
+
     _cases = _cases.map((c) {
       if (c.id == caseId) {
         final cr = c.circularResolution;
         if (cr == null) return c;
 
+        votedCandidate = c.candidateName;
+        votedOrbitRef = c.orbitCaseRef;
+
         // Check if member is recused
-        final existingVote = cr.votes.where((v) => v.memberId == memberId).firstOrNull;
+        final existingVote = cr.votes.where(matchesMember).firstOrNull;
         if (existingVote != null && existingVote.isRecused) {
           return c; // Recused member cannot vote
         }
@@ -2192,7 +2253,7 @@ class GovernanceViewModel extends ChangeNotifier {
           // Record revision audit
           updatedRevisions.add(
             CircularVoteRevisionRecord(
-              memberId: memberId,
+              memberId: existingVote.memberId,
               memberName: memberName,
               previousVoteOption: existingVote.voteOption!,
               previousComment: existingVote.comment,
@@ -2204,7 +2265,7 @@ class GovernanceViewModel extends ChangeNotifier {
         }
 
         final updatedVotes = cr.votes.map((v) {
-          if (v.memberId == memberId) {
+          if (matchesMember(v)) {
             return v.copyWith(
               voteOption: voteOption,
               comment: comment,
@@ -2215,7 +2276,7 @@ class GovernanceViewModel extends ChangeNotifier {
         }).toList();
 
         // If member was not in vote list yet, append
-        if (!updatedVotes.any((v) => v.memberId == memberId)) {
+        if (!updatedVotes.any(matchesMember)) {
           updatedVotes.add(
             CircularVoteRecord(
               memberId: memberId,
@@ -2246,6 +2307,27 @@ class GovernanceViewModel extends ChangeNotifier {
       }
       return c;
     }).toList();
+
+    _masterPapers.removeWhere((k, _) => k.startsWith('pgc_'));
+
+    if (votedCandidate != null) {
+      final cleanComment = (comment ?? '').trim();
+      final msg = '$memberName voted "${voteOption.label}" on $votedCandidate ($votedOrbitRef)'
+          '${cleanComment.isNotEmpty ? " — Comment: $cleanComment" : "."}';
+      for (final targetPersona in const ['manager', 'officer_munira']) {
+        OrbitNotificationService.instance.addNotification(
+          OrbitNotificationItem(
+            id: 'NOTIF-CIRC-VOTE-${DateTime.now().millisecondsSinceEpoch}-$caseId-$targetPersona',
+            personaId: targetPersona,
+            title: 'PGC Circular Resolution Vote Received',
+            message: msg,
+            timestamp: DateTime.now(),
+            destinationRoute: 'pgc',
+            targetEntityId: caseId,
+          ),
+        );
+      }
+    }
 
     MockGovernanceRepository.persistCasesAndCycles(_cases, _cycles);
     _lastSavedStatus = 'Circular vote recorded for $caseId';
@@ -4709,10 +4791,32 @@ class GovernanceViewModel extends ChangeNotifier {
       if (existing != null && existing.isLocked) {
         return existing;
       }
-      final allPgc = _cases.where((c) =>
-        (c.assignedCycleCode == code || c.assignedCycleCode == 'PGC Cycle 09/2026' || c.id.startsWith('GOV-PGC-')) &&
-        (c.isGrandfatheredLegacyCase || (c.isReadyForPgcStaging && c.isOumgcVerified))
-      ).toList();
+      final allPgc = _cases.where((c) {
+        final inCycle = c.assignedCycleCode == code ||
+            c.assignedCycleCode == 'PGC Cycle 09/2026' ||
+            c.id.startsWith('GOV-PGC-') ||
+            c.circularResolution != null;
+        if (!inCycle) return false;
+        if (!c.isGrandfatheredLegacyCase &&
+            (!c.isReadyForPgcStaging || !c.isOumgcVerified)) {
+          return false;
+        }
+        if (c.stage == GovernanceStage.readyForPgc) {
+          return false;
+        }
+        if (c.isCircularResolution) {
+          return c.isGrandfatheredLegacyCase ||
+              c.paper.publicationState == 'Circular Resolution Open' ||
+              c.paper.publicationState == 'Circulated' ||
+              c.circularResolution != null ||
+              FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c);
+        }
+        return c.isGrandfatheredLegacyCase ||
+            c.paper.isPreReadPublished ||
+            c.stage == GovernanceStage.pgcScheduled ||
+            c.stage == GovernanceStage.pgcDecisionPending ||
+            FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c);
+      }).toList();
       final sourceCases = allPgc.where((c) => OrbitFaculty.matches(c.faculty, facultyScope) || OrbitFaculty.matches(c.facultyShort, facultyScope)).toList();
       final members = getFacultyPgcMembers(facultyScope);
       final compiled = MasterCommitteePaper.compile(
@@ -5083,6 +5187,15 @@ class GovernanceViewModel extends ChangeNotifier {
     if (idx == -1) return;
     final c = _cases[idx];
 
+    if (!c.isGrandfatheredLegacyCase &&
+        (c.paper.supervisors.isEmpty ||
+            !c.hasSufficientAssessorNominees ||
+            c.hasMissingPanelNominees)) {
+      throw StateError(
+        'Cannot endorse application: Supervisor recommendation and required nominated external assessors (minimum 3 for PhD, 2 for Professional Doctorates) must be recorded first.',
+      );
+    }
+
     final resolvedStatus = status ??
         ((comments != null && comments.trim().isNotEmpty)
             ? PdEndorsementStatus.pdEndorsedWithComments
@@ -5273,6 +5386,11 @@ class GovernanceViewModel extends ChangeNotifier {
     );
 
     final transitionCandidate = c.copyWith(oumgcVerification: record);
+    if (!transitionCandidate.hasSufficientAssessorNominees) {
+      throw StateError(
+        'Cannot complete OUMGC verification: PhD Proposal Defence policy requires at least 3 proposed external assessors (Doctoral requires at least 2) before staging for PGC.',
+      );
+    }
     final transitionGuard = GovernanceGatekeeper.canTransition(transitionCandidate, GovernanceStage.readyForPgc);
     if (!transitionGuard.isAllowed) {
       throw StateError('Cannot transition case to Ready for PGC: ${transitionGuard.reason}');
@@ -5281,6 +5399,8 @@ class GovernanceViewModel extends ChangeNotifier {
     _cases[idx] = c.copyWith(
       oumgcVerification: record,
       stage: GovernanceStage.readyForPgc,
+      clearAssignedCycleCode: true,
+      proposedCycleCode: c.proposedCycleCode ?? 'PGC Cycle 09/2026',
       verificationStatus: 'OUMGC Verified — Ready for PGC',
       readiness: 'Ready for Staging',
     );
@@ -5441,6 +5561,10 @@ class GovernanceViewModel extends ChangeNotifier {
       return;
     }
 
+    final rosterMembers = getFacultyPgcMembers(faculty)
+        .where((m) => !m.isSecretariat && m.isPresent)
+        .toList();
+
     for (int i = 0; i < _cases.length; i++) {
       final c = _cases[i];
       if (targetCases.any((el) => el.id == c.id)) {
@@ -5451,23 +5575,77 @@ class GovernanceViewModel extends ChangeNotifier {
           finalisedDate: nowStr,
           finalisedBy: openedBy,
         );
-        final crState = c.circularResolution ?? CircularResolutionState(
-          caseId: c.id,
-          cycleCode: cycleCode,
-          votingOpenedAt: nowStr,
-          votingDeadline: deadStr,
-          votes: [],
-        );
+        final defaultVotes = <CircularVoteRecord>[];
+        if (c.circularResolution == null || c.circularResolution!.votes.isEmpty) {
+          final panelNames = <String>{
+            ...c.paper.supervisors.map((s) => s.name.trim().toLowerCase()),
+            ...c.paper.examinerNominees.map((n) => n.name.trim().toLowerCase()),
+          };
+          int idx = 1;
+          for (final m in rosterMembers) {
+            final lowerName = m.name.trim().toLowerCase();
+            final memberId = lowerName.contains('hazalina')
+                ? 'ACAD-HAZALINA-HASHIM'
+                : 'MEM-${short.toUpperCase()}-${idx.toString().padLeft(2, '0')}';
+            final hasCoi = panelNames.any((pn) =>
+                pn.isNotEmpty &&
+                (pn == lowerName ||
+                    (lowerName.contains('nantha') && pn.contains('nantha')) ||
+                    (lowerName.contains('wong') && pn.contains('wong')) ||
+                    (lowerName.contains('karen lee') && pn.contains('karen lee')) ||
+                    (lowerName.contains('harun') && pn.contains('harun')) ||
+                    (lowerName.contains('hazalina') && pn.contains('hazalina'))));
+            defaultVotes.add(
+              CircularVoteRecord(
+                memberId: memberId,
+                memberName: m.name,
+                memberRole: m.role,
+                isRecused: hasCoi,
+                recusalReason: hasCoi
+                    ? 'Conflict of Interest (Nominated on Candidate Panel)'
+                    : null,
+              ),
+            );
+            idx++;
+          }
+        }
+        final crState = (c.circularResolution != null && c.circularResolution!.votes.isNotEmpty)
+            ? c.circularResolution!
+            : CircularResolutionState(
+                caseId: c.id,
+                cycleCode: cycleCode,
+                votingOpenedAt: nowStr,
+                votingDeadline: deadStr,
+                votes: defaultVotes,
+              );
         _cases[i] = c.copyWith(
           assignedCycleCode: cycleCode,
           stage: GovernanceStage.pgcScheduled,
+          readiness: 'Circular Resolution Open',
           paper: updatedPaper,
           circularResolution: crState,
         );
       }
     }
 
+    _masterPapers.removeWhere((k, _) => k.startsWith('pgc_${short}_'));
     MockGovernanceRepository.persistCases(_cases);
+
+    if (short == 'FCA') {
+      OrbitNotificationService.instance.addNotification(
+        OrbitNotificationItem(
+          id: 'NOTIF-CIRC-OPEN-${DateTime.now().millisecondsSinceEpoch}-$short',
+          personaId: 'ACAD-HAZALINA-HASHIM',
+          title: 'FCA PGC Circular Resolution Ready for Vote',
+          message:
+              'Kertas PGC FCA ($cycleCode) has been circulated with ${targetCases.length} application(s) awaiting your review and vote.',
+          timestamp: DateTime.now(),
+          destinationRoute: 'pgc_papers',
+          targetEntityId: targetCases.first.id,
+        ),
+      );
+    }
+
     _addTimelineEvent(
       caseId: 'CIRC-$cycleCode-$short',
       title: 'Sent for Circular Resolution',

@@ -15,39 +15,37 @@ void main() {
   });
 
   group('MJPAU Workspace State & Action Semantics Tests (Live UAT 03F)', () {
-    test('1. Authoritative verification of initial lifecycle state for Nurul Ain & Mohd Hafiz', () {
-      final nurulAin = viewModel.cases.firstWhere((c) => c.id == 'GOV-MJPAU-003');
+    test('1. Authoritative verification of initial lifecycle state for Ahmad Farhan & Mohd Hafiz (FCA)', () {
+      final ahmadFarhan = viewModel.cases.firstWhere((c) => c.id == 'GOV-MJPAU-003');
       final mohdHafiz = viewModel.cases.firstWhere((c) => c.id == 'GOV-MJPAU-004');
 
-      // Check Nurul Ain (PGR12-1)
-      expect(nurulAin.stage, GovernanceStage.readyForMjpau);
-      expect(nurulAin.pgcDecisionStatus, 'Diperakukan');
-      expect(nurulAin.pgcDecisionSnapshot, isNotNull);
-      expect(nurulAin.pgcDecisionSnapshot!.decision, 'Approved');
-      expect(nurulAin.proposedCycleCode, 'MJPAU Cycle 09/2026');
-      expect(nurulAin.assignedCycleCode, isNull);
-      expect(nurulAin.isEligibleForMjpauGateway, isTrue);
-      expect(nurulAin.mjpauDecisionSnapshot, isNull);
-      expect(nurulAin.mjpauMinutesRecord, isNull);
-      expect(nurulAin.operationalHandoff, isNull);
-      expect(MjpauWorkspaceStageHelper.resolveStage(nurulAin), MjpauWorkspaceStage.readyForMjpau);
-      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusLabel(nurulAin), 'Eligible (Awaiting Selection)');
-      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusVariant(nurulAin), OrbitBadgeVariant.secondary);
+      // Check Ahmad Farhan (FCA PGR12-1): PD Endorsed, OUMGC Verified, Supervisory & 3 Assessors Populated
+      expect(ahmadFarhan.faculty, contains('FCA'));
+      expect(ahmadFarhan.stage, GovernanceStage.readyForMjpau);
+      expect(ahmadFarhan.isPdEndorsed, isTrue);
+      expect(ahmadFarhan.isOumgcVerified, isTrue);
+      expect(ahmadFarhan.paper.supervisors, isNotEmpty);
+      expect(ahmadFarhan.paper.examinerNominees.length, 3);
+      expect(ahmadFarhan.pgcDecisionStatus, 'Diperakukan');
+      expect(ahmadFarhan.pgcDecisionSnapshot, isNotNull);
+      expect(ahmadFarhan.pgcDecisionSnapshot!.decision, 'Approved');
+      expect(ahmadFarhan.proposedCycleCode, 'MJPAU Cycle 09/2026');
+      expect(ahmadFarhan.assignedCycleCode, isNull);
+      expect(ahmadFarhan.isEligibleForMjpauGateway, isTrue);
+      expect(ahmadFarhan.mjpauDecisionSnapshot, isNull);
+      expect(ahmadFarhan.mjpauMinutesRecord, isNull);
+      expect(ahmadFarhan.operationalHandoff, isNull);
+      expect(MjpauWorkspaceStageHelper.resolveStage(ahmadFarhan), MjpauWorkspaceStage.readyForMjpau);
+      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusLabel(ahmadFarhan), 'Eligible (Awaiting Selection)');
+      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusVariant(ahmadFarhan), OrbitBadgeVariant.secondary);
 
-      // Check Mohd Hafiz (PGR12-2)
-      expect(mohdHafiz.stage, GovernanceStage.readyForMjpau);
-      expect(mohdHafiz.pgcDecisionStatus, 'Diperakukan');
-      expect(mohdHafiz.pgcDecisionSnapshot, isNotNull);
-      expect(mohdHafiz.pgcDecisionSnapshot!.decision, 'Approved');
-      expect(mohdHafiz.proposedCycleCode, 'MJPAU Cycle 09/2026');
-      expect(mohdHafiz.assignedCycleCode, isNull);
-      expect(mohdHafiz.isEligibleForMjpauGateway, isTrue);
-      expect(mohdHafiz.mjpauDecisionSnapshot, isNull);
-      expect(mohdHafiz.mjpauMinutesRecord, isNull);
-      expect(mohdHafiz.operationalHandoff, isNull);
-      expect(MjpauWorkspaceStageHelper.resolveStage(mohdHafiz), MjpauWorkspaceStage.readyForMjpau);
-      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusLabel(mohdHafiz), 'Eligible (Awaiting Selection)');
-      expect(MjpauWorkspaceStageHelper.resolveMjpauStatusVariant(mohdHafiz), OrbitBadgeVariant.secondary);
+      // Check Mohd Hafiz (FCA PGR12-2): Unendorsed by Program Director -> remains in Awaiting Program Director, NOT Ready for MJPAU
+      expect(mohdHafiz.faculty, contains('FCA'));
+      expect(mohdHafiz.isPdEndorsed, isFalse);
+      expect(mohdHafiz.stage, GovernanceStage.readyForPgc);
+      expect(mohdHafiz.pgcDecisionSnapshot, isNull);
+      expect(mohdHafiz.isEligibleForMjpauGateway, isFalse);
+      expect(FacultyWorkspaceStageHelper.resolveStage(mohdHafiz), FacultyWorkspaceStage.awaitingProgramDirector);
     });
 
     test('2. MjpauWorkspaceStageHelper resolves all 8 stages with clear status labels & variants', () {
@@ -186,7 +184,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: FacultyMjpauWorkspaceView(
-            faculty: 'Faculty of Technology & Applied Sciences (FTAS)',
+            faculty: 'Faculty of Computing and Analytics (FCA)',
             viewModel: viewModel,
             onBackToLanding: () {},
           ),
@@ -195,13 +193,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify workspace title and initial Ready for MJPAU tab
-      expect(find.textContaining('MJPAU Workspace — FTAS (Bil. 09/2026)'), findsOneWidget);
+      expect(find.textContaining('MJPAU Workspace — FCA (Bil. 09/2026)'), findsOneWidget);
       expect(find.text('Ready for MJPAU'), findsOneWidget);
       expect(find.text('Ahmad Farhan bin Osman'), findsOneWidget);
-      expect(find.text('Mohd Hafiz bin Zainal'), findsOneWidget);
+      // Unendorsed Mohd Hafiz bin Zainal must NOT appear in Ready for MJPAU
+      expect(find.text('Mohd Hafiz bin Zainal'), findsNothing);
 
       // Verify MJPAU Status column shows "Eligible (Awaiting Selection)"
-      expect(find.text('Eligible (Awaiting Selection)'), findsNWidgets(2));
+      expect(find.text('Eligible (Awaiting Selection)'), findsOneWidget);
 
       // Verify checkboxes are present
       final checkboxes = find.byType(Checkbox);
@@ -213,7 +212,7 @@ void main() {
       ElevatedButton ctaButton = tester.widget<ElevatedButton>(ctaFinder);
       expect(ctaButton.onPressed, isNull);
 
-      // Select row checkbox for Nurul Ain
+      // Select row checkbox for Ahmad Farhan
       await tester.tap(checkboxes.at(1));
       await tester.pumpAndSettle();
 
@@ -221,17 +220,15 @@ void main() {
       ctaButton = tester.widget<ElevatedButton>(ctaFinder);
       expect(ctaButton.onPressed, isNotNull);
 
-      // Tap CTA to add Nurul Ain to Meeting Bil. 09/2026
+      // Tap CTA to add Ahmad Farhan to Meeting Bil. 09/2026
       await tester.tap(ctaFinder);
       await tester.pumpAndSettle();
 
       // Verify SnackBar confirmation
-      expect(find.textContaining('case(s) added to FTAS Meeting Bil. 09/2026'), findsOneWidget);
+      expect(find.textContaining('case(s) added to FCA Meeting Bil. 09/2026'), findsOneWidget);
 
       // Verify Ahmad Farhan is no longer in "Ready for MJPAU" intake tab
       expect(find.text('Ahmad Farhan bin Osman'), findsNothing);
-      // Mohd Hafiz is still in Ready for MJPAU
-      expect(find.text('Mohd Hafiz bin Zainal'), findsOneWidget);
 
       // Switch to "Paper Preparation" tab
       await tester.tap(find.text('Paper Preparation'));

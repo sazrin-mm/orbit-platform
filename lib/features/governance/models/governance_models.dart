@@ -1793,17 +1793,30 @@ class FacultyWorkspaceStageHelper {
 
   /// Checks if the case has a recorded PGC decision or subsequent disposition for liquid audit visibility
   static bool hasPgcDecisionRecorded(GovernanceCase c) {
-    if (c.pgcOutcome != PgcDeliberationOutcome.pending) return true;
-    if (c.pgcDecisionSnapshot != null && c.pgcDecisionSnapshot!.decision.isNotEmpty) return true;
-    if (c.mjpauDecisionSnapshot != null ||
-        c.mjpauMinutesRecord != null ||
-        c.operationalHandoff != null) {
-      return true;
+    // Canonical Business Rule: A modern case cannot hold a recorded PGC decision
+    // while upstream Program Director endorsement, OUMGC verification, or panel nomination is incomplete.
+    if (!c.isGrandfatheredLegacyCase &&
+        (!c.isPdEndorsed ||
+            !c.isOumgcVerified ||
+            !c.hasSufficientAssessorNominees ||
+            c.hasMissingPanelNominees)) {
+      return false;
     }
-    if (c.stage == GovernanceStage.readyForMjpau ||
+
+    final hasDownstreamMjpauArtifact = c.mjpauDecisionSnapshot != null ||
+        c.mjpauMinutesRecord != null ||
+        c.operationalHandoff != null ||
         c.stage == GovernanceStage.mjpauScheduled ||
         c.stage == GovernanceStage.mjpauDecisionPending ||
-        c.stage == GovernanceStage.mjpauApprovedAwaitingExecution) {
+        c.stage == GovernanceStage.mjpauApprovedAwaitingExecution;
+
+    if (hasDownstreamMjpauArtifact) {
+      return true;
+    }
+
+    if (c.pgcOutcome != PgcDeliberationOutcome.pending) return true;
+    if (c.pgcDecisionSnapshot != null && c.pgcDecisionSnapshot!.decision.isNotEmpty) return true;
+    if (c.stage == GovernanceStage.readyForMjpau) {
       return true;
     }
     return false;
@@ -1820,8 +1833,18 @@ class FacultyWorkspaceStageHelper {
       return FacultyWorkspaceStage.oumgcVerification;
     }
 
+    // Canonical Upstream Gates (evaluated BEFORE PGC decision / MJPAU gateway for all non-legacy cases):
+    if (!c.isGrandfatheredLegacyCase) {
+      if (!c.isPdEndorsed) {
+        return FacultyWorkspaceStage.awaitingProgramDirector;
+      }
+      if (!c.isOumgcVerified || !c.isReadyForPgcStaging) {
+        return FacultyWorkspaceStage.oumgcVerification;
+      }
+    }
+
     // 1. Ready for MJPAU Intake Gateway (Strict positive evidence: PGC approved/endorsed, unassigned to MJPAU cycle, not downstream)
-    if (c.isEligibleForMjpauGateway || c.stage == GovernanceStage.readyForMjpau) {
+    if (c.isEligibleForMjpauGateway) {
       return FacultyWorkspaceStage.readyForMjpau;
     }
 
@@ -1830,22 +1853,12 @@ class FacultyWorkspaceStageHelper {
       return FacultyWorkspaceStage.decisionRecorded;
     }
 
-    // 3. Upstream Gate 1: Program Director Endorsement (unless grandfathered legacy)
-    if (!c.isPdEndorsed && !c.isGrandfatheredLegacyCase) {
-      return FacultyWorkspaceStage.awaitingProgramDirector;
-    }
-
-    // 4. Upstream Gate 2: OUMGC Verification (unless grandfathered legacy)
-    if ((!c.isOumgcVerified || !c.isReadyForPgcStaging) && !c.isGrandfatheredLegacyCase) {
-      return FacultyWorkspaceStage.oumgcVerification;
-    }
-
-    // 5. Decision in Progress (active deliberation or pgc decision pending)
+    // 3. Decision in Progress (active deliberation or pgc decision pending)
     if (c.stage == GovernanceStage.pgcDecisionPending) {
       return FacultyWorkspaceStage.decisionInProgress;
     }
 
-    // 6. Published / Circulated (currently published for pre-read or circular open, pending deliberation)
+    // 4. Published / Circulated (currently published for pre-read or circular open, pending deliberation)
     if (c.paper.publicationState == 'Published for PGC Pre-Read' ||
         c.paper.publicationState == 'Circular Resolution Open' ||
         c.paper.publicationState == 'Circulated' ||
@@ -1853,7 +1866,7 @@ class FacultyWorkspaceStageHelper {
       return FacultyWorkspaceStage.publishedOrCirculated;
     }
 
-    // 7. Ready for Staging (PD Endorsed + OUMGC Verified, OR legacy scheduled/staged case awaiting publication/circular)
+    // 5. Ready for Staging (PD Endorsed + OUMGC Verified, OR legacy scheduled/staged case awaiting publication/circular)
     return FacultyWorkspaceStage.readyForStaging;
   }
 
@@ -3194,6 +3207,9 @@ class GovernanceCase {
       pgcOutcome != PgcDeliberationOutcome.pending ||
       (pgcDecisionSnapshot != null && pgcDecisionSnapshot!.isLocked);
   bool get isReadyForMjpau {
+    if (!isGrandfatheredLegacyCase && (!isPdEndorsed || !isOumgcVerified)) {
+      return false;
+    }
     if (pgcOutcome == PgcDeliberationOutcome.diperakukanDenganPindaan) {
       return isAmendmentVerified;
     }
@@ -3219,11 +3235,15 @@ class GovernanceCase {
 
   /// Canonical Intake Gateway Eligibility Predicate:
   /// A case is eligible for the Ready-for-MJPAU intake gateway iff:
-  /// 1. Canonical PGC endorsement exists (isReadyForMjpau is true, meaning PGC outcome is Diperakukan or locked approved snapshot)
-  /// 2. It has not already been consumed/assigned into an active or completed downstream MJPAU stage
-  /// 3. It does not already have an active/completed downstream MJPAU artifact (mjpauDecisionSnapshot == null && mjpauMinutesRecord == null && operationalHandoff == null)
-  /// 4. It is not already in downstream MJPAU stages (mjpauScheduled, mjpauDecisionPending, mjpauApprovedAwaitingExecution)
+  /// 1. Upstream PD Endorsement and OUMGC Verification are satisfied (unless grandfathered legacy)
+  /// 2. Canonical PGC endorsement exists (isReadyForMjpau is true, meaning PGC outcome is Diperakukan or locked approved snapshot)
+  /// 3. It has not already been consumed/assigned into an active or completed downstream MJPAU stage
+  /// 4. It does not already have an active/completed downstream MJPAU artifact (mjpauDecisionSnapshot == null && mjpauMinutesRecord == null && operationalHandoff == null)
+  /// 5. It is not already in downstream MJPAU stages (mjpauScheduled, mjpauDecisionPending, mjpauApprovedAwaitingExecution)
   bool get isEligibleForMjpauGateway {
+    if (!isGrandfatheredLegacyCase && (!isPdEndorsed || !isOumgcVerified)) {
+      return false;
+    }
     if (!isReadyForMjpau && stage != GovernanceStage.readyForMjpau) return false;
     if (mjpauDecisionSnapshot != null || mjpauMinutesRecord != null || operationalHandoff != null) return false;
     if (stage == GovernanceStage.mjpauScheduled ||
@@ -3436,9 +3456,12 @@ class GovernanceCase {
     PanelExecutionTracking? panelTracking,
     String? waitingWith,
     bool clearPgcDecisionSnapshot = false,
+    bool clearMjpauDecisionSnapshot = false,
+    bool clearMjpauMinutesRecord = false,
     bool clearAssignedCycleCode = false,
     bool clearMjpauMeetingRef = false,
     bool clearOperationalHandoff = false,
+    bool clearCircularResolution = false,
   }) {
     return GovernanceCase(
       id: id ?? this.id,
@@ -3463,7 +3486,7 @@ class GovernanceCase {
       governanceIssues: governanceIssues ?? this.governanceIssues,
       paper: paper ?? this.paper,
       pgcDecisionSnapshot: clearPgcDecisionSnapshot ? null : (pgcDecisionSnapshot ?? this.pgcDecisionSnapshot),
-      mjpauDecisionSnapshot: mjpauDecisionSnapshot ?? this.mjpauDecisionSnapshot,
+      mjpauDecisionSnapshot: clearMjpauDecisionSnapshot ? null : (mjpauDecisionSnapshot ?? this.mjpauDecisionSnapshot),
       operationalHandoff: clearOperationalHandoff ? null : (operationalHandoff ?? this.operationalHandoff),
       intake: intake ?? this.intake,
       programmeShortForm: programmeShortForm ?? this.programmeShortForm,
@@ -3474,7 +3497,7 @@ class GovernanceCase {
       previousSupervisorRole: previousSupervisorRole ?? this.previousSupervisorRole,
       pgcDecisionStatus: pgcDecisionStatus ?? this.pgcDecisionStatus,
       mjpauSubmissionStatus: mjpauSubmissionStatus ?? this.mjpauSubmissionStatus,
-      mjpauMinutesRecord: mjpauMinutesRecord ?? this.mjpauMinutesRecord,
+      mjpauMinutesRecord: clearMjpauMinutesRecord ? null : (mjpauMinutesRecord ?? this.mjpauMinutesRecord),
       recusedMemberNames: recusedMemberNames ?? this.recusedMemberNames,
       pgcVoteTally: pgcVoteTally ?? this.pgcVoteTally,
       pgcDeliberationAmendments: pgcDeliberationAmendments ?? this.pgcDeliberationAmendments,
@@ -3485,7 +3508,7 @@ class GovernanceCase {
       amendmentVerifiedTimestamp: amendmentVerifiedTimestamp ?? this.amendmentVerifiedTimestamp,
       candidateProposedSupervisors: candidateProposedSupervisors ?? this.candidateProposedSupervisors,
       explicitDecisionMethod: explicitDecisionMethod ?? this.explicitDecisionMethod,
-      circularResolution: circularResolution ?? this.circularResolution,
+      circularResolution: clearCircularResolution ? null : (circularResolution ?? this.circularResolution),
       pdEndorsement: pdEndorsement ?? this.pdEndorsement,
       oumgcVerification: oumgcVerification ?? this.oumgcVerification,
       assignedProgramDirector: assignedProgramDirector ?? this.assignedProgramDirector,

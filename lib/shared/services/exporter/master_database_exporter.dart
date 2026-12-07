@@ -190,7 +190,7 @@ class MasterDatabaseExporter {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'OPEN UNIVERSITY MALAYSIA · CENTRE FOR GRADUATE STUDIES',
+                    'OPEN UNIVERSITY MALAYSIA · OUM GRADUATE CENTRE',
                     style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700),
                   ),
                   pw.SizedBox(height: 2),

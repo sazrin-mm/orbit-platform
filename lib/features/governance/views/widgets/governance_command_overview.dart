@@ -216,12 +216,12 @@ class GovernanceCommandOverview extends StatelessWidget {
             onAction: () => onNavigateToTab(3),
           ),
           _AlertCard(
-            title: 'Locked Snapshots & Version Control',
-            subtitle: 'Continuous draft autosave (DEC-403). Formal finalisation creates locked immutable snapshots (V01 → V02) preserving audit integrity.',
+            title: 'Locked Snapshots & Past Papers Archive',
+            subtitle: 'Concluded PGC & MJPAU papers automatically lock and transfer into the Past Papers & Archive workspace (with historic PDF upload by year & faculty).',
             icon: Icons.lock_outline_rounded,
             badge: 'DEC-403 Compliant',
             badgeVariant: OrbitBadgeVariant.info,
-            actionLabel: 'View Meeting Records →',
+            actionLabel: 'Open Past Papers & Archive →',
             onAction: () => onNavigateToTab(5),
           ),
           _AlertCard(

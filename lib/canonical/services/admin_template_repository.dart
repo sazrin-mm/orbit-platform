@@ -598,7 +598,7 @@ class AdminTemplateRepository {
     required String signatoryName,
     required String signatoryTitle,
     String letterheadTitle = 'OPEN UNIVERSITY MALAYSIA',
-    String centreIdentity = 'CENTRE FOR GRADUATE STUDIES (CGS)',
+    String centreIdentity = 'OUM GRADUATE CENTRE (OUMGC)',
     String signatoryInstitution = 'Open University Malaysia',
     bool makeActive = true,
     String? uploadedBy,

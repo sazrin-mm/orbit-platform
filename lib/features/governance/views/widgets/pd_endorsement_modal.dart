@@ -118,6 +118,10 @@ class _PdEndorsementModalState extends State<PdEndorsementModal> {
   Widget build(BuildContext context) {
     final c = widget.governanceCase;
     final paper = c.paper;
+    final hasUpstreamPanelBlocker = !c.isGrandfatheredLegacyCase &&
+        (paper.supervisors.isEmpty ||
+            !c.hasSufficientAssessorNominees ||
+            c.hasMissingPanelNominees);
     final wordCount = paper.approvedResearchTitle.trim().split(RegExp(r'\s+')).length;
     final isConflicted = c.isPdConflicted;
 
@@ -229,6 +233,45 @@ class _PdEndorsementModalState extends State<PdEndorsementModal> {
                                           ),
                                         ),
                                       ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: OrbitSpacing.md),
+                      ],
+
+                      if (hasUpstreamPanelBlocker) ...[
+                        Container(
+                          padding: const EdgeInsets.all(OrbitSpacing.md),
+                          decoration: BoxDecoration(
+                            color: OrbitColors.critical.withValues(alpha: 0.08),
+                            borderRadius: OrbitSpacing.borderRadiusMd,
+                            border: Border.all(color: OrbitColors.critical.withValues(alpha: 0.45)),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.block_rounded, color: OrbitColors.critical, size: 22),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'UPSTREAM GATE INCOMPLETE — CANNOT ENDORSE',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: OrbitColors.critical,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      'Supervisor recommendation cannot pass without a linked Main Supervisor and the required Nominated External Assessors (at least 3 for PhD, 2 for Professional Doctorates). Return this application to Supervisor / Faculty for panel completion before Program Director endorsement.',
+                                      style: TextStyle(fontSize: 12, color: OrbitColors.textPrimary),
                                     ),
                                   ],
                                 ),
@@ -472,7 +515,9 @@ class _PdEndorsementModalState extends State<PdEndorsementModal> {
                           backgroundColor: OrbitColors.info,
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: () => _submitEndorsement(PdEndorsementStatus.pdEndorsedWithComments),
+                        onPressed: hasUpstreamPanelBlocker
+                            ? null
+                            : () => _submitEndorsement(PdEndorsementStatus.pdEndorsedWithComments),
                         icon: const Icon(Icons.rate_review_outlined, size: 16),
                         label: const Text('Endorse with Comments'),
                       ),
@@ -481,9 +526,11 @@ class _PdEndorsementModalState extends State<PdEndorsementModal> {
                           backgroundColor: OrbitColors.success,
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: () => _submitEndorsement(PdEndorsementStatus.pdEndorsed),
+                        onPressed: hasUpstreamPanelBlocker
+                            ? null
+                            : () => _submitEndorsement(PdEndorsementStatus.pdEndorsed),
                         icon: const Icon(Icons.check_circle_outline, size: 16),
-                        label: const Text('Endorse for PGC'),
+                        label: Text(hasUpstreamPanelBlocker ? 'Endorse Blocked' : 'Endorse for PGC'),
                       ),
                     ],
                   ),

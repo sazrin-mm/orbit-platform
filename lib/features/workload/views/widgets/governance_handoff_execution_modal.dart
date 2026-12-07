@@ -677,7 +677,7 @@ class _GovernanceHandoffExecutionModalState
                       ),
                     ),
                     Text(
-                      'Centre for Graduate Studies / OUM Graduate Centre (OUMGC)',
+                      'OUM Graduate Centre (OUMGC)',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: OrbitColors.textSecondary,

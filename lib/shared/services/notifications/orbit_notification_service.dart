@@ -240,6 +240,11 @@ class OrbitNotificationService extends ChangeNotifier {
         (clean.contains('faridah') && clean.contains('hassan'))) {
       return 'ACAD-FARIDAH-HASSAN';
     }
+    if (clean == 'pd_hazalina_fca' ||
+        clean == 'acad-hazalina-hashim' ||
+        clean.contains('hazalina')) {
+      return 'ACAD-HAZALINA-HASHIM';
+    }
     if (clean == 'pd_harvinder' ||
         clean == 'acad-harvinder-kaur' ||
         clean == 'harvinder kaur' ||

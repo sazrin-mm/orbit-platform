@@ -18,7 +18,7 @@ class PgcCycleWorkspace extends StatelessWidget {
   Widget build(BuildContext context) {
     final selectedFaculty = viewModel.selectedFaculty;
 
-    if (selectedFaculty == null) {
+    if (selectedFaculty == null || selectedFaculty == 'All') {
       return FacultyPgcLandingView(
         viewModel: viewModel,
         onSelectFaculty: (faculty) => viewModel.selectFaculty(faculty),

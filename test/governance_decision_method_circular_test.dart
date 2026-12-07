@@ -161,7 +161,14 @@ void main() {
 
     test('Rule 4 & 5: Vote Revision Audit Logging', () {
       final vm = GovernanceViewModel();
-      
+
+      vm.sendForCircularResolution(
+        caseIds: ['GOV-PGC-012'],
+        faculty: 'Faculty of Computing and Analytics (FCA)',
+        cycleCode: 'PGC Cycle 09/2026',
+        openedBy: 'Nor Munira Binti Mahmood',
+      );
+
       // Step 1: Member MEM-003 casts initial vote 'agree' on GOV-PGC-012 (FCA)
       vm.submitCircularVote(
         caseId: 'GOV-PGC-012',

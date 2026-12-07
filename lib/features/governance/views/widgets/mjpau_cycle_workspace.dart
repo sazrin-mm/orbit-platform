@@ -16,7 +16,7 @@ class MjpauCycleWorkspace extends StatelessWidget {
   Widget build(BuildContext context) {
     final selectedFaculty = viewModel.selectedMjpauFaculty;
 
-    if (selectedFaculty == null) {
+    if (selectedFaculty == null || selectedFaculty == 'All') {
       return FacultyMjpauLandingView(
         viewModel: viewModel,
         onSelectFaculty: (faculty) => viewModel.selectMjpauFaculty(faculty),

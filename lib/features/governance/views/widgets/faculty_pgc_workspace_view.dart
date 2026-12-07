@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../config/institution_config.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../design_system/orbit_typography.dart';
@@ -9,6 +10,7 @@ import '../../models/governance_models.dart';
 import '../../view_models/governance_view_model.dart';
 import '../../../applications/models/application_models.dart' show ApplicationStage;
 import '../../../applications/view_models/applications_view_model.dart';
+import 'circular_resolution_monitoring_modal.dart';
 import 'circular_resolution_vote_modal.dart';
 import 'committee_paper_preview_modal.dart';
 import 'oumgc_verification_modal.dart';
@@ -547,27 +549,52 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                     backgroundColor: isCircular ? OrbitColors.violet : OrbitColors.primary,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: (_selectedCaseIds.isEmpty || !_selectedCaseIds.every((id) => widget.viewModel.isCaseIdEligibleForPgc(id)))
+                  onPressed: (_selectedCaseIds.isEmpty ||
+                          !_selectedCaseIds.every((id) => widget.viewModel.isCaseIdEligibleForPgc(id)))
                       ? null
                       : () {
-                          final count = _selectedCaseIds.length;
-                          widget.viewModel.addCasesToPgcCycle(
-                            _selectedCaseIds.toList(),
-                            cycleCode,
-                          );
+                          final ids = _selectedCaseIds.toList();
+                          final count = ids.length;
+                          if (isCircular) {
+                            widget.viewModel.sendForCircularResolution(
+                              caseIds: ids,
+                              faculty: widget.faculty,
+                              cycleCode: cycleCode,
+                              openedBy: InstitutionConfig.activeProfile.displayName,
+                            );
+                          } else {
+                            widget.viewModel.addCasesToPgcCycle(ids, cycleCode);
+                            widget.viewModel.publishToPgcMembers(
+                              faculty: widget.faculty,
+                              cycleCode: cycleCode,
+                              publishedBy: InstitutionConfig.activeProfile.displayName,
+                            );
+                          }
                           setState(() {
                             _selectedCaseIds.clear();
                             widget.viewModel.selectCase(null);
                           });
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Added $count case(s) to $cycleCode agenda.'),
+                              content: Text(
+                                isCircular
+                                    ? 'PGC Paper for ${summary.facultyShort} sent for Circular Resolution ($count selected case${count > 1 ? "s" : ""}).'
+                                    : 'Published $count case(s) for $cycleCode PGC Pre-Read.',
+                              ),
+                              backgroundColor: isCircular ? OrbitColors.violet : OrbitColors.success,
                               duration: const Duration(seconds: 2),
                             ),
                           );
                         },
-                  icon: const Icon(Icons.playlist_add_check, size: 16),
-                  label: Text('Stage Selected into $cycleCode'),
+                  icon: Icon(
+                    isCircular ? Icons.forward_to_inbox_rounded : Icons.playlist_add_check,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isCircular
+                        ? 'Circulate Selected to PGC Members ($cycleCode)'
+                        : 'Stage & Publish to PGC ($cycleCode)',
+                  ),
                 ),
               ],
             ),
@@ -791,27 +818,38 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                             child: OrbitBadge(
-                              label: c.isPgcDecisionLocked
+                              label: (c.isPgcDecisionLocked &&
+                                      (c.isGrandfatheredLegacyCase ||
+                                          (c.isPdEndorsed && c.isOumgcVerified)))
                                   ? c.pgcOutcome.label
                                   : (c.isGrandfatheredLegacyCase
                                       ? 'Legacy PGC'
                                       : (!c.isReadyForPgcStaging
                                           ? (!c.isPdEndorsed
                                               ? 'Awaiting Program Director'
-                                              : 'Awaiting OUMGC Verification')
+                                              : (!c.isOumgcVerified
+                                                  ? 'Awaiting OUMGC Verification'
+                                                  : 'Pending Required Assessor Nominees'))
                                           : (c.isCircularResolution
                                               ? (c.circularResolution != null && !c.circularResolution!.isClosed
-                                                  ? (c.circularResolution?.resolutionStatus?.label ?? 'Circular Open')
+                                                  ? (c.circularResolution?.resolutionStatus?.label ??
+                                                      'Circular Open · ${c.circularResolution!.responseCount}/${c.circularResolution!.eligibleVoterCount} Votes')
                                                   : c.readiness)
                                               : (c.paper.isPreReadPublished
                                                   ? 'Published for Pre-Read'
                                                   : c.readiness)))),
-                              variant: c.isPgcDecisionLocked
+                              variant: (c.isPgcDecisionLocked &&
+                                      (c.isGrandfatheredLegacyCase ||
+                                          (c.isPdEndorsed && c.isOumgcVerified)))
                                   ? c.pgcOutcome.badgeVariant
                                   : (c.isGrandfatheredLegacyCase
                                       ? OrbitBadgeVariant.info
                                       : (!c.isReadyForPgcStaging
-                                          ? (!c.isPdEndorsed ? OrbitBadgeVariant.warning : OrbitBadgeVariant.info)
+                                          ? (!c.isPdEndorsed
+                                              ? OrbitBadgeVariant.warning
+                                              : (!c.isOumgcVerified
+                                                  ? OrbitBadgeVariant.info
+                                                  : OrbitBadgeVariant.warning))
                                           : (c.isCircularResolution
                                               ? (c.circularResolution != null && !c.circularResolution!.isClosed
                                                   ? OrbitBadgeVariant.violet
@@ -915,19 +953,43 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                                     onPressed: isRowEligible ? () => _openPaperPreview(context, c) : null,
                                   ),
                                 ),
-                                if (c.isCircularResolution && (c.isReadyForPgcStaging || c.isGrandfatheredLegacyCase) && c.circularResolution != null && !c.circularResolution!.isClosed) ...[
-                                  IconButton(
-                                    icon: const Icon(Icons.how_to_vote_outlined, size: 16, color: OrbitColors.violet),
-                                    tooltip: 'Review & Vote',
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                    onPressed: () => CircularResolutionVoteModal.show(
+                                if (c.isCircularResolution && (c.isReadyForPgcStaging || c.isGrandfatheredLegacyCase) && c.circularResolution != null) ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: OrbitColors.violet,
+                                      side: const BorderSide(color: OrbitColors.violet),
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      minimumSize: const Size(0, 30),
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () => CircularResolutionMonitoringModal.show(
                                       context,
                                       governanceCase: c,
                                       viewModel: widget.viewModel,
-                                      initialMemberId: 'MBR-001',
+                                    ),
+                                    icon: const Icon(Icons.poll_outlined, size: 14),
+                                    label: Text(
+                                      'Monitor (${c.circularResolution!.responseCount}/${c.circularResolution!.eligibleVoterCount})',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                                     ),
                                   ),
+                                  if (!c.circularResolution!.isClosed)
+                                    IconButton(
+                                      icon: const Icon(Icons.how_to_vote_outlined, size: 16, color: OrbitColors.violet),
+                                      tooltip: 'Review & Vote',
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                      onPressed: () => CircularResolutionVoteModal.show(
+                                        context,
+                                        governanceCase: c,
+                                        viewModel: widget.viewModel,
+                                        initialMemberId: c.circularResolution!.votes
+                                                .where((v) => !v.isRecused)
+                                                .firstOrNull
+                                                ?.memberId ??
+                                            'ACAD-HAZALINA-HASHIM',
+                                      ),
+                                    ),
                                 ],
                                 if (!c.isCircularResolution && !c.isPgcDecisionLocked && (c.isReadyForPgcStaging || c.isGrandfatheredLegacyCase) && (c.paper.isPreReadPublished || c.isGrandfatheredLegacyCase || c.stage == GovernanceStage.pgcDecisionPending)) ...[
                                   IconButton(

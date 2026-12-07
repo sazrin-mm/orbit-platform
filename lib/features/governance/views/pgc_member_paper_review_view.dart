@@ -10,6 +10,7 @@ import '../models/governance_models.dart';
 import '../models/master_committee_paper.dart';
 import '../view_models/governance_view_model.dart';
 import 'presentation/orbit_presentation_view.dart';
+import 'widgets/circular_resolution_vote_modal.dart';
 import 'widgets/master_paper_preview_modal.dart';
 import 'widgets/master_paper_table_templates.dart';
 
@@ -42,6 +43,7 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
   late String _selectedFaculty;
   bool _isScopedToSingleFaculty = false;
   final Map<String, TextEditingController> _remarksControllers = {};
+  final Map<String, CircularVoteOption?> _selectedVoteOptions = {};
   final Set<String> _endorsedCases = {};
   final Map<String, List<String>> _recordedFeedback = {};
   bool _isLandscape = true;
@@ -120,24 +122,85 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
   }
 
   void _recordFullPaperSupport(MasterCommitteePaper paper) {
-    final activeMember = InstitutionConfig.activeProfile.displayName;
-    final allCaseIds = paper.sections.expand((s) => s.cases.map((c) => c.id)).toList();
+    final activeUser = InstitutionConfig.activeProfile;
+    final activeMember = activeUser.displayName;
+    final memberId = activeUser.academicId ?? activeUser.id;
+    final allCases = paper.sections.expand((s) => s.cases).toList();
+    final allCaseIds = allCases.map((c) => c.id).toList();
     widget.viewModel.recordPgcPaperFullSupport(_selectedFaculty, paper.cycleCode, activeMember, allCaseIds);
+
+    int votedCount = 0;
+    for (final c in allCases) {
+      if (c.circularResolution != null && !c.circularResolution!.isClosed) {
+        final comment = _getController(c.id).text.trim();
+        widget.viewModel.submitCircularVote(
+          caseId: c.id,
+          memberId: memberId,
+          memberName: activeMember,
+          memberRole: activeUser.roleTitle.isNotEmpty ? activeUser.roleTitle : 'PGC Member',
+          voteOption: CircularVoteOption.agree,
+          comment: comment.isNotEmpty ? comment : 'Endorsed via PGC Paper Circular Resolution.',
+        );
+        votedCount++;
+      }
+    }
 
     setState(() {
       for (final sec in paper.sections) {
         for (final c in sec.cases) {
           _endorsedCases.add(c.id);
           final list = _recordedFeedback.putIfAbsent(c.id, () => []);
-          list.add('Full Paper Endorsed by $activeMember at ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')} (Circular Resolution)');
+          list.add('Full Paper Endorsed (Agree) by $activeMember (Circular Resolution)');
         }
       }
-      _generalFeedbackList.add('PAPER ENDORSEMENT: Master Paper and all proposals in Appendix 1 FULLY ENDORSED by $activeMember.');
+      _generalFeedbackList.add('PAPER ENDORSEMENT: Master Paper and $votedCount circulated application(s) in Appendix 1 ENDORSED by $activeMember.');
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Full paper endorsement for ${OrbitFaculty.shortName(_selectedFaculty)} has been officially recorded.'),
+        content: Text('Official Circular Resolution votes ($votedCount case(s)) recorded for $activeMember and sent to OUMGC Admin.'),
+        backgroundColor: OrbitColors.success,
+      ),
+    );
+  }
+
+  void _submitCaseVote(GovernanceCase c) {
+    final activeUser = InstitutionConfig.activeProfile;
+    final memberId = activeUser.academicId ?? activeUser.id;
+    final option = _selectedVoteOptions[c.id] ?? CircularVoteOption.agree;
+    final comment = _getController(c.id).text.trim();
+
+    if (option.requiresComment && comment.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Please enter your comment/justification when selecting "${option.label}".'),
+          backgroundColor: OrbitColors.warning,
+        ),
+      );
+      return;
+    }
+
+    widget.viewModel.submitCircularVote(
+      caseId: c.id,
+      memberId: memberId,
+      memberName: activeUser.displayName,
+      memberRole: activeUser.roleTitle.isNotEmpty ? activeUser.roleTitle : 'PGC Member',
+      voteOption: option,
+      comment: comment.isNotEmpty ? comment : null,
+    );
+    if (comment.isNotEmpty) {
+      widget.viewModel.submitPgcMemberCaseFeedback(c.id, activeUser.displayName, comment);
+    }
+
+    setState(() {
+      _endorsedCases.add(c.id);
+      final list = _recordedFeedback.putIfAbsent(c.id, () => []);
+      list.add('${activeUser.displayName}: ${option.label}${comment.isNotEmpty ? " — \"$comment\"" : ""}');
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Vote "${option.label}" for ${c.candidateName} recorded and sent to OUMGC Admin.'),
         backgroundColor: OrbitColors.success,
       ),
     );
@@ -190,15 +253,26 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
       final facMatch = OrbitFaculty.matches(c.faculty, faculty) ||
           OrbitFaculty.matches(c.facultyShort, faculty);
       if (!facMatch) return false;
+      if (!c.isGrandfatheredLegacyCase &&
+          (!c.isOumgcVerified || !c.isReadyForPgcStaging)) {
+        return false;
+      }
+      // Uncirculated / unstaged Ready-for-PGC applications must NEVER appear on the PGC Paper prematurely.
+      if (c.stage == GovernanceStage.readyForPgc) {
+        return false;
+      }
+      if (c.isCircularResolution) {
+        return c.isGrandfatheredLegacyCase ||
+            c.paper.publicationState == 'Circular Resolution Open' ||
+            c.paper.publicationState == 'Circulated' ||
+            c.circularResolution != null ||
+            FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c);
+      }
       return c.isGrandfatheredLegacyCase ||
-          c.assignedCycleCode == 'PGC Cycle 09/2026' ||
-          c.id.startsWith('GOV-PGC-') ||
+          c.paper.isPreReadPublished ||
           c.stage == GovernanceStage.pgcScheduled ||
           c.stage == GovernanceStage.pgcDecisionPending ||
-          c.stage == GovernanceStage.readyForMjpau ||
-          c.stage == GovernanceStage.readyForPgc ||
-          c.isReadyForPgcStaging ||
-          c.isOumgcVerified;
+          FacultyWorkspaceStageHelper.hasPgcDecisionRecorded(c);
     }).toList();
   }
 
@@ -208,16 +282,21 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
 
   @override
   Widget build(BuildContext context) {
-    final activeUser = InstitutionConfig.activeProfile;
-    final facultyCases = _getEligibleCasesForFaculty(_selectedFaculty);
-    final paper = MasterCommitteePaper.compile(
-      committee: CommitteeType.pgc,
-      cycleCode: 'PGC Cycle 09/2026',
-      facultyName: _selectedFaculty,
-      sourceCases:
-      
-      facultyCases,
-    );
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final activeUser = InstitutionConfig.activeProfile;
+        final facultyCases = _getEligibleCasesForFaculty(_selectedFaculty);
+        final members = widget.viewModel.getFacultyPgcMembers(_selectedFaculty);
+        final paper = MasterCommitteePaper.compile(
+          committee: CommitteeType.pgc,
+          cycleCode: 'PGC Cycle 09/2026',
+          facultyName: _selectedFaculty,
+          sourceCases: facultyCases,
+          presentMembers: members.where((m) => m.isPresent && !m.isSecretariat).toList(),
+          absentMembers: members.where((m) => !m.isPresent && !m.isSecretariat).toList(),
+          secretariatMembers: members.where((m) => m.isSecretariat).toList(),
+        );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
@@ -462,7 +541,7 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
                 // Collapsible Pre-Meeting Review, Feedback & Voting Drawer
                 if (_showFeedbackPanel || isCircular)
                   Container(
-                    width: 360,
+                    width: isCircular ? 400 : 360,
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     border: Border(left: BorderSide(color: Color(0xFFCBD5E1))),
@@ -490,7 +569,7 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
                       ),
                       const Divider(height: 1),
 
-                      // If circular, show primary support action button
+                      // If circular, show primary support action button & per-case voting cards
                       if (isCircular) ...[
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -498,35 +577,41 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Row(
+                              Row(
                                 children: [
-                                  Icon(Icons.how_to_vote_rounded, size: 18, color: Color(0xFF6D28D9)),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Circular Resolution Endorsement',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF5B21B6)),
+                                  const Icon(Icons.how_to_vote_rounded, size: 18, color: Color(0xFF6D28D9)),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Voting As: ${activeUser.displayName}',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF5B21B6)),
+                                    ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'For this faculty, decisions are determined via circular resolution. Click below to record your formal support.',
-                                style: TextStyle(fontSize: 11.5, color: Color(0xFF4C1D95)),
+                              const SizedBox(height: 4),
+                              Text(
+                                facultyCases.isEmpty
+                                    ? 'No applications have been formally sent for Circular Resolution yet. Applications will appear once OUMGC Secretariat circulates them from Ready for Staging.'
+                                    : '${facultyCases.length} circulated application(s) open for your vote & remarks. Votes are immediately visible to OUMGC Admin.',
+                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF4C1D95)),
                               ),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF6D28D9),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                              if (facultyCases.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF6D28D9),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                    ),
+                                    onPressed: () => _recordFullPaperSupport(paper),
+                                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                                    label: const Text('Endorse All Circulated Cases (Agree)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                                   ),
-                                  onPressed: () => _recordFullPaperSupport(paper),
-                                  icon: const Icon(Icons.check_circle_outline, size: 16),
-                                  label: const Text('Supported (Endorse This Paper)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
@@ -574,11 +659,157 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
                       ),
                       const Divider(height: 1),
 
-                      // Recorded Feedback List
+                      // Recorded Feedback & Per-Application Circular Voting List
                       Expanded(
                         child: ListView(
                           padding: const EdgeInsets.all(14),
                           children: [
+                            if (isCircular && facultyCases.isNotEmpty) ...[
+                              const Text(
+                                'Per-Application Circular Voting & Comments:',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                              ),
+                              const SizedBox(height: 8),
+                              ...facultyCases.map((c) {
+                                final cr = c.circularResolution;
+                                final memberLower = activeUser.displayName.trim().toLowerCase();
+                                final myVote = cr?.votes.where((v) {
+                                  final vn = v.memberName.trim().toLowerCase();
+                                  return v.memberId == (activeUser.academicId ?? activeUser.id) ||
+                                      vn == memberLower ||
+                                      (vn.contains('hazalina') && memberLower.contains('hazalina'));
+                                }).firstOrNull;
+                                final isRecused = myVote?.isRecused ?? false;
+                                final currentOption = _selectedVoteOptions[c.id] ?? myVote?.voteOption ?? CircularVoteOption.agree;
+                                final ctrl = _getController(c.id);
+
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: (myVote?.hasVoted ?? false)
+                                          ? OrbitColors.successBorder
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${c.candidateName} (${c.candidateId})',
+                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F2A4A)),
+                                            ),
+                                          ),
+                                          OrbitBadge(
+                                            label: isRecused
+                                                ? 'Recused (COI)'
+                                                : ((myVote?.hasVoted ?? false)
+                                                    ? 'Voted: ${myVote!.voteOption!.label}'
+                                                    : 'Pending Vote'),
+                                            variant: isRecused
+                                                ? OrbitBadgeVariant.warning
+                                                : ((myVote?.hasVoted ?? false)
+                                                    ? OrbitBadgeVariant.success
+                                                    : OrbitBadgeVariant.violet),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${c.applicationType} · ${c.orbitCaseRef}',
+                                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      if (isRecused)
+                                        Text(
+                                          myVote?.recusalReason ?? 'Recused due to Conflict of Interest.',
+                                          style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: OrbitColors.warning),
+                                        )
+                                      else ...[
+                                        Wrap(
+                                          spacing: 4,
+                                          runSpacing: 4,
+                                          children: CircularVoteOption.values.map((opt) {
+                                            final isSel = currentOption == opt;
+                                            return ChoiceChip(
+                                              label: Text(opt.label, style: const TextStyle(fontSize: 10.5)),
+                                              selected: isSel,
+                                              visualDensity: VisualDensity.compact,
+                                              selectedColor: OrbitColors.violet.withValues(alpha: 0.16),
+                                              onSelected: (_) {
+                                                setState(() {
+                                                  _selectedVoteOptions[c.id] = opt;
+                                                });
+                                              },
+                                            );
+                                          }).toList(),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextField(
+                                          controller: ctrl,
+                                          maxLines: 2,
+                                          style: const TextStyle(fontSize: 11.5),
+                                          decoration: InputDecoration(
+                                            hintText: currentOption.requiresComment
+                                                ? 'Required comment / amendment for "${currentOption.label}"...'
+                                                : 'Optional remarks / conditions for OUMGC Admin...',
+                                            hintStyle: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8)),
+                                            isDense: true,
+                                            contentPadding: const EdgeInsets.all(8),
+                                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            TextButton(
+                                              onPressed: cr == null
+                                                  ? null
+                                                  : () => CircularResolutionVoteModal.show(
+                                                        context,
+                                                        governanceCase: c,
+                                                        viewModel: widget.viewModel,
+                                                        initialMemberId: activeUser.academicId ?? activeUser.id,
+                                                      ),
+                                              style: TextButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                              child: const Text('View Full Dossier', style: TextStyle(fontSize: 11)),
+                                            ),
+                                            ElevatedButton.icon(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _selectedVoteOptions.putIfAbsent(c.id, () => currentOption);
+                                                });
+                                                _submitCaseVote(c);
+                                              },
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: OrbitColors.violet,
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                minimumSize: const Size(0, 28),
+                                              ),
+                                              icon: const Icon(Icons.how_to_vote_rounded, size: 13),
+                                              label: const Text('Submit Vote & Comment', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }),
+                              const Divider(height: 16),
+                            ],
                             const Text(
                               'Endorsement & Feedback Audit Log:',
                               style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
@@ -653,6 +884,8 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
         ],
       ),
     );
+      },
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -691,10 +924,12 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
               ),
               child: Column(
                 children: [
-                  const Text(
-                    'MESYUARAT JAWATANKUASA PENGURUSAN AKADEMIK UNIVERSITI (BIL. 09/2026)',
+                  Text(
+                    isCircular
+                        ? 'KERTAS RESOLUSI EDARAN JAWATANKUASA AKADEMIK PASCASISWAZAH (PGC) — BIL. 09/2026'
+                        : 'MESYUARAT JAWATANKUASA AKADEMIK PASCASISWAZAH (PGC) — BIL. 09/2026',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.black, letterSpacing: 0.3),
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.black, letterSpacing: 0.3),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -959,7 +1194,7 @@ class _PgcMemberPaperReviewViewState extends State<PgcMemberPaperReviewView> {
       child: const Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text('Mesyuarat Jawatankuasa Pengurusan Akademik Universiti Bil. 09/2026', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+          Text('Jawatankuasa Akademik Pascasiswazah (PGC) Bil. 09/2026', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
           Text('Tarikh Deliberasi: 28 September 2026', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
         ],
       ),

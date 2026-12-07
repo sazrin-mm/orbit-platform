@@ -858,7 +858,7 @@ class _AdminCandidate360ViewState extends State<AdminCandidate360View> {
   void _openFilePreview(String fileName, int sizeBytes, String summary) {
     final previewFile = OrbitPlatformFile(
       name: fileName,
-      bytes: Uint8List.fromList('Official CGS Academic Dossier\nCandidate: ${widget.candidateName} (${widget.candidateId})\nDocument: $fileName\n\n$summary\n\nCertified by Centre for Graduate Studies.'.codeUnits),
+      bytes: Uint8List.fromList('Official OUMGC Academic Dossier\nCandidate: ${widget.candidateName} (${widget.candidateId})\nDocument: $fileName\n\n$summary\n\nCertified by OUM Graduate Centre.'.codeUnits),
       size: sizeBytes,
     );
     OrbitFilePreviewModal.show(context, file: previewFile);
@@ -886,7 +886,7 @@ class _AdminCandidate360ViewState extends State<AdminCandidate360View> {
 
     final summaryText = '''
 ================================================================================
-CENTRE FOR GRADUATE STUDIES — POSTGRADUATE CANDIDATE 360 RECORD
+OUM GRADUATE CENTRE — POSTGRADUATE CANDIDATE 360 RECORD
 ================================================================================
 Generated: ${DateTime.now().toIso8601String()}
 Candidate ID: ${widget.candidateId}
