@@ -12,6 +12,7 @@ import '../widgets/orbit_notification_panel.dart';
 import '../widgets/orbit_reset_password_modal.dart';
 import '../widgets/orbit_window_modal.dart';
 import '../../features/candidate/views/admin_candidate_360_view.dart';
+import '../../features/auth/doctoral_workspace.dart';
 
 /// Persistent top header for the ORBIT platform.
 class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -21,12 +22,14 @@ class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
     this.isSidebarCollapsed = false,
     this.onNavigateToRoute,
     this.onPersonaSelected,
+    this.onAccountSelected,
   });
 
   final VoidCallback? onMenuToggle;
   final bool isSidebarCollapsed;
   final ValueChanged<String>? onNavigateToRoute;
   final ValueChanged<OrbitUserProfile>? onPersonaSelected;
+  final VoidCallback? onAccountSelected;
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -34,10 +37,29 @@ class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     const config = InstitutionConfig.current;
+    if (DoctoralWorkspaceScope.maybeOf(context) case final verified?) {
+      return Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: OrbitSpacing.lg),
+        color: OrbitColors.surface,
+        child: Row(children: [
+          if (onMenuToggle != null)
+            IconButton(onPressed: onMenuToggle, icon: const Icon(Icons.menu)),
+          Expanded(child: Text(verified.workspace.name, overflow: TextOverflow.ellipsis)),
+          IconButton(tooltip: 'My Profile', onPressed: onAccountSelected, icon: const Icon(Icons.account_circle_outlined)),
+          IconButton(
+            tooltip: 'Sign Out',
+            onPressed: () => onNavigateToRoute?.call('login'),
+            icon: const Icon(Icons.logout),
+          ),
+        ]),
+      );
+    }
 
     return ValueListenableBuilder<OrbitUserProfile>(
       valueListenable: InstitutionConfig.activeProfileNotifier,
-      builder: (context, activeProfile, _) {
+      builder: (context, _, _) {
+        final activeProfile = InstitutionConfig.activeProfile;
         final isCandidate = activeProfile.isCandidate;
 
         return Container(
@@ -346,7 +368,7 @@ class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
                   const SizedBox(width: OrbitSpacing.xs),
 
                   // Reset Password Button (Available for ALL accounts)
-                  IconButton(
+                  if (onAccountSelected == null) IconButton(
                     key: const Key('global_reset_password_button'),
                     icon: const Icon(
                       Icons.lock_reset_rounded,
@@ -389,7 +411,13 @@ class OrbitHeader extends StatelessWidget implements PreferredSizeWidget {
                   const SizedBox(width: OrbitSpacing.md),
 
               // User / Profile Area with Interactive Role Selector
-              PopupMenuButton<OrbitUserProfile>(
+              if (onAccountSelected != null)
+                IconButton(
+                  tooltip: 'My Profile',
+                  onPressed: onAccountSelected,
+                  icon: const Icon(Icons.account_circle_outlined),
+                )
+              else PopupMenuButton<OrbitUserProfile>(
                 key: const Key('switch_user_role_button'),
                 tooltip: 'Switch User Role / Identity',
                 offset: const Offset(0, 42),

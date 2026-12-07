@@ -1,4 +1,6 @@
+import '../../auth/doctoral_workspace.dart';
 import 'package:flutter/material.dart';
+import '../../supervision/views/widgets/synthetic_supervision_panel.dart';
 import '../../../design_system/orbit_colors.dart';
 import '../../../design_system/orbit_spacing.dart';
 import '../../../design_system/orbit_typography.dart';
@@ -33,6 +35,7 @@ class CandidatePortalView extends StatefulWidget {
   const CandidatePortalView({
     super.key,
     required this.viewModel,
+    this.syntheticSupervision,
     this.candidateId = 'CGS-2023-8819',
     this.candidateName = 'Ahmad Razak Bin Ismail',
     this.candidateEmail = 'ahmad.razak@oum.edu.my',
@@ -47,6 +50,7 @@ class CandidatePortalView extends StatefulWidget {
   });
 
   final ApplicationsViewModel viewModel;
+  final SyntheticSupervisionSession? syntheticSupervision;
   final String candidateId;
   final String candidateName;
   final String candidateEmail;
@@ -536,6 +540,8 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
     return AnimatedBuilder(
       animation: Listenable.merge([
         widget.viewModel,
@@ -2707,6 +2713,16 @@ class _CandidatePortalViewState extends State<CandidatePortalView> {
 
   /// 6. Supervisory Committee Card with [View Supervisor Details]
   Widget _buildSupervisoryCommitteeCard() {
+    if (widget.syntheticSupervision case final session?) {
+      return SyntheticSupervisionPanel(
+        session: session,
+        surface: SupervisionSurface.candidate,
+        title: 'My Supervisory Committee',
+        onOpenWorkspace: widget.onNavigateToRoute == null
+            ? null
+            : () => widget.onNavigateToRoute!('candidate_supervision'),
+      );
+    }
     final effectiveList = _effectiveSupervisors;
     if (effectiveList.isEmpty) {
       return OrbitCard(

@@ -1,3 +1,4 @@
+import '../../auth/doctoral_workspace.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../../config/institution_config.dart';
@@ -336,6 +337,8 @@ Certified Institutional Record — ORBIT Postgraduate Governance
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(OrbitSpacing.lg),
       child: Column(

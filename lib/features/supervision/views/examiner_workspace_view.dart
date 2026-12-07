@@ -1,3 +1,4 @@
+import '../../auth/doctoral_workspace.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -647,6 +648,8 @@ class _ExaminerWorkspaceViewState extends State<ExaminerWorkspaceView> {
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
     final activeProf = InstitutionConfig.activeProfile;
     final isExaminer = activeProf.isExaminer ||
         activeProf.isAcademic ||

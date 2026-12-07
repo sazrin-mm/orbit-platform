@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORBIT | Supervisor roster pilot</title>
+<style>
+  body { margin: 0; background: #f3f6fa; color: #19283b; font: 1rem system-ui; }
+  header { background: #142d49; color: white; padding: 1rem max(1rem, calc((100vw - 50rem) / 2)); }
+  main { max-width: 48rem; margin: 2rem auto; padding: 1.5rem; background: white; border-radius: .75rem; }
+  h1 { margin-top: 0; }
+  label { display: block; margin: .8rem 0; }
+  input, select, button { box-sizing: border-box; padding: .55rem; font: inherit; }
+  input, select { display: block; max-width: 100%; width: 25rem; }
+  button { cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: .6rem; text-align: left; border-bottom: 1px solid #dce4ee; }
+  #status { color: #234f77; }
+</style>
+<header><strong>OUM | ORBIT</strong> · Supervisor roster pilot</header>
+<main>
+  <form id="sign-in">
+    <h1>Sign in to the pilot</h1>
+    <label>Pilot sign-in key <input id="key" type="password" required autocomplete="off"></label>
+    <button>Sign in</button>
+  </form>
+  <section id="workspace" hidden>
+    <button id="sign-out" type="button">Sign out</button>
+    <h1 id="title"></h1>
+    <form id="assignment" hidden>
+      <label>Candidate <select name="candidature" required></select></label>
+      <label>Supervisor <select name="supervisor" required></select></label>
+      <label>Role <select name="role"><option>Main</option><option>Co</option></select></label>
+      <label>Approval reference <input name="evidence" maxlength="250" required></label>
+      <button>Save appointment</button>
+    </form>
+    <section id="roster" hidden>
+      <p id="count"></p>
+      <button id="refresh" type="button">Refresh roster</button>
+      <table>
+        <thead><tr><th>Candidate number</th><th>Candidate</th><th>Role</th></tr></thead>
+        <tbody id="records"></tbody>
+      </table>
+    </section>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  let key = '';
+  const status = el('status');
+  const assignment = el('assignment');
+
+  async function api(path, body) {
+    const response = await fetch('/api/' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + key, ...(body && { 'Content-Type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function options(name, records) {
+    assignment.elements.namedItem(name).replaceChildren(
+      new Option('Select ' + name, ''),
+      ...records.map(record => new Option(record.name, record.reference)),
+    );
+  }
+
+  async function load() {
+    const signedInKey = key;
+    const data = await api('workspace');
+    if (key !== signedInKey) return;
+    if (data.accountMissing) throw new Error('Load the UAT seed file before signing in.');
+    el('title').textContent = data.admin ? 'Record a supervisor appointment' : 'My Supervisees';
+    assignment.hidden = !data.admin;
+    el('roster').hidden = Boolean(data.admin);
+    status.textContent = '';
+    if (data.admin) {
+      options('candidature', data.candidates);
+      options('supervisor', data.supervisors);
+      if (!data.candidates.length) status.textContent = 'Load the UAT seed file to add pilot candidates.';
+    } else {
+      el('count').textContent = data.name + ' · ' + data.count + ' active supervisees';
+      const records = el('records');
+      records.replaceChildren();
+      for (const record of data.roster) {
+        const row = records.insertRow();
+        for (const value of [record.candidate_number, record.name, record.supervisor_role]) {
+          row.insertCell().textContent = value;
+        }
+      }
+    }
+    el('sign-in').hidden = true;
+    el('workspace').hidden = false;
+  }
+
+  el('sign-in').addEventListener('submit', async event => {
+    event.preventDefault();
+    key = el('key').value.trim();
+    try {
+      await load();
+      event.target.reset();
+    } catch (error) {
+      key = '';
+      status.textContent = error.message;
+    }
+  });
+  el('sign-out').addEventListener('click', () => {
+    key = '';
+    assignment.reset();
+    el('records').replaceChildren();
+    el('count').textContent = '';
+    el('title').textContent = '';
+    el('workspace').hidden = true;
+    el('sign-in').hidden = false;
+    status.textContent = '';
+    el('key').focus();
+  });
+  el('refresh').addEventListener('click', () => {
+    load().catch(error => { if (key) status.textContent = error.message; });
+  });
+  assignment.addEventListener('submit', async event => {
+    event.preventDefault();
+    const signedInKey = key;
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      await api('appointments', Object.fromEntries(new FormData(assignment)));
+      if (key === signedInKey) {
+        assignment.reset();
+        status.textContent = 'Appointment saved.';
+      }
+    } catch (error) {
+      if (key === signedInKey) status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</html>

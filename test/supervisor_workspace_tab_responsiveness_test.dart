@@ -102,12 +102,13 @@ void main() {
         expect(find.text('Ahmad Razak Bin Ismail'), findsNothing);
         expect(find.text('Prof. Dr. Hamzah Ibrahim'), findsNothing);
 
-        // 4. Click Supervisor Community & Announcements tab
-        final communityTab = find.byKey(
-          const ValueKey('supervisor_tab_Supervisor Community & Announcements'),
+        // 4. Open the group workspace for the current supervisor.
+        final groupTab = find.byKey(
+          const ValueKey('supervisor_tab_All Supervisees Group Chat & Meet'),
         );
-        expect(communityTab, findsOneWidget);
-        await tester.tap(communityTab);
+        expect(groupTab, findsOneWidget);
+        await tester.ensureVisible(groupTab);
+        await tester.tap(groupTab);
         await tester.pumpAndSettle();
 
         // Appointments content is gone
@@ -115,12 +116,9 @@ void main() {
           find.text('No Formal Supervisory Appointments Found'),
           findsNothing,
         );
-        // Community content rendered
-        expect(
-          find.text('Supervisor Community, Announcements & Best Practice Guidance'),
-          findsOneWidget,
-        );
-        expect(find.text('OUMGC Academic Forum'), findsOneWidget);
+        expect(find.textContaining('All Supervisees Group Channel'), findsOneWidget);
+        expect(find.text('Schedule Group Meeting'), findsOneWidget);
+        expect(find.textContaining('Supervisee: '), findsNothing);
         // Zero cross-persona records
         expect(find.text('Ahmad Razak Bin Ismail'), findsNothing);
         expect(find.text('Prof. Dr. Hamzah Ibrahim'), findsNothing);
@@ -131,9 +129,9 @@ void main() {
         await tester.tap(overviewTab);
         await tester.pumpAndSettle();
 
-        // Community content is gone and Overview is active
+        // Group chat content is gone and Overview is active.
         expect(
-          find.text('Supervisor Community, Announcements & Best Practice Guidance'),
+          find.textContaining('All Supervisees Group Channel'),
           findsNothing,
         );
         expect(find.text('MY SUPERVISEES DOCKET'), findsOneWidget);
@@ -196,12 +194,13 @@ void main() {
         );
         expect(find.textContaining('Active Appointments (MJPAU)'), findsOneWidget);
 
-        // 4. Switch to Supervisor Community & Announcements
-        final communityTab = find.byKey(
-          const ValueKey('supervisor_tab_Supervisor Community & Announcements'),
+        // 4. Open the group workspace and verify an assigned participant.
+        final groupTab = find.byKey(
+          const ValueKey('supervisor_tab_All Supervisees Group Chat & Meet'),
         );
-        expect(communityTab, findsOneWidget);
-        await tester.tap(communityTab);
+        expect(groupTab, findsOneWidget);
+        await tester.ensureVisible(groupTab);
+        await tester.tap(groupTab);
         await tester.pumpAndSettle();
 
         expect(
@@ -209,9 +208,10 @@ void main() {
           findsNothing,
         );
         expect(
-          find.text('Supervisor Community, Announcements & Best Practice Guidance'),
+          find.textContaining('All Supervisees Group Channel'),
           findsOneWidget,
         );
+        expect(find.text('Supervisee: Ahmad Razak Bin Ismail'), findsOneWidget);
 
         // 5. Switch back to Overview
         final overviewTab = find.byKey(const ValueKey('supervisor_tab_Overview'));
@@ -220,7 +220,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Supervisor Community, Announcements & Best Practice Guidance'),
+          find.textContaining('All Supervisees Group Channel'),
           findsNothing,
         );
         expect(find.text('MY SUPERVISEES DOCKET'), findsOneWidget);

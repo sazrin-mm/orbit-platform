@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'widgets/synthetic_supervision_panel.dart';
 import '../../../../design_system/orbit_colors.dart';
 import '../../../../design_system/orbit_spacing.dart';
 import '../../../../shared/widgets/orbit_badge.dart';
@@ -12,11 +13,13 @@ class SupervisorMonitoringView extends StatefulWidget {
   const SupervisorMonitoringView({
     super.key,
     required this.viewModel,
+    this.syntheticSupervision,
     this.onNavigateBack,
     this.onNavigateToRoute,
   });
 
   final ApplicationsViewModel viewModel;
+  final SyntheticSupervisionSession? syntheticSupervision;
   final VoidCallback? onNavigateBack;
   final ValueChanged<String>? onNavigateToRoute;
 
@@ -537,6 +540,16 @@ class _SupervisorMonitoringViewState extends State<SupervisorMonitoringView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.syntheticSupervision case final session?) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(OrbitSpacing.lg),
+        child: SyntheticSupervisionPanel(
+          session: session,
+          surface: SupervisionSurface.monitoring,
+          title: 'Supervision Monitoring',
+        ),
+      );
+    }
     final filteredSupervisors = _supervisorsData.where((s) {
       if (_selectedFaculty != 'All Faculties' && !s['faculty'].toString().contains(_selectedFaculty)) {
         return false;

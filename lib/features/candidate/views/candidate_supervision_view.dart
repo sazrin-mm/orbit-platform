@@ -1,5 +1,7 @@
+import '../../auth/doctoral_workspace.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../../supervision/views/widgets/synthetic_supervision_panel.dart';
 import '../../../design_system/orbit_colors.dart';
 import '../../../design_system/orbit_spacing.dart';
 import '../../../design_system/orbit_typography.dart';
@@ -40,6 +42,7 @@ class CandidateSupervisionView extends StatefulWidget {
   const CandidateSupervisionView({
     super.key,
     required this.viewModel,
+    this.syntheticSupervision,
     this.candidateName = 'Ahmad Razak Bin Ismail',
     this.candidateId = 'CGS-2023-8819',
     this.candidateStage = 'Proposal Development Stage',
@@ -50,6 +53,7 @@ class CandidateSupervisionView extends StatefulWidget {
   });
 
   final ApplicationsViewModel viewModel;
+  final SyntheticSupervisionSession? syntheticSupervision;
   final String candidateName;
   final String candidateId;
   final String candidateStage;
@@ -645,6 +649,18 @@ class _CandidateSupervisionViewState extends State<CandidateSupervisionView>
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
+    if (widget.syntheticSupervision case final session?) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(OrbitSpacing.lg),
+        child: SyntheticSupervisionPanel(
+          session: session,
+          surface: SupervisionSurface.candidate,
+          title: 'Candidate Supervision',
+        ),
+      );
+    }
     if (!_hasCommittee) {
       return _buildPreSupervisionState();
     }

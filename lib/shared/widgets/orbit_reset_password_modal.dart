@@ -1624,8 +1624,11 @@ class _OrbitResetPasswordModalState extends State<OrbitResetPasswordModal> {
               ),
               const SizedBox(height: 16),
 
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   TextButton.icon(
                     onPressed: () {
@@ -1646,13 +1649,16 @@ class _OrbitResetPasswordModalState extends State<OrbitResetPasswordModal> {
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       TextButton(
                         onPressed: () => Navigator.of(context).pop(),
                         child: Text(_forgotResetDone ? 'Return to Login' : 'Cancel'),
                       ),
-                      const SizedBox(width: 6),
                       ElevatedButton.icon(
                         onPressed: () {
                           if (_forgotNewPwdCtrl.text.trim().length < 8) {

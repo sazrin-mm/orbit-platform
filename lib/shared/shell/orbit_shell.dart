@@ -13,12 +13,16 @@ class OrbitShell extends StatefulWidget {
     this.selectedRoute = 'home',
     this.onRouteSelected,
     this.onPersonaSelected,
+    this.authenticated = false,
+    this.onAccountSelected,
   });
 
   final Widget body;
   final String selectedRoute;
   final ValueChanged<String>? onRouteSelected;
   final ValueChanged<OrbitUserProfile>? onPersonaSelected;
+  final bool authenticated;
+  final VoidCallback? onAccountSelected;
 
   @override
   State<OrbitShell> createState() => _OrbitShellState();
@@ -105,6 +109,7 @@ class _OrbitShellState extends State<OrbitShell> {
                           : _toggleSidebar,
                       isSidebarCollapsed: effectiveCollapsed,
                       onNavigateToRoute: widget.onRouteSelected,
+                      onAccountSelected: widget.onAccountSelected,
                       onPersonaSelected: (selectedProfile) {
                         debugPrint('[OrbitShell] Forwarding onPersonaSelected: targetId=${selectedProfile.id}');
                         widget.onPersonaSelected?.call(selectedProfile);
@@ -118,7 +123,7 @@ class _OrbitShellState extends State<OrbitShell> {
                         ),
                       ),
                     ),
-                    const OrbitDebugSwitchPanel(),
+                    if (!widget.authenticated) const OrbitDebugSwitchPanel(),
                   ],
                 ),
               ),

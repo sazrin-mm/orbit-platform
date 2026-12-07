@@ -1,0 +1,6 @@
+name: orbit_roster_backend
+publish_to: none
+environment:
+  sdk: ^3.13.1
+dependencies:
+  postgres: ^3.7.0

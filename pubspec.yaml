@@ -38,6 +38,7 @@ dependencies:
   intl: ^0.20.3
   pdf: ^3.13.0
   archive: ^4.0.9
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:

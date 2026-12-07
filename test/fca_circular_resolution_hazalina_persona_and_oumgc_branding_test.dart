@@ -15,6 +15,30 @@ import 'package:orbit_platform/features/supervision/views/academic_home_view.dar
 import 'package:orbit_platform/shared/services/notifications/orbit_notification_service.dart';
 import 'package:orbit_platform/shared/services/shared_storage/shared_storage.dart';
 
+const OrbitUserProfile _hazalinaVotingFixture = OrbitUserProfile(
+    id: 'pd_hazalina_fca',
+    displayName: 'Dr. Hazalina binti Hashim',
+    roleTitle: 'Programme Director (PhD IT) & FCA PGC Member',
+    initials: 'HH',
+    email: 'hazalina_hashim@oum.edu.my',
+    isAcademic: true,
+    isSupervisor: true,
+    isAssessor: true,
+    isExaminer: true,
+    isProgrammeDirector: true,
+    isPgcMember: true,
+    academicId: 'ACAD-HAZALINA-HASHIM',
+    faculty: 'Faculty of Computing and Analytics',
+    programme: 'Doctor of Philosophy (Information Technology)',
+    assignedProgrammes: [
+      'Doctor of Philosophy (Information Technology)',
+      'PhD in Information Technology',
+      'PhD (IT)',
+      'PHD (IT)',
+      'PRG-PHD-IT',
+    ],
+  );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -228,7 +252,7 @@ void main() {
         const fca = 'Faculty of Computing and Analytics (FCA)';
         expect(
           InstitutionConfig.availableProfiles.any((p) => p.id == 'pd_hazalina_fca'),
-          isTrue,
+          isFalse,
         );
         expect(
           govVm.getFacultyPgcMembers(fca).any((m) => m.name == 'Dr. Hazalina binti Hashim'),
@@ -250,7 +274,7 @@ void main() {
 
         // Switch to Dr. Hazalina binti Hashim persona
         InstitutionConfig.activeProfileNotifier.value =
-            InstitutionConfig.pdHazalinaFcaProfile;
+            _hazalinaVotingFixture;
 
         // AcademicHomeView shows Circular Resolution action banner for Dr. Hazalina
         await tester.pumpWidget(

@@ -1,5 +1,7 @@
+import '../../auth/doctoral_workspace.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'widgets/synthetic_supervision_panel.dart';
 import '../../../config/institution_config.dart';
 import '../../../canonical/registries/organisational_assignment_resolver.dart';
 import '../../../canonical/services/supervision_handoff_execution_service.dart';
@@ -101,7 +103,7 @@ int supervisorSlugToTab(String? slug) {
 ///    1: Calendar & Meet (Supervision Meeting Schedules, Google Meet Sync)
 ///    2: Appointments & Letters (Two-Pane MJPAU Appointments List & Official Letterhead Preview)
 ///    3: PGR01/PGR02 Nominations (Nomination Review Queue & Accept/Decline)
-///    4: Supervisor Community & Announcements (Faculty Community, Best Practices, Announcements)
+///    4: All Supervisees Group Chat & Meet
 ///    5: PGR12-1 Proposal Defence Recommendation (Canonical PGR12-1 Readiness Gate)
 ///    6: PGR12-2 Viva Recommendation (Canonical PGR12-2 Thesis Endorsement Gate)
 ///    7: PGR11-3 Verification (Post-PD Minor Corrections Amendment Matrix Verification)
@@ -110,6 +112,7 @@ class SupervisorWorkspaceView extends StatefulWidget {
   const SupervisorWorkspaceView({
     super.key,
     required this.viewModel,
+    this.syntheticSupervision,
     this.supervisorName,
     this.supervisorId,
     this.onNavigateToRoute,
@@ -118,6 +121,7 @@ class SupervisorWorkspaceView extends StatefulWidget {
   });
 
   final ApplicationsViewModel viewModel;
+  final SyntheticSupervisionSession? syntheticSupervision;
   final String? supervisorName;
   final String? supervisorId;
   final ValueChanged<String>? onNavigateToRoute;
@@ -200,6 +204,18 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
+    if (widget.syntheticSupervision case final session?) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(OrbitSpacing.lg),
+        child: SyntheticSupervisionPanel(
+          session: session,
+          surface: SupervisionSurface.supervisor,
+          title: 'Supervisees',
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: Listenable.merge([
         widget.viewModel,
@@ -1182,13 +1198,15 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'MY SUPERVISEES DOCKET',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                      color: Color(0xFF0F2A4A),
+                  const Flexible(
+                    child: Text(
+                      'MY SUPERVISEES DOCKET',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                        color: Color(0xFF0F2A4A),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -2579,18 +2597,20 @@ class _SupervisorWorkspaceViewState extends State<SupervisorWorkspaceView> {
                         child: const Icon(Icons.groups_rounded, color: Color(0xFF0F2A4A), size: 22),
                       ),
                       const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$_activeSupervisorName — All Supervisees Group Channel',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F2A4A)),
-                          ),
-                          const Text(
-                            'Located outside individual supervisee spaces • For Main Supervisor to share general knowledge & hold group meetings with all supervisees (Co-Supervisors excluded to preserve cross-candidate privacy)',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                          ),
-                        ],
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$_activeSupervisorName — All Supervisees Group Channel',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F2A4A)),
+                            ),
+                            const Text(
+                              'Located outside individual supervisee spaces • For Main Supervisor to share general knowledge & hold group meetings with all supervisees (Co-Supervisors excluded to preserve cross-candidate privacy)',
+                              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

@@ -7,6 +7,7 @@ import '../../design_system/orbit_spacing.dart';
 import '../../design_system/orbit_typography.dart';
 import '../../features/supervision/models/academic_profile_models.dart';
 import '../../features/supervision/models/supervisee_models.dart';
+import '../../features/auth/doctoral_workspace.dart';
 import '../services/window_launcher/window_launcher.dart';
 
 class NavSubItemData {
@@ -534,6 +535,22 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
   }
 
   List<NavGroupData> _buildNavGroups(InstitutionConfig config, OrbitUserProfile activeProfile) {
+    if (DoctoralWorkspaceScope.maybeOf(context) case final verified?) {
+      const pages = {
+        'candidates': ('Candidate Portal', Icons.school_outlined),
+        'candidate_profile': ('Candidate Profile', Icons.account_circle_outlined),
+        'candidate_supervision': ('Candidate Supervision', Icons.groups_outlined),
+        'academic_profile': ('Academic Profile', Icons.account_circle_outlined),
+        'supervision': ('Supervisor Workspace', Icons.groups_outlined),
+        'programme_director': ('Programme Director', Icons.school_outlined),
+        'assessor_workspace': ('Assessor Workspace', Icons.assignment_outlined),
+        'examiner_workspace': ('Examiner Workspace', Icons.assignment_outlined),
+      };
+      return [NavGroupData(title: 'WORKSPACE', items: [
+        for (final route in verified.workspace.routes)
+          NavItemData(id: route, label: pages[route]!.$1, icon: pages[route]!.$2),
+      ])];
+    }
     return OrbitSidebar.getNavGroupsForProfile(activeProfile, config);
   }
 
@@ -544,7 +561,8 @@ class _OrbitSidebarState extends State<OrbitSidebar> {
 
     return ValueListenableBuilder<OrbitUserProfile>(
       valueListenable: InstitutionConfig.activeProfileNotifier,
-      builder: (context, activeProfile, _) {
+      builder: (context, _, _) {
+        final activeProfile = InstitutionConfig.activeProfile;
         final navGroups = _buildNavGroups(config, activeProfile);
 
         return AnimatedContainer(

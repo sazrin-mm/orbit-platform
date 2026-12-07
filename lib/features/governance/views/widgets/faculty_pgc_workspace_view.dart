@@ -480,7 +480,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
       padding: const EdgeInsets.all(OrbitSpacing.md),
       child: cases.isEmpty
           ? _buildEmptyState(currentSubTab)
-          : _buildCasesTable(cases, currentSubTab, isCircular, cycleCode),
+          : _buildCasesTable(cases, currentSubTab, isCircular, cycleCode, summary.facultyShort),
     );
   }
 
@@ -506,7 +506,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
     );
   }
 
-  Widget _buildCasesTable(List<GovernanceCase> cases, String subTab, bool isCircular, String cycleCode) {
+  Widget _buildCasesTable(List<GovernanceCase> cases, String subTab, bool isCircular, String cycleCode, String facultyShort) {
     final isStagingTab = subTab == 'Ready for Staging';
 
     return Column(
@@ -578,7 +578,7 @@ class _FacultyPgcWorkspaceViewState extends State<FacultyPgcWorkspaceView> with 
                             SnackBar(
                               content: Text(
                                 isCircular
-                                    ? 'PGC Paper for ${summary.facultyShort} sent for Circular Resolution ($count selected case${count > 1 ? "s" : ""}).'
+                                    ? 'PGC Paper for $facultyShort sent for Circular Resolution ($count selected case${count > 1 ? "s" : ""}).'
                                     : 'Published $count case(s) for $cycleCode PGC Pre-Read.',
                               ),
                               backgroundColor: isCircular ? OrbitColors.violet : OrbitColors.success,

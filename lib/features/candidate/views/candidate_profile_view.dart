@@ -1,3 +1,4 @@
+import '../../auth/doctoral_workspace.dart';
 import 'package:flutter/material.dart';
 import '../../../config/institution_config.dart';
 import '../../../design_system/orbit_colors.dart';
@@ -409,6 +410,8 @@ class _CandidateProfileViewState extends State<CandidateProfileView> {
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(OrbitSpacing.lg),
       child: Column(

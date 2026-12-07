@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'canonical/registries/organisational_assignment_resolver.dart';
 import 'config/institution_config.dart';
 import 'design_system/orbit_colors.dart';
@@ -22,6 +23,8 @@ import 'features/dashboard/views/oumgc_kpi_view.dart';
 import 'features/dashboard/views/cost_roi_view.dart';
 import 'features/dashboard/views/munira_ai_management_view.dart';
 import 'features/supervision/views/supervisor_monitoring_view.dart';
+import 'features/supervision/data/api_supervision_read_repository.dart';
+import 'features/supervision/views/widgets/synthetic_supervision_panel.dart';
 import 'features/dashboard/view_models/dashboard_view_model.dart';
 import 'features/dashboard/views/dashboard_view.dart';
 import 'features/workload/view_models/workload_view_model.dart';
@@ -58,19 +61,50 @@ import 'shared/services/history/orbit_history_service.dart';
 import 'shared/services/window_launcher/window_launcher.dart';
 import 'shared/shell/orbit_shell.dart';
 import 'shared/views/orbit_login_view.dart';
+import 'features/auth/development_account_app.dart';
+import 'features/auth/doctoral_workspace.dart';
 import 'canonical/services/proposal_payload_repository.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ProposalPayloadRepository.init();
+  if (!(kDebugMode &&
+      (const bool.fromEnvironment('ORBIT_MOCK_WORKSPACES') ||
+          const bool.fromEnvironment('ORBIT_SYNTHETIC_SUPERVISION')))) {
+    runApp(DevelopmentAccountApp(
+      openDoctoralWorkspace: kDebugMode &&
+          const bool.fromEnvironment('ORBIT_DOCTORAL_WORKSPACES')
+          ? (workspace, signOut) => OrbitApp(
+        key: ValueKey(workspace.kind),
+              authenticatedProfile: workspace.identity,
+              doctoralWorkspace: workspace,
+              onSignOut: signOut,
+            )
+          : null,
+      openWorkspace: (profile, accountPage, signOut) => OrbitApp(
+        key: ValueKey(profile.id),
+        authenticatedProfile: profile,
+        accountPage: accountPage,
+        onSignOut: signOut,
+      ),
+    ));
+    return;
+  }
   runApp(const OrbitApp());
 }
 
 /// Root application widget for ORBIT platform.
 class OrbitApp extends StatefulWidget {
-  const OrbitApp({super.key, this.initialRoute});
+  const OrbitApp({
+    super.key, this.initialRoute, this.authenticatedProfile,
+    this.accountPage, this.onSignOut, this.doctoralWorkspace,
+  });
 
   final String? initialRoute;
+  final OrbitUserProfile? authenticatedProfile;
+  final WidgetBuilder? accountPage;
+  final VoidCallback? onSignOut;
+  final DoctoralWorkspace? doctoralWorkspace;
 
   static void switchPersona(OrbitUserProfile newProfile) {
     if (_OrbitAppState._activeState != null) {
@@ -85,6 +119,16 @@ class OrbitApp extends StatefulWidget {
 }
 
 class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
+  static const _useSyntheticSupervision =
+      kDebugMode && bool.fromEnvironment('ORBIT_SYNTHETIC_SUPERVISION');
+  late final http.Client? _supervisionClient =
+      _useSyntheticSupervision ? http.Client() : null;
+  late final SyntheticSupervisionSession? _syntheticSupervision =
+      _supervisionClient == null
+          ? null
+          : SyntheticSupervisionSession(
+              ApiSupervisionReadRepository(_supervisionClient),
+            );
   static _OrbitAppState? _activeState;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -100,6 +144,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _activeState = this;
+    InstitutionConfig.authenticatedProfile = widget.authenticatedProfile;
     WidgetsBinding.instance.addObserver(this);
     OrbitDebugTracker.committedProfileId = InstitutionConfig.activeProfile.id;
     _dashboardViewModel = DashboardViewModel();
@@ -120,7 +165,8 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
 
     // Restore active profile from persistence or route context
     final effectiveInitialRoute = widget.initialRoute ?? webHash;
-    final restoredProfile = InstitutionConfig.getInitialProfile(initialRoute: effectiveInitialRoute);
+    final restoredProfile = widget.authenticatedProfile ??
+        InstitutionConfig.getInitialProfile(initialRoute: effectiveInitialRoute);
     _currentActiveProfile = restoredProfile;
     if (InstitutionConfig.activeProfile.id != restoredProfile.id) {
       InstitutionConfig.setActiveProfile(restoredProfile);
@@ -131,7 +177,9 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
     InstitutionConfig.activeProfileNotifier.addListener(_onProfileChanged);
     InstitutionConfig.onPersonaSwitchRequested = (newProfile) => _executeAuthoritativePersonaSwitch(newProfile);
 
-    if (widget.initialRoute != null && widget.initialRoute!.isNotEmpty) {
+    if (widget.authenticatedProfile != null) {
+      _currentRoute = _getRouteForProfile(restoredProfile);
+    } else if (widget.initialRoute != null && widget.initialRoute!.isNotEmpty) {
       _currentRoute = widget.initialRoute!;
     } else if (webHash != null && webHash.isNotEmpty) {
       _currentRoute = webHash;
@@ -175,6 +223,10 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
   }
 
   void _onHistoryRestored(OrbitHistoryEntry entry) {
+    if (widget.authenticatedProfile != null &&
+        const {'login', 'signin', 'video_call', 'presentation'}.contains(
+          _normalizeRoute(entry.route).split('?').first,
+        )) return;
     if (_isSwitchingPersona) return;
     // The route guard must NEVER change the active identity.
     final cleanRoute = _normalizeRoute(entry.route);
@@ -183,6 +235,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
         ? _getRouteForProfile(currentProfile)
         : cleanRoute;
     final safeRoute = _getPermittedRoute(effectiveRequestedRoute, currentProfile);
+    _clearSyntheticSessionOnSignIn(safeRoute);
     if (_currentRoute != safeRoute) {
       setState(() => _currentRoute = safeRoute);
     }
@@ -196,8 +249,14 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
 
   void _navigateToRoute(String route) {
     final cleanRoute = _normalizeRoute(route);
+    if (widget.authenticatedProfile != null &&
+        const {'login', 'signin'}.contains(cleanRoute.split('?').first)) {
+      widget.onSignOut?.call();
+      return;
+    }
     final currentProfile = InstitutionConfig.activeProfile;
     final safeRoute = _getPermittedRoute(cleanRoute, currentProfile);
+    _clearSyntheticSessionOnSignIn(safeRoute);
     if (safeRoute.contains('gov') || safeRoute.contains('pgc') || safeRoute.contains('committee')) {
       _governanceViewModel.reconcileWithApplicationsViewModel(_applicationsViewModel);
     }
@@ -215,6 +274,12 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
       route: safeRoute,
       profileId: currentProfile.id,
     );
+  }
+
+  void _clearSyntheticSessionOnSignIn(String route) {
+    if (const {'login', 'signin'}.contains(route.split('?').first)) {
+      _syntheticSupervision?.clear();
+    }
   }
 
   @override
@@ -245,6 +310,9 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
   }
 
   bool _isAuthorizedProgrammeDirector(OrbitUserProfile profile) {
+    if (widget.doctoralWorkspace case final verified?) {
+      return verified.routes.contains('programme_director');
+    }
     if (!profile.isProgrammeDirector) return false;
     final authorized = OrganisationalAssignmentResolver.getAuthorizedProgrammesForAcademic(
       academicId: profile.academicId ?? profile.id,
@@ -408,6 +476,9 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
 
   String _getPermittedRoute(String requestedRoute, OrbitUserProfile profile) {
     final baseRoute = requestedRoute.split('?').first;
+    if (widget.doctoralWorkspace case final verified?) {
+      return verified.permittedRoute(requestedRoute);
+    }
 
     // Generic home must never render another persona's workspace; resolve immediately
     if (baseRoute == 'home' || baseRoute.isEmpty) {
@@ -486,6 +557,9 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
   }
 
   String _getRouteForProfile(OrbitUserProfile profile) {
+    if (widget.doctoralWorkspace case final verified?) {
+      return verified.routes.first;
+    }
     if (profile.isCandidate && profile.candidateId != null) {
       return 'candidates';
     } else if (profile.id == 'supervisor_ahmad_zaidi' || (profile.isSupervisor && !profile.isProgrammeDirector)) {
@@ -639,6 +713,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
       final isSiti = cId == 'CGS-2022-7712';
       final isSazrin = cId == 'CGS-2026-PROP';
       return CandidatePortalView(
+        syntheticSupervision: _syntheticSupervision,
         key: ValueKey('candidate_portal_view_${profile.id}'),
         viewModel: _applicationsViewModel,
         candidateId: cId,
@@ -685,6 +760,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
       );
     } else if (profile.isSupervisor || profile.isCoSupervisor) {
       return SupervisorWorkspaceView(
+        syntheticSupervision: _syntheticSupervision,
         key: ValueKey('supervisor_workspace_view_${profile.id}'),
         viewModel: _applicationsViewModel,
         supervisorName: profile.displayName,
@@ -719,6 +795,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
   OrbitUserProfile? _pendingPersonaSwitch;
 
   void _executeAuthoritativePersonaSwitch(OrbitUserProfile newProfile) {
+    if (widget.authenticatedProfile != null) return;
     debugPrint('[OrbitPersonaSwitch:ENTRY] targetProfile=${newProfile.id}, isSwitching=$_isSwitchingPersona, currentActiveProfile=${_currentActiveProfile?.id}');
     if (_isSwitchingPersona) {
       debugPrint('[OrbitPersonaSwitch:REJECT] RejectionReason: BUSY_SWITCHING. Target ${newProfile.id} enqueued as pending switch.');
@@ -726,6 +803,7 @@ class _OrbitAppState extends State<OrbitApp> with WidgetsBindingObserver {
       return;
     }
     _isSwitchingPersona = true;
+    _syntheticSupervision?.clear();
     final previousProfile = _currentActiveProfile ?? InstitutionConfig.activeProfile;
     final previousRoute = _currentRoute;
     final currentTx = ++OrbitDebugTracker.switchTransactionId;
@@ -857,6 +935,9 @@ viewModelId=$newVmIdentity''');
 
   @override
   void dispose() {
+    if (identical(InstitutionConfig.authenticatedProfile, widget.authenticatedProfile)) {
+      InstitutionConfig.authenticatedProfile = null;
+    }
     InstitutionConfig.onPersonaSwitchRequested = null;
     if (_activeState == this) _activeState = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -866,6 +947,8 @@ viewModelId=$newVmIdentity''');
     _workloadViewModel.dispose();
     _applicationsViewModel.dispose();
     _governanceViewModel.dispose();
+    _syntheticSupervision?.dispose();
+    _supervisionClient?.close();
     super.dispose();
   }
 
@@ -1102,7 +1185,9 @@ viewModelId=$newVmIdentity''');
     if (_isSwitchingPersona && OrbitDebugTracker.lastSwitchException == null) {
       OrbitDebugTracker.recordBoundary('B7_APP_BUILD', txId: OrbitDebugTracker.switchTransactionId);
     }
-    debugPrint('[OrbitPersonaSwitch Boundary 7: APP_BUILD] rebuildCount=${OrbitDebugTracker.orbitAppRebuildCount}, rawRoute=$_currentRoute, effectiveRoute=$effectiveRoute, activeProfile=${activeProfile.id}');
+    if (widget.doctoralWorkspace == null) {
+      debugPrint('[OrbitPersonaSwitch Boundary 7: APP_BUILD] rebuildCount=${OrbitDebugTracker.orbitAppRebuildCount}, rawRoute=$_currentRoute, effectiveRoute=$effectiveRoute, activeProfile=${activeProfile.id}');
+    }
 
     if (effectiveRoute != _currentRoute) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1119,7 +1204,9 @@ viewModelId=$newVmIdentity''');
     if (_isSwitchingPersona && OrbitDebugTracker.lastSwitchException == null) {
       OrbitDebugTracker.recordBoundary('B8_WORKSPACE_FACTORY', txId: OrbitDebugTracker.switchTransactionId);
     }
-    debugPrint('[OrbitPersonaSwitch Boundary 8: WORKSPACE_FACTORY] Resolving body for effectiveRoute=$effectiveRoute, activeProfile=${activeProfile.id}');
+    if (widget.doctoralWorkspace == null) {
+      debugPrint('[OrbitPersonaSwitch Boundary 8: WORKSPACE_FACTORY] Resolving body for effectiveRoute=$effectiveRoute, activeProfile=${activeProfile.id}');
+    }
     Widget body;
     switch (effectiveRoute.split('?').first) {
       case 'my_tasks':
@@ -1237,6 +1324,7 @@ viewModelId=$newVmIdentity''');
           final isSiti = cId == 'CGS-2022-7712';
           final isSazrin = cId == 'CGS-2026-PROP';
           body = CandidatePortalView(
+            syntheticSupervision: _syntheticSupervision,
             key: ValueKey('candidate_portal_view_${activeProf.id}'),
             viewModel: _applicationsViewModel,
             candidateId: cId,
@@ -1290,6 +1378,7 @@ viewModelId=$newVmIdentity''');
         final isSazrin = cId == 'CGS-2026-PROP';
         final supContext = CandidateSupervisionContext.contextForCandidate(candidateId: cId);
         body = CandidateSupervisionView(
+          syntheticSupervision: _syntheticSupervision,
           key: ValueKey('candidate_supervision_view_${supCandidate.id}'),
           viewModel: _applicationsViewModel,
           candidateId: cId,
@@ -1359,6 +1448,7 @@ viewModelId=$newVmIdentity''');
         break;
       case 'supervision_monitoring':
         body = SupervisorMonitoringView(
+          syntheticSupervision: _syntheticSupervision,
           key: const ValueKey('supervisor_monitoring_view'),
           viewModel: _applicationsViewModel,
           onNavigateBack: () => _navigateToRoute('home'),
@@ -1386,6 +1476,7 @@ viewModelId=$newVmIdentity''');
         final activeProf = InstitutionConfig.activeProfile;
         if (activeProf.isManager || activeProf.isOfficer) {
           body = SupervisorMonitoringView(
+            syntheticSupervision: _syntheticSupervision,
             key: const ValueKey('supervisor_monitoring_view_mgr'),
             viewModel: _applicationsViewModel,
             onNavigateBack: () => _navigateToRoute('home'),
@@ -1399,6 +1490,7 @@ viewModelId=$newVmIdentity''');
               uri?.queryParameters['appId'];
           final initialTab = supervisorSlugToTab(tabParam);
           body = SupervisorWorkspaceView(
+            syntheticSupervision: _syntheticSupervision,
             key: ValueKey('supervisor_workspace_view_${activeProf.id}_${tabParam ?? ""}_${candidateParam ?? ""}'),
             viewModel: _applicationsViewModel,
             supervisorName: activeProf.displayName,
@@ -1406,6 +1498,19 @@ viewModelId=$newVmIdentity''');
             initialTab: initialTab,
             targetCandidateId: candidateParam,
             onNavigateToRoute: _navigateToRoute,
+          );
+        }
+        if (!_useSyntheticSupervision &&
+            kIsWeb && const bool.fromEnvironment('ORBIT_LOCAL_ROSTER_PILOT')) {
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton(
+                onPressed: () => launchExternalUrl('http://127.0.0.1:8081'),
+                child: const Text('Open PostgreSQL roster pilot'),
+              ),
+              Expanded(child: body),
+            ],
           );
         }
         break;
@@ -1783,11 +1888,12 @@ viewModelId=$newVmIdentity''');
     }
 
     OrbitDebugTracker.mountedWorkspaceClass = body.runtimeType.toString();
-    final workspaceIdentity = OrbitDebugTracker.extractWorkspaceIdentity(body);
+    final workspaceIdentity = widget.doctoralWorkspace == null
+        ? OrbitDebugTracker.extractWorkspaceIdentity(body) : 'verified';
     OrbitDebugTracker.profileCapturedByWorkspace = workspaceIdentity;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
+      if (mounted && widget.doctoralWorkspace == null &&
           OrbitDebugTracker.lastSwitchException == null &&
           OrbitDebugTracker.committedProfileId == activeProfile.id &&
           OrbitDebugTracker.isDestinationMatched(activeProfile, body)) {
@@ -1796,7 +1902,7 @@ viewModelId=$newVmIdentity''');
       }
     });
 
-    return MaterialApp(
+    final app = MaterialApp(
       navigatorKey: _navigatorKey,
       scaffoldMessengerKey: _scaffoldMessengerKey,
       title: '${config.institutionShortName} | ${config.platformName}',
@@ -1808,10 +1914,23 @@ viewModelId=$newVmIdentity''');
           key: ValueKey('orbit_shell_${activeProfile.id}_$effectiveRoute'),
           selectedRoute: effectiveRoute,
           onRouteSelected: _navigateToRoute,
-          onPersonaSelected: _executeAuthoritativePersonaSwitch,
+          onPersonaSelected: widget.authenticatedProfile == null
+              ? _executeAuthoritativePersonaSwitch : null,
+          authenticated: widget.authenticatedProfile != null,
+          onAccountSelected: widget.doctoralWorkspace != null
+              ? () => _navigateToRoute(activeProfile.isCandidate
+                  ? 'candidate_profile' : 'academic_profile')
+              : widget.accountPage == null ? null : () => _navigateToRoute(
+                  activeProfile.isCandidate ? 'candidate_profile' :
+                  activeProfile.isAcademic ? 'academic_profile' : 'help_account',
+                ),
           body: body,
         ),
       ),
+    );
+    final verified = widget.doctoralWorkspace;
+    return verified == null ? app : DoctoralWorkspaceScope(
+      workspace: verified, route: effectiveRoute, child: app,
     );
   }
 }

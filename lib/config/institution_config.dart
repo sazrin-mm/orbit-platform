@@ -556,7 +556,9 @@ class InstitutionConfig {
   /// Persona-based candidate photo bytes map for persistence across switches
   static final Map<String, Uint8List?> candidatePhotoBytesMap = {};
 
-  static OrbitUserProfile get activeProfile => activeProfileNotifier.value;
+  static OrbitUserProfile? authenticatedProfile;
+  static OrbitUserProfile get activeProfile =>
+      authenticatedProfile ?? activeProfileNotifier.value;
 
   static void Function(OrbitUserProfile profile)? onPersonaSwitchRequested;
 
@@ -577,6 +579,7 @@ class InstitutionConfig {
   }
 
   static void commitActiveProfile(OrbitUserProfile profile) {
+    if (authenticatedProfile != null) return;
     activeProfileNotifier.value = profile;
     try {
       SharedStorageService.setString(kActiveProfileStorageKey, profile.id);

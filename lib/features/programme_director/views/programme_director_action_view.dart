@@ -1,3 +1,4 @@
+import '../../auth/doctoral_workspace.dart';
 import 'package:flutter/material.dart';
 import '../../../canonical/registries/organisational_assignment_resolver.dart';
 import '../../../config/institution_config.dart';
@@ -169,6 +170,8 @@ class _ProgrammeDirectorActionViewState
 
   @override
   Widget build(BuildContext context) {
+    final verified = DoctoralWorkspaceScope.maybeOf(context);
+    if (verified != null) return DoctoralWorkspaceRecords(scope: verified);
     return AnimatedBuilder(
       animation: widget.viewModel,
       builder: (context, _) {
