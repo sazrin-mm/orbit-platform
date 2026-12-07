@@ -129,7 +129,7 @@ class InstitutionConfig {
     displayName: 'Nor Munira Binti Mahmood',
     roleTitle: 'Senior Governance & Operations Officer',
     initials: 'NM',
-    email: 'munira.mahmood@oum.edu.my',
+    email: 'normunira@oum.edu.my',
     isManager: false,
   );
 
@@ -327,30 +327,6 @@ class InstitutionConfig {
     ],
   );
 
-  static const OrbitUserProfile pdHazalinaFcaProfile = OrbitUserProfile(
-    id: 'pd_hazalina_fca',
-    displayName: 'Dr. Hazalina binti Hashim',
-    roleTitle: 'Programme Director (PhD IT) & FCA PGC Member',
-    initials: 'HH',
-    email: 'hazalina_hashim@oum.edu.my',
-    isAcademic: true,
-    isSupervisor: true,
-    isAssessor: true,
-    isExaminer: true,
-    isProgrammeDirector: true,
-    isPgcMember: true,
-    academicId: 'ACAD-HAZALINA-HASHIM',
-    faculty: 'Faculty of Computing and Analytics',
-    programme: 'Doctor of Philosophy (Information Technology)',
-    assignedProgrammes: [
-      'Doctor of Philosophy (Information Technology)',
-      'PhD in Information Technology',
-      'PhD (IT)',
-      'PHD (IT)',
-      'PRG-PHD-IT',
-    ],
-  );
-
   static const OrbitUserProfile candidateSazrinProfile = OrbitUserProfile(
     id: 'candidate_sazrin',
     displayName: 'Sazrin bin Mohd',
@@ -489,7 +465,6 @@ class InstitutionConfig {
     officerSitiAminahTempProfile,
     supervisorSitiRahmahProfile,
     supervisorIsmailZakariaProfile,
-    pdHazalinaFcaProfile,
     candidateSazrinProfile,
     supervisorAhmadZaidiProfile,
     pdNusrahProfile,
